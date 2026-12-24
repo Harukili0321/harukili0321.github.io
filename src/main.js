@@ -3,6 +3,7 @@ import "./style.css";
 import pictures from "virtual:gallery";
 import all from "./channels.json";
 import { ICON } from "./icons.js";
+import { me } from "./me.js";
 import { MODES, Player } from "./player.js";
 import { Sound } from "./sound.js";
 import { tokyo } from "./tokyo.js";
@@ -124,7 +125,7 @@ function leave(sync = true) {
   if (sync) { if (history.length === depth) history.back(); else history.replaceState(null, "", address()); }
   $("go").focus({ preventScroll: true, focusVisible: false });
 }
-window.room = { player, leave: () => leave() }; // 网页里的“回到房间”用
+window.room = { player, me, leave: () => leave() }; // 网页里的“回到房间”用；me 让网页也能认出主人
 
 const plain = e => !(e.ctrlKey || e.metaKey || e.shiftKey);
 $("go").addEventListener("click", e => {
@@ -622,6 +623,7 @@ addEventListener("hashchange", route);
     let quiet = 0;
     neko.onsay = (text, sec) => { meow.firstElementChild.textContent = text; meow.classList.add("on"); quiet = performance.now() + sec * 1000; };
     neko.onpurr = on => sound.rumble(on);
+    me.then(who => neko.temper.know(who, { pics: pictures.length, songs: player.songs.length }, () => player.playing));
     const follow = () => {
       requestAnimationFrame(follow);
       if (!quiet) return;

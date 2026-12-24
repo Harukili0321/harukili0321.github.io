@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 import back from "./tools/back.js";
 import fresh, { stamp } from "./tools/fresh.js";
 import gallery from "./tools/gallery.js";
+import me from "./tools/me.js";
 import music from "./tools/music.js";
 
 // 把频道表里的网页写进 HTML：列表视图用它，搜索引擎和没有脚本的浏览器也读得到
@@ -35,7 +36,7 @@ const preload = {
 };
 
 export default defineConfig({
-  plugins: [works, sun, gallery(), music(), back(), preload, fresh(), stamp()],
+  plugins: [works, sun, gallery(), music(), back(), me(), preload, fresh(), stamp()],
   build: {
     target: "es2022",
     assetsInlineLimit: 0,

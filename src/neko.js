@@ -3,7 +3,8 @@
 import * as THREE from "three";
 import room from "./room.json";
 import { COMMON, picture } from "./gl.js";
-import { ARTS, HELLO, PET, SPOTS } from "./neko-spots.js";
+import { ARTS, SPOTS } from "./neko-spots.js";
+import { Temper } from "./neko-temper.js";
 import { BOUNCE, WINDOW } from "./neko-spots.js";
 import { Sparks } from "./sparks.js";
 
@@ -124,6 +125,9 @@ export class Neko {
     this.hop = this.ears = this.smile = this.waving = this.wait = 0;
     this.blinkAt = 2; this.shut = -9; this.heart = 0; this.zz = 1;
     this.hot = false;                            // 鼠标停在她身上
+    this.temper = new Temper(this);              // 对来客和对主人不一样
+    this.fond = false;                           // 来的是主人
+    this.shy = this.flee = this.glad = 0;        // 还要躲多久、往哪边躲；多高兴，尾巴甩得更开
     this.away = this.flip = 0; this.bored = 10;  // 换的那个姿势还要待多久；正换到哪一步；多久以后自己换一次
   }
 
@@ -140,7 +144,7 @@ export class Neko {
 
   /** 每个顶点受哪几条骨头影响。每张图只算一次 */
   bind(s, R) {
-    const uv = this.geo.attributes.uv, bones = s.bones.map(b => ({ ...b, f: chain(b.pts, b.r) })), h = s.head;
+    const uv = this.geo.attributes.uv, bones = s.bones.map((b, i) => ({ ...b, tail: !i, f: chain(b.pts, b.r) })), h = s.head;
     return Array.from({ length: uv.count }, (_, i) => {
       const x = uv.getX(i) * R, y = 1 - uv.getY(i), d = Math.hypot((x - h.c[0]) / h.r[0], (y - h.c[1]) / h.r[1]);
       const b = bones.map(b => [b, ...b.f(x, y)]).filter(b => b[1] > .001), hand = b.find(b => b[0].wave)?.[1] ?? 0;
@@ -235,7 +239,7 @@ export class Neko {
     if (!b) return;
     this.away = Math.max(0, this.away - dt);
     if (!this.calm && (this.bored -= dt) < 0) { this.bored = 9 + Math.random() * 9; this.notice("bored"); }        // 没人理也会自己换换
-    const to = (this.joy > 0 ? b.pet : this.away > 0) ? b.art : s.art;
+    const to = (this.joy > 0 || this.shy > 0 ? b.pet : this.away > 0) ? b.art : s.art;
     if (to === this.a.name) return;
     if (!this.ready[to]) { this.art(to); return; }
     if (this.calm) this.wear(this.ready[to]); else { this.next = this.ready[to]; this.flip = 1; }
@@ -254,17 +258,12 @@ export class Neko {
   /** 点在搭在外面的手臂和袖子上：它们画在最前面，再近的东西也该让给她 */
   onArm(uv) { return this.k >= .9 && !!this.spot.front && this.a.arms(uv.x, 1 - uv.y) > .5; }
 
-  poke() { this.hop = this.ears = 1; this.smile = 3.2; this.waving = 2.4; this.notice("poke"); this.say(any(this.spot.lines.filter(l => l !== this.last))); }
+  poke() { this.hop = this.ears = 1; this.smile = 3.2; this.waving = 2.4; this.notice("poke"); this.temper.poke(); }
 
-  /** 在头上蹭：d 是移动了多少像素。来回蹭一小会儿她才会眯眼 */
-  stroke(d) {
-    this.rub = Math.min(260, this.rub + d);
-    if (this.rub < 90) return;
-    if (this.joy <= 0 && Math.random() < .5) this.say(this.spot.asleep ? "……喵……" : any(PET));
-    this.joy = 1.5;
-  }
+  /** 在头上蹭：d 是移动了多少像素 */
+  stroke(d) { this.rub = Math.min(260, this.rub + d); this.temper.stroke(); }
 
-  say(text) { this.last = text; this.onsay?.(text, clamp(1.3 + text.length * .16, 1.8, 3.4)); }
+  say(text) { this.onsay?.(text, clamp(1.3 + text.length * .16, 1.8, 3.4)); }
 
   /** 立绘上的一点（图高为 1）在屋里的位置 */
   spotAt(x, y, z = 0) { const s = this.spot; return this.put(v2, (x - this.mid) * s.h, (s.foot - y) * s.h, z * s.h); }
@@ -305,6 +304,7 @@ export class Neko {
     this.turn(dt);
     this.feel(t, dt, env);
     this.gaze(dt, env);
+    this.temper.update(dt, env);
 
     // 打光按她真的站在那儿、面向屋子中央来算，镜头转动时身上的光不会跟着跑
     const yaw = Math.atan2(EYE.x - s.at[0], EYE.z - s.at[2]);
@@ -348,26 +348,27 @@ export class Neko {
     if (this.k < 1 || !this.fresh) return;
     this.fresh = false;
     if (this.pop) this.burst(22);
-    if (!this.met && this.seen(cam)) { this.met = true; if (!this.spot.asleep) this.say(HELLO); }
+    if (!this.met && this.seen(cam)) { this.met = true; this.temper.greet(); }
   }
 
   /** 心情和表情。像动画那样一格一格换：睁眼、半闭、闭上，中间不渐变 */
   feel(t, dt, { flash }) {
     const u = this.u, less = (k, v) => { this[k] = Math.max(0, this[k] - v * dt); };
-    less("rub", 130); less("joy", 1); less("smile", 1); less("waving", 1); less("hop", 2.6); less("ears", 2.2);
+    less("rub", 130); less("joy", 1); less("shy", 1); less("smile", 1); less("waving", 1); less("hop", 2.6); less("ears", 2.2);
     const happy = this.joy > 0 ? 1 : 0;
-    if (happy !== (this.purring ?? 0)) { this.purring = happy; this.onpurr?.(!!happy); }
-    if (happy && !this.calm && (this.heart -= dt) < 0) { this.heart = .34; this.float("heart", { size: .062, life: 1.5, colors: ["#ff9fd0"] }); }
+    if (happy !== (this.purring ?? 0)) { this.purring = happy; this.onpurr?.(!!happy && this.fond); }
+    if (happy && this.fond && !this.calm && (this.heart -= dt) < 0) { this.heart = .34; this.float("heart", { size: .062, life: 1.5, colors: ["#ff9fd0"] }); }
     if (this.spot.asleep && !this.calm && (this.zz -= dt) < 0) { this.zz = 2.3; this.float("z", { size: .052, life: 3, colors: ["#d6caff"] }); }
     if (t > this.blinkAt) { this.shut = t; this.blinkAt = t + (Math.random() < .18 ? .34 : 2.2 + Math.random() * 3.8); } // 隔几秒一次，偶尔连着两次
     if (flash > .55 && !this.scared) { this.scared = true; this.ears = 1; this.shut = t; } else if (flash < .1) this.scared = false;       // 打雷
     if (Math.random() < dt * .10) this.ears = Math.max(this.ears, .6);
     this.grin = clamp(this.grin + (happy ? dt : -dt) * 12, 0, 1);
+    this.glad += ((this.fond ? .35 + happy * .65 : 0) - this.glad) * (1 - Math.exp(-dt * 3));
     if (!this.a.face) return;
     const q = this.calm ? 9 : t - this.shut, shut = q < .11 || this.flip > 0;
     u.uEyes.value = this.grin > .5 ? 1 : shut ? 0 : -1;
     // 没事的时候抿成小猫嘴，趁眨眼闭上的那一下换；要笑就马上笑
-    if (this.smile > 0 || this.hot || happy) this.lips = -1;
+    if (this.shy <= 0 && (this.smile > 0 || this.hot || happy)) this.lips = -1;
     else if (this.lips < 0) { if (this.calm || shut) this.lips = 2; else if (q > .6) this.shut = t; }
     u.uLips.value = this.lips;
   }
@@ -382,7 +383,9 @@ export class Neko {
     else if ((this.glance -= dt) < 0) { if (this.glance < -.7) this.glance = 2.5 + Math.random() * 4; else { x = this.side; y = .1; } }
     else if (this.glance > 2) this.side = Math.random() < .5 ? -.8 : .8;
     if (this.calm || s.asleep) x = y = 0;
-    go("gx", x, 16); go("gy", y, 16); go("hx", x, 5); go("hy", y, 5);
+    let [hx, hy] = [x, y];
+    if (this.shy > 0 && !this.calm) { this.flee ||= mx < p.x ? 1 : -1; hx = this.flee * 1.9; hy = -.9; x = -this.flee; } else this.flee = 0;  // 怕生：头往旁边躲，眼睛还盯着那只手
+    go("gx", x, 16); go("gy", y, 16); go("hx", hx, this.shy > 0 ? 14 : 5); go("hy", hy, 5);
     this.u.uLook.value.set(this.gx * (s.look ?? 0) / this.a.ratio, -this.gy * (s.look ?? 0) * .6);
   }
 
@@ -390,13 +393,13 @@ export class Neko {
   pose(t, dt, env) {
     const s = this.spot, R = this.a.ratio, H = s.head, duck = Math.sin(this.flip * Math.PI) * .045, live = this.calm ? 0 : 1, awake = s.asleep ? 0 : live, joy = this.grin, [ba, bw] = s.breath ?? [.0036, 1.75];
     const breath = Math.sin(t * bw) * ba * 1.6 * live, sway = Math.sin(t * .9) * .003 * awake, nod = env.beat * .007 * awake, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
-    const tilt = this.hx * .055 + (Math.sin(t * .62) * .020 + joy * Math.sin(t * 5) * .010) * awake, ct = Math.cos(tilt), st = Math.sin(tilt), ears = (Math.sin(this.ears * 19) * .012 * this.ears * live) + joy * .020, hand = Math.min(1, this.waving * 1.5);
+    const tilt = this.hx * .055 + (Math.sin(t * .62) * .020 + joy * Math.sin(t * 5) * .010) * awake, ct = Math.cos(tilt), st = Math.sin(tilt), ears = (Math.sin(this.ears * 19) * .012 * this.ears * live) + joy * .020 + Math.min(1, this.shy * 4) * .034 * live, hand = Math.min(1, this.waving * 1.5);
     const pos = this.geo.attributes.position, back = s.behind ?? 1, rest = this.a.rest;
     for (let i = 0; i < rest.length; i++) {
       const v = rest[i];
       let { x, y } = v;
       for (const [b, w, p] of v.b) {
-        const a = (b.ear ? ears : b.amp * Math.sin(t * b.w - p * b.lag + (b.ph ?? 0)) * live * (b.wave ? hand : 1)) * p ** (b.pow ?? 1.4) * w;
+        const a = (b.ear ? ears : b.amp * Math.sin(t * b.w - p * b.lag + (b.ph ?? 0)) * live * (b.wave ? hand : b.tail ? 1 + this.glad : 1)) * p ** (b.pow ?? 1.4) * w;
         x += b.dir[0] * a; y += b.dir[1] * a;
       }
       if (v.hw > 0) { // 头整块跟着鼠标偏一点、歪一点，脸上哪儿都不拉扯
