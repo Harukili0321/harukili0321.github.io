@@ -567,7 +567,7 @@ export class Stage {
   /** 打开投影图库：转向右墙，画面飞出来；收起时转回打开前的方向 */
   showGallery(i) {
     this.before = this.look.aim ?? { yaw: this.look.yaw, pitch: this.look.pitch };
-    this.look.face(YAW);
+    this.look.take(YAW);
     this.unzoom();
     this.gallery.open(i);
   }
@@ -579,7 +579,7 @@ export class Stage {
   /** 抽一本书：转过去，书飞到面前 */
   takeBook(i) {
     this.unzoom();
-    this.look.face(...this.shelf.facing(i));
+    this.look.take(...this.shelf.facing(i));
     this.shelf.take(i);
   }
   putBook() { this.unzoom(); this.shelf.put(); }
