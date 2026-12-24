@@ -402,7 +402,7 @@ function wire(canvas) {
     else if (hit.name === "card") show(hit.i);
     else if (hit.name === "book") read(hit.i);
     else if (hit.name === "toy") { if (hit.k !== "floor" || !stage.blocked(hit.far)) stage.toys?.tap(hit); }
-    else if (hit.name === "speaker") { stage.look.face(0); if (now !== MUSIC) tune(MUSIC); player.toggle(); }
+    else if (hit.name === "speaker") deeds.music();
     else if (hit.name === "pc") { stage.recolor(); sound.click(); }
     else if (hit.name === "neon") { stage.neonOn = !stage.neonOn; sound.click(); }
   };
@@ -520,7 +520,8 @@ function wire(canvas) {
 const free = () => !shown && !reading && !page && !root.classList.contains("listing");
 let fading;
 const deeds = {
-  music() { if (player.songs.length) player.toggle(); },
+  /** 点音箱、耳机只会开始放歌，不会把正在放的停掉；平板上画着暂停键，点了才停 */
+  music(pause) { if (!player.songs.length) return; if (pause) player.toggle(); else if (!player.playing) player.play(); },
   channel(id) { const i = channels.findIndex(c => c.id === id); if (i >= 0 && free()) tune(i); },
   gallery() { if (free()) show(stage.facing()); },
   /** 按文件名（不带后缀）打开一张图；图已经删掉了就从第一张看起 */
