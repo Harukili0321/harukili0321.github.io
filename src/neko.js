@@ -467,7 +467,8 @@ export class Neko {
   /** 动作：全在网格上现算 */
   pose(t, dt, env) {
     const s = this.spot, R = this.a.ratio, H = s.head, duck = Math.sin(this.flip * Math.PI) * .045, live = this.calm ? 0 : 1, awake = s.asleep ? 0 : live, joy = this.grin, [ba, bw] = s.breath ?? [.0036, 1.75];
-    const breath = Math.sin(t * bw) * ba * 1.6 * live, sway = Math.sin(t * .9) * .003 * awake, nod = env.beat * .007 * awake, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
+    // 只有趴着的时候跟着歌点头（nod）
+    const breath = Math.sin(t * bw) * ba * 1.6 * live, sway = Math.sin(t * .9) * .003 * awake, nod = s.front ? env.beat * .007 * live : 0, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
     const nod1 = s.nod ?? 1, tilt = this.hx * .055 * nod1 + (Math.sin(t * .62) * .020 + joy * Math.sin(t * 5) * .010) * awake, ct = Math.cos(tilt), st = Math.sin(tilt), ears = (Math.sin(this.ears * 19) * .010 * this.ears * live) + joy * .010 + Math.min(1, this.shy * 4) * .016 * live, hand = Math.min(1, this.waving * 1.5);
     const pos = this.geo.attributes.position, back = s.behind ?? 1, rest = this.a.rest;
     for (let i = 0; i < rest.length; i++) {
