@@ -107,14 +107,15 @@ class Card {
 
   /** 当前张换成大图 */
   async sharpen(on) {
-    if (on && !this.big) {
+    if (!on) this.failed = false; // 没下成的，等它转走再转回来时再试
+    if (on && !this.big && !this.failed) {
       this.big = "wait";
       try {
         const t = await picture(this.p.cut ? this.p.full : this.p.url);
         if (this.big !== "wait") { t.dispose(); return; }
         this.big = t;
         this.u.tMap.value = t;
-      } catch { this.big = null; }
+      } catch { this.big = null; this.failed = true; }
     } else if (!on && this.big) {
       if (this.big !== "wait") { this.u.tMap.value = this.small; this.big.dispose(); }
       this.big = null;
@@ -239,7 +240,7 @@ export class Gallery {
       const show = alpha > .003 && live > 0;
       c.mesh.visible = show;
       c.beam.visible = show && e < .98;
-      if (!show) { if (c.big && c.big !== "wait") c.sharpen(false); continue; }
+      if (!show) { if (c.failed || (c.big && c.big !== "wait")) c.sharpen(false); continue; }
       c.load();
       c.ready = clamp(c.ready + (c.u.tMap.value ? dt / (this.calm ? .3 : .85) : 0), 0, 1);
 
