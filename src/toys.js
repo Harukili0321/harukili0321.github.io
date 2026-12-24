@@ -95,7 +95,7 @@ const TAPS = {
     const s = this.pad.tap();
     if (s === "start") { this.stage.lean(boxes.pad, 3.4); this.sound.coin(); } else if (s) this.sound.jump();
   },
-  block() { this.sound.click(); this.later(520, () => this.deeds.picture("cat-bread")); },
+  block() { this.sound.click(); this.open(520, () => this.deeds.picture("cat-bread")); },
   clock() { const p = this.stage.props; p.mode = (p.mode + 1) % 3; p.tick(); this.sound.beep(880); },
   switch() { this.wantDark = 1 - this.wantDark; this.sound.snap(); },
   rack() { this.busy = this.stage.props.rush = 1; this.sound.data(); },
@@ -113,7 +113,7 @@ const TAPS = {
   nook() { this.flip("nook"); this.sound.snap(); },
   fairy() { this.bulbs.next(); this.sound.beep(1200, .05); },
   mug({ top }) { this.sound.beep(1900, .04); this.sparks.burst("puff", top, { n: 7, wait: .12, v: [0, .13, 0], wide: .03, size: .05, life: 1.8, colors: ["#e9dcff"], drag: .7, grow: 1.6, alpha: .42 }); },
-  photo({ n }) { this.sound.click(); this.later(420, () => this.deeds.picture(["gift-from-gemini", "cat-selfie", "dragon-selfie", "gift-from-gpt"][n])); },
+  photo({ n }) { this.sound.click(); this.open(420, () => this.deeds.picture(["gift-from-gemini", "cat-selfie", "dragon-selfie", "gift-from-gpt"][n])); },
   // 门边和地上
   aircon() {
     this.degrees = this.degrees > 18 ? this.degrees - 1 : 26;
@@ -146,14 +146,14 @@ const TAPS = {
       this.sparks.burst("paper", top, { n: 46, v: [-.25, .95, 0], wide: .62, size: .032, life: 2.4, colors: PARTY, fall: 1.15, drag: .9, spin: 7 });
       this.sparks.burst("star", top, { n: 8, v: [-.2, .7, 0], wide: .5, size: .04, life: 1.6, colors: GOLD, fall: .5, spin: 3 });
     });
-    this.later(this.calm ? 0 : 1650, () => this.deeds.picture(["gift-from-gemini", "gift-from-gpt"][this.gifts++ % 2]));
+    this.open(this.calm ? 0 : 1250, () => this.deeds.picture(["gift-from-gemini", "gift-from-gpt"][this.gifts++ % 2]));
   },
-  sign() { this.sound.beep(660, .1); this.flicker("sign"); this.later(480, () => this.deeds.gallery()); },
+  sign() { this.sound.beep(660, .1); this.flicker("sign"); this.open(480, () => this.deeds.gallery()); },
   figure({ point }) { this.sound.jump(); this.sparks.burst("star", point, { n: 7, v: [-.1, .12, 0], wide: .24, size: .036, life: 1.1, colors: PARTY, spin: 2 }); },
   hexes() { this.stage.recolor(); this.sound.chime(.9); },
   // 桌上和窗外
   ramen() { this.soup = 3; this.sound.slurp(); },
-  cat({ k }) { this.sound.click(); this.later(520, () => this.deeds.picture(k + "-selfie")); },
+  cat({ k }) { this.sound.click(); this.open(520, () => this.deeds.picture(k + "-selfie")); },
   bonsai({ b: [x, y, z] }) { // 花瓣飞起来，慢慢落回苔藓上。贴着玻璃罩的外面转，看上去就是在里面飞
     const r = [...Array(60)].map(() => [Math.random() * TAU, Math.random(), .6 + Math.random()]), path = (p, t, i) => {
       const [a, h, s] = r[i], lift = Math.min(1, t * 1.8) * Math.exp(-Math.max(0, t - .7) * .42), q = a + t * (s * 3.2 * lift + .2);
@@ -165,7 +165,7 @@ const TAPS = {
   lamp() { this.flip("pool", this.flip("lamp")); this.sound.snap(); },
   keyboard({ point }) { const i = this.keys.at(point); this.keys.press(i); this.sound.key(i); },
   mouse() { this.sound.key(3); },
-  piece() { for (const i of [0, 1, 2, 3]) this.nudge("piece" + i); this.sound.pop(); this.later(620, () => this.deeds.channel("puzzle")); },
+  piece() { for (const i of [0, 1, 2, 3]) this.nudge("piece" + i); this.sound.pop(); this.open(620, () => this.deeds.channel("puzzle")); },
   holo() { this.stage.holo.poke(); this.sound.chime(1.2); },
   window({ uv }) { this.stage.city.wipe(uv); if (!this.calm) this.stage.city.strike(); this.sound.thunder(); },
 };
@@ -350,10 +350,14 @@ export class Toys {
   tap({ k, point, uv }) {
     const b = boxes[k], name = k.replace(/\d+$/, "");
     this.nextIdle = this.t + 9;
+    this.forget();
     this.nudge(k);
     TAPS[ALIAS[name] ?? name]?.call(this, { k, n: +k.match(/\d+$/)?.[0], point, uv, b, top: b && V3(b[0], b[1] + b[4], b[2]) });
   }
   later(ms, f) { setTimeout(f, ms); }
+  /** 动作演完再打开图或频道。还没打开就点了别的，那就不打开了 */
+  open(ms, f) { this.opening = setTimeout(f, ms); }
+  forget() { clearTimeout(this.opening); }
 
   key(code) { const i = this.keys.index(code); if (i >= 0) this.keys.press(i, false); }
 

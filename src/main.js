@@ -59,6 +59,7 @@ const address = () => "/" + (now === MUSIC && player.started ? "#music/" + encod
 let painting;
 function tune(to, quick) {
   const step = to - now, i = (to + channels.length) % channels.length;
+  stage?.toys?.forget();
   if (i === now && !quick) { stage?.look.face(0); return; }
   now = i;
   clearTimeout(flashing);
@@ -136,7 +137,8 @@ $("go").addEventListener("click", e => {
 $("prev").addEventListener("click", () => tune(now - 1));
 $("next").addEventListener("click", () => tune(now + 1));
 $("wall-go").addEventListener("click", e => { if (stage && plain(e)) { e.preventDefault(); show(stage.facing()); } });
-$("return").addEventListener("click", () => { stage.look.face(0); stage.unzoom(); });
+const home = () => { stage?.toys?.forget(); stage?.look.face(0); stage?.unzoom(); };
+$("return").addEventListener("click", home);
 
 // ---- 音乐：换了频道、转了身也接着放，右上角随时能暂停
 player.onchange = () => {
@@ -344,7 +346,7 @@ addEventListener("keydown", e => {
   if (player.adjustable && /^[-_=+]$/.test(e.key)) { player.volume += /[-_]/.test(e.key) ? -.05 : .05; return; }
   if (player.adjustable && e.key.toLowerCase() === "m") { player.mute(); return; }
   if (e.key === " " && document.activeElement === document.body && (now === MUSIC || player.started)) { player.toggle(); return; }
-  if (e.key === "Escape") { stage?.look.face(0); stage?.unzoom(); }
+  if (e.key === "Escape") home();
   else if (["ArrowRight", "ArrowDown"].includes(e.key)) tune(now + 1);
   else if (["ArrowLeft", "ArrowUp"].includes(e.key)) tune(now - 1);
   else if (/^\d$/.test(e.key) && channels[+e.key]) tune(+e.key);
@@ -421,6 +423,7 @@ function wire(canvas) {
     stage.monitor.dirty = true;
   };
 
+  const scene = () => (reading ? "book" : shown ? "show" : "room"); // 拖到一半打开了图库或书，这一下拖动就作废
   const spread = () => { const [[a, b], [c, d]] = [...fingers.values()]; return { d: Math.max(20, Math.hypot(a - c, b - d)), x: (a + c) / 2, y: (b + d) / 2 }; };
   addEventListener("pointermove", e => {
     if (e.pointerType !== "touch") stage.look.mouse(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
@@ -434,6 +437,7 @@ function wire(canvas) {
     }
     if (hold?.bar && e.pointerId === hold.id) { slide(hold.bar, stage.pick(e.clientX, e.clientY)); return; }
     if (hold && e.pointerId === hold.id) {
+      if (hold.scene !== scene()) return;
       const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
       if (!hold.moved && Math.hypot(dx, dy) > 5) {
         hold.moved = true;
@@ -474,21 +478,22 @@ function wire(canvas) {
     }
     if (e.button || hold) return;
     const hit = stage.pick(e.clientX, e.clientY), touch = e.pointerType === "touch";
-    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), mode: reading ? "book" : shown ? "show" : hit?.name === "dial" ? "dial" : touch && hit?.name === "screen" ? "swipe" : "look" };
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), scene: scene(), mode: reading ? "book" : shown ? "show" : hit?.name === "dial" ? "dial" : touch && hit?.name === "screen" ? "swipe" : "look" };
     canvas.setPointerCapture(e.pointerId);
     hold.bar = bar(hit);
     if (hold.bar) slide(hold.bar, hit);
   });
   const end = (e, click) => {
     fingers.delete(e.pointerId);
-    if (pinch) { if (fingers.size < 2) { pinch = null; if (!shown && !reading) stage.look.release(performance.now()); } return; }
+    if (pinch) { if (fingers.size < 2) { pinch = null; if (stage.look.held) stage.look.release(performance.now()); } return; }
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold, dx = e.clientX - h.x, dy = e.clientY - h.y;
     hold = null;
     if (h.bar) { if (h.bar === "seek") { if (click) player.seek(player.scrub ?? 0); player.scrub = undefined; } return; }
     stage.twist = 0;
     const hit = stage.pick(e.clientX, e.clientY);
-    if (reading) { if (h.moved) stage.shelf.release(); else if (click) { if (hit) flip(); else shut(); } }
+    if (h.scene !== scene()) { /* 作废 */ }
+    else if (reading) { if (h.moved) stage.shelf.release(); else if (click) { if (hit) flip(); else shut(); } }
     else if (shown) {
       if (h.moved) { if (h.mode === "show" && stage.gallery.dragging) stage.gallery.release(performance.now() - h.at < 90 ? h.speed : 0); }
       else if (click && !hit) hide();
@@ -511,14 +516,15 @@ function wire(canvas) {
   }, { passive: false });
 }
 
-// ---- 摆设点了以后要网页做的事
+// ---- 摆设点了以后要网页做的事。有的要等动作演完，轮到时要是已经在看别的，就算了
+const free = () => !shown && !reading && !page && !root.classList.contains("listing");
 let fading;
 const deeds = {
   music() { if (player.songs.length) player.toggle(); },
-  channel(id) { const i = channels.findIndex(c => c.id === id); if (i >= 0) tune(i); },
-  gallery() { show(stage.facing()); },
+  channel(id) { const i = channels.findIndex(c => c.id === id); if (i >= 0 && free()) tune(i); },
+  gallery() { if (free()) show(stage.facing()); },
   /** 按文件名（不带后缀）打开一张图；图已经删掉了就从第一张看起 */
-  picture(name) { if (!reading) show(Math.max(0, pictures.findIndex(p => p.file.replace(/\.\w+$/, "") === name))); },
+  picture(name) { if (free()) show(Math.max(0, pictures.findIndex(p => p.file.replace(/\.\w+$/, "") === name))); },
   photo(shot) { // 书架上的相机拍的：一张拍立得从下面滑上来，过一会儿自己收走
     const { year, month, day, hour, minute } = tokyo();
     shot.toBlob(b => {

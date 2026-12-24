@@ -74,6 +74,8 @@ export class Look {
     this.aim = { yaw: this.yaw + wrap(yaw - this.yaw), pitch };
     if (this.calm) { this.yaw = this.aim.yaw; this.pitch = pitch; this.aim = null; this.vy = this.vp = 0; }
   }
+  /** 打开图库、抽书时把视角接过来：手上正拖着、按着键的都放开，不然会卡在半路 */
+  take(yaw, pitch) { this.held = false; this.kx = this.ky = 0; this.face(yaw, pitch); }
 
   lean() { return this.calm || !this.weight ? [0, 0] : [this.mx * FOLLOW_X * this.weight, this.my * FOLLOW_Y * this.weight]; }
 
