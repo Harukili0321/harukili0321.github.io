@@ -76,18 +76,24 @@ function tune(to, quick) {
 
 // ---- 打开网页：盖在房间上面，房间和音乐都还在，回来也不用重新加载
 let page = null;
+/** 网页读得出内容就算来了，不等里面的图片 */
+const arrive = frame => new Promise(done => {
+  const t = setInterval(() => { const d = frame.contentDocument; if (d && d.URL !== "about:blank" && d.readyState !== "loading") { clearInterval(t); done(); } }, 40);
+  frame.addEventListener("load", () => { clearInterval(t); done(); }, { once: true });
+});
 const shell = on => { for (const e of document.querySelectorAll("header, #tools, main")) e.inert = on; };
 function open(href, push = true) {
   if (page) return;
   const frame = Object.assign(document.createElement("iframe"), { id: "page", src: href, allow: "autoplay; fullscreen; clipboard-read; clipboard-write; gamepad; screen-wake-lock" }), me = page = { frame, title: document.title };
-  const loaded = new Promise(r => frame.addEventListener("load", r, { once: true }));
+  const here = arrive(frame), dive = stage && !calm;
   if (push) history.pushState({ page: true }, "", href);
   me.depth = history.length;
   document.body.append(frame);
   shell(true);
   sound.enter();
   root.classList.add("diving");
-  Promise.all([loaded, stage && !calm ? stage.enter() : 0]).then(() => {
+  if (!dive) root.classList.add("inside");
+  (dive ? stage.enter(here) : here).then(() => {
     if (page !== me) return;
     if (!frame.contentDocument) { location.href = href; return; } // 盖不上去就老老实实跳过去
     const name = () => { if (page !== me || !frame.contentDocument) return; const { pathname, search, hash } = frame.contentWindow.location; document.title = frame.contentDocument.title || me.title; history.replaceState(history.state, "", pathname + search + hash); };

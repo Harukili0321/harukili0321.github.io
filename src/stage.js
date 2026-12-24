@@ -301,7 +301,7 @@ export class Stage {
     this.sx += (look.mx - this.sx) * k;
     this.sy += (look.my - this.sy) * k;
     this.focus += (this.wantFocus - this.focus) * (1 - Math.exp(-dt * 3.2));
-    this.dive = Math.max(0, Math.min(1, this.dive + (this.diving ? dt / .95 : -dt / .7)));
+    this.dive = this.diving ? Math.min(1, this.dive + dt * Math.min(1.05, this.reach < 1 ? (this.reach - this.dive) * 5 : 2)) : Math.max(0, this.dive - dt / .7);
     if (Math.abs(this.wantZoom / this.zoom - 1) > 1e-4) this.zoomTo(this.zoom * (this.wantZoom / this.zoom) ** (1 - Math.exp(-dt * 13)));
 
     // 霓虹灯管偶尔接触不良；点它可以关掉
@@ -377,11 +377,14 @@ export class Stage {
     return ms;
   }
 
-  /** 镜头扎进显示器 */
-  enter() {
+  /** 镜头扎进显示器。网页还没来就先贴近屏幕等着，来了再扎到底 */
+  async enter(ready) {
     this.goal = { p: [room.screen.c[0], room.screen.c[1], room.screen.c[2] + .13], yaw: 0, pitch: 0 };
     this.diving = true;
-    return rest(960);
+    this.reach = .62;
+    await ready;
+    this.reach = 1;
+    for (const t = performance.now(); this.diving && this.dive < 1 && performance.now() - t < 650;) await rest(30); // 画面卡的时候也不多等
   }
   leave() { this.diving = false; }
 
