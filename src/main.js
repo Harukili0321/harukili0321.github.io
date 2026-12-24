@@ -100,7 +100,7 @@ const spot = i => "#gallery/" + encodeURIComponent(pictures[i].id), link = p => 
 
 function label(i) {
   const p = pictures[shot = i];
-  $("show-title").textContent = p.title || p.file;
+  $("show-title").textContent = p.title; // 没起名就留空
   $("show-down").href = p.url;
   $("show-down").download = p.file;
   for (const b of document.querySelectorAll(".copied")) b.classList.remove("copied");

@@ -264,7 +264,12 @@ async function publish(plans, tell) {
   const added = songs.filter(p => !p.same), renamed = pics.length - fresh.length + songs.length - added.length, what = [fresh.length && `图库加 ${fresh.length} 张图`, added.length && `加 ${added.length} 首歌`, renamed && `改 ${renamed} 个名字`, ...pages.map(p => `加网页《${p.title}》`)].filter(Boolean).join("，");
   await git("commit", "-m", `feat: ${what}`, "--", ...paths);
   for (let i = 0; ; i++) {
-    try { await git("pull", "--rebase", "--autostash", "--quiet"); await git("push", "--quiet"); return true; } catch (e) {
+    try {
+      await git("fetch", "--quiet");
+      if (+await git("rev-list", "--count", "HEAD..@{u}")) await git("pull", "--rebase", "--autostash", "--quiet"); // 在别处传过东西才需要合并
+      await git("push", "--quiet");
+      return true;
+    } catch (e) {
       if (i === 2) stop(`没传上去：${(e.out || e.message).trim().split("\n").at(-1)}。东西已经提交在本地，网络好了在 ${ROOT} 里运行 git push 就行。`);
       await rest(2500);
     }
@@ -333,7 +338,7 @@ footer { position: fixed; inset: auto 0 0; display: flex; align-items: center; g
 const items = __ITEMS__, main = document.querySelector("main"), say = document.getElementById("say"), go = document.getElementById("go"), root = document.documentElement;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const rows = items.map((p, i) => {
-  const name = el("input", { value: p.title, placeholder: { image: "给这张图起个名字", song: "歌名", page: "频道名" }[p.kind], maxLength: 60, autocomplete: "off" }), by = p.kind === "song" && el("input", { value: p.artist, placeholder: "歌手", maxLength: 60, autocomplete: "off" });
+  const name = el("input", { value: p.title, placeholder: { image: "名字，可以留空", song: "歌名", page: "频道名" }[p.kind], maxLength: 60, autocomplete: "off" }), by = p.kind === "song" && el("input", { value: p.artist, placeholder: "歌手", maxLength: 60, autocomplete: "off" });
   const x = el("button", { className: "x", type: "button", ariaLabel: "这个不发" }); x.innerHTML = '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const copy = el("button", { type: "button", textContent: "复制链接", onclick() { navigator.clipboard.writeText(p.url).then(() => { copy.textContent = "已复制"; setTimeout(() => { copy.textContent = "复制链接"; }, 1500); }); } });
   const row = el("div", { className: "item" }, el("div", { className: "art" }, p.art ? el("img", { src: "art/" + i, alt: "" }) : el("b", { textContent: [...(p.title || "?")][0] })), el("div", {}, name, ...(by ? [by] : []), ...(p.warn ? [el("p", { className: "warn", textContent: p.warn })] : []), el("div", { className: "link" }, copy, el("a", { href: p.url, target: "_blank", rel: "noopener", textContent: "打开" }))), x);
