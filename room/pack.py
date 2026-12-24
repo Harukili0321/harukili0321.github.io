@@ -283,7 +283,14 @@ out = dict(eye=conv(meta["eye"]), gamma=GAMMA, knee=KNEE, cityScale=CITY, geo=ge
            faces={k: dict(f=AXES[k][0], r=AXES[k][1], u=AXES[k][2], rect=rect[k]) for k in AXES},
            city={k: meta["city"][k] for k in ("x0", "x1", "z0", "z1", "board")}, **web(meta["marks"]))
 out["faces"]["fg"] = dict(out["faces"]["front"], rect=rect["fg"])
-json.dump(out, open(HERE.parent / "src" / "room.json", "w"), separators=(",", ":"))
+PLACE = HERE.parent / "src" / "room.json"
+if PLACE.exists():   # pack_day.py 和 pack_props.py 写进去的先留着，它们再跑一遍时会更新
+    old = json.load(open(PLACE))
+    out["props"] = old.get("props", {})
+    for face, v in fine.items():
+        if "day" in old.get("max", {}).get(face, {}):
+            v["day"] = old["max"][face]["day"]
+json.dump(out, open(PLACE, "w"), separators=(",", ":"))
 
 for j in jobs:
     j.result()

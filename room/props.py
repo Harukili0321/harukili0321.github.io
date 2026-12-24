@@ -29,10 +29,11 @@ def scoped(mod, *names, mark=lambda where: None):
 
 # 网页里会晃的东西（toys.js 的 MOVES）：[哪个函数, 第几次, 只要叫这些名字的零件, 只要中心的 x 离它不到 0.045 米的]
 PHOTO = ("photo", "photo_im", "clip")
+EXTRA = {"pillow1": ("plush_tail",)}   # 搭在它上面、得跟着一起动的零件：玩偶的尾巴搭在前面那只枕头上
 SWAY = {
     "paw": ("paw", 0), "paw2": ("paw", 1), "star": ("faceted_star", 0), "block": ("acrylic_block", 0), "camera": ("camera", 0), "speaker1": ("speaker", 0), "speaker2": ("speaker", 1), "vine1": ("pothos", 1),
     **{f"succulent{i}": ("succulent", i) for i in range(3)}, **{f"bin{i}": ("storage", i) for i in range(8)},
-    "plush": ("cat_plush", 0), "duvet": ("load_soft", 0), "pillow0": ("load_soft", 1), "pillow1": ("load_soft", 2), "cushion": ("load_soft", 3), "starcushion": ("star_cushion", 0), "mug": ("nook", 0, ("mug", "mug_ear")),
+    "plush": ("cat_plush", 0), "pillow0": ("load_soft", 1), "pillow1": ("load_soft", 2), "cushion": ("load_soft", 3), "starcushion": ("star_cushion", 0), "mug": ("nook", 0, ("mug", "mug_ear")),
     **{f"photo{i}": ("fairy_lights", 0, PHOTO, x) for i, x in enumerate((-0.379, -0.502, -0.644, -0.833))}, "photos": ("fairy_lights", 0, PHOTO),
     "umbrella": ("umbrella", 0), "exit": ("door", 0, ("exit_box", "exit")), "slipper1": ("slippers", 0, None, -0.150), "slipper-1": ("slippers", 0, None, -0.285), "planter": ("snake_plant", 0),
     "headphones": ("headphones", 0), "gift": ("gift", 0), "plant": ("plant", 0),
@@ -57,8 +58,11 @@ def objects(key):
     import bpy
     (fn, i, *more), dg, obs, points = SWAY[key], bpy.context.evaluated_depsgraph_get(), [], []
     names, x = (*more, None, None)[:2]
+    lent = [n for k, v in EXTRA.items() if k != key for n in v]
     for ob in bpy.data.objects:
-        if (fn, i) not in OWNER.get(ob.name, ()) or ob.type not in {"MESH", "CURVE", "FONT"} or (names and ob.name.split(".")[0] not in names):
+        base = ob.name.split(".")[0]
+        mine = (fn, i) in OWNER.get(ob.name, ()) and (not names or base in names) and base not in lent
+        if ob.type not in {"MESH", "CURVE", "FONT"} or not (mine or base in EXTRA.get(key, ())):
             continue
         ev = ob.evaluated_get(dg)
         ps = [ob.matrix_world @ v.co for v in ev.to_mesh().vertices]  # 曲线的 bound_box 不准，用真实的顶点

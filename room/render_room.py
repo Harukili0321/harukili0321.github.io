@@ -72,8 +72,8 @@ if MODE == "preview":
 
 
 
-def split_lights(samples):
-    """每组光源单独一层，各自降噪；网页里按实时亮度和颜色叠加。返回一个函数，改存成什么名字。"""
+def split_lights(samples, depth=False):
+    """每组光源单独一层，各自降噪；网页里按实时亮度和颜色叠加。depth 是再存一张远近。返回一个函数，改存成什么名字。"""
     vl = bpy.context.view_layer
     scene.cycles.samples = samples
     scene.cycles.use_denoising = False
@@ -97,28 +97,31 @@ def split_lights(samples):
         nt.links.new(rl.outputs["Denoising Albedo"], dn.inputs["Albedo"])
         fo.file_slots.new(g)
         nt.links.new(dn.outputs[0], fo.inputs[-1])
+    if depth:
+        vl.use_pass_z = True
+        fo.file_slots.new("depth")
+        nt.links.new(rl.outputs["Depth"], fo.inputs[-1])
 
     def call(name):
-        for slot, g in zip(fo.file_slots, kit.LIGHTS):
+        for slot, g in zip(fo.file_slots, (*kit.LIGHTS, "depth")):
             slot.path = f"{name}_{g}_"
     return call
 
 
 if MODE == "props":
-    # 会晃的东西各拍两张：它背后的样子（它不进镜头，影子还在），和它自己露在外面的轮廓。镜头正对着它的中心
+    # 会晃的东西各拍几张：它背后的样子，它自己露在外面的轮廓，它有多远（挡在它前面的东西，它晃过去时不能盖住）。镜头正对着它的中心
     eye = Vector(room.EYE)
-    boxes = json.load(open(pathlib.Path(__file__).resolve().parent.parent / "src" / "spots.json", encoding="utf-8"))["boxes"]
-    bx, by, bz = boxes["slippers"][:3]
-    middle = {**{k: v[:3] for k, v in boxes.items()}, "slipper1": [bx + 0.067, by, bz], "slipper-1": [bx - 0.067, by, bz], "photos": [-0.605, 1.36, 5.014]}
     table, own = {}, {}
     for key in props.SWAY:
         if pick and key not in pick:
             continue
         own[key], ps = props.objects(key)
-        yaw, pitch, n, R, U = props.toward(middle[key], room.EYE)
-        PPU = 900 if key == "duvet" or key.startswith("bin") else 1300   # 每单位正切值多少像素。被子和收纳盒又大又暗，粗一点看不出来
+        lo, hi = ([f(p[a] for p in ps) for a in range(3)] for f in (min, max))
+        c = [(lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2, -(lo[1] + hi[1]) / 2]   # 网页坐标：y 朝上，-z 朝里
+        yaw, pitch, n, R, U = props.toward(c, room.EYE)
+        PPU = 900 if key.startswith("bin") else 1300   # 每单位正切值多少像素。收纳盒又大又暗，粗一点看不出来
         W, H = (math.ceil((max(abs((p - eye).dot(a) / (p - eye).dot(n)) for p in ps) * PPU + 6) / 2) * 4 for a in (R, U))  # 四的倍数，缩一半、缩四分之一都对得齐
-        table[key] = dict(c=middle[key], half=[W / PPU / 2, H / PPU / 2], size=[W, H])
+        table[key] = dict(c=c, half=[W / PPU / 2, H / PPU / 2], size=[W, H])
         print("PROP", key, len(own[key]), "件", W, H)
         tan_camera(scene, room.EYE, -W / PPU / 2, W / PPU / 2, -H / PPU / 2, H / PPU / 2, W, name="cam_" + key, yaw=math.degrees(yaw), pitch=math.degrees(pitch))
         table[key]["cam"] = scene.camera.name
@@ -130,7 +133,7 @@ if MODE == "props":
         scene.camera = bpy.data.objects[table[key]["cam"]]
         scene.render.resolution_x, scene.render.resolution_y = table[key]["size"]
 
-    t, call = time.time(), split_lights(int(ARGS[1]))
+    t, call = time.time(), split_lights(int(ARGS[1]), depth=True)
     for key, obs in own.items():
         aim(key)
         props.shoot(obs, call, key)
@@ -150,6 +153,17 @@ if MODE == "props":
             alone.objects.link(ob)
         scene.render.filepath = str(OUT / f"prop_{key}_own.png")
         bpy.ops.render.render(write_still=True)
+        # 它自己有多远：别的都拿走，只拍它
+        rooms = [c for c in bpy.context.view_layer.layer_collection.children if c.name in ("BG", "FG")]
+        for c in rooms:
+            c.exclude = True
+        scene.use_nodes, scene.render.resolution_percentage, scene.cycles.samples = True, 100, 1
+        call(f"self_{key}")
+        bpy.ops.render.render(write_still=False)
+        scene.use_nodes, scene.render.resolution_percentage, scene.cycles.samples = False, 200, 48
+        for c in rooms:
+            c.exclude = False
+        bpy.context.view_layer.layer_collection.children["BG"].holdout = True
         for ob in obs:
             alone.objects.unlink(ob)
             kit.BG.objects.link(ob)

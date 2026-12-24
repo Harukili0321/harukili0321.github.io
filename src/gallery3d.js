@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import pictures from "virtual:gallery";
 import room from "./room.json";
-import { ADD, OVER, picture, world } from "./gl.js";
+import { ADD, OVER, picture, SWAY, world } from "./gl.js";
 import { standee } from "./hologram.js";
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
@@ -15,7 +15,11 @@ const NEAR = 1.25, FAR = 1.42;                                      // 打开后
 const N = pictures.length, LOOP = N > 3;
 const mod = (a, n) => ((a % n) + n) % n;
 
-const CARD = /* glsl */ `
+// 摆设晃到投影和光幕前面时，挡住的地方不画
+const COVER = SWAY + /* glsl */ `
+uniform vec3 uEye;
+float open() { vec3 to, hid; return swayed(vW - uEye, to, hid) > 0. ? 0. : 1.; }`;
+const CARD = COVER + /* glsl */ `
 uniform sampler2D tMap; uniform vec2 uSize; uniform vec3 uTint;
 uniform float uTime, uSeed, uReady, uCut, uLevel, uHot, uShow, uAlpha, uX, uGlitch; uniform vec2 uEnds;
 void main() {
@@ -34,7 +38,7 @@ void main() {
   // 出现：从下往上扫出来。传送带左头慢慢溶解，右头齐着墙角
   float edge = uReady * 1.16 - .08, rough = (vnoise(f * vec2(42., 9.) + uTime * 2.) - .5) * .06;
   float along = uX + p.x, melt = (vnoise(f * 22. + uTime * .5) - .5) * .12;
-  float shown = smoothstep(edge, edge - .03, f.y + rough * step(uReady, .999)) * smoothstep(uEnds.x + .06, uEnds.x + .34, along + melt) * smoothstep(uEnds.y, uEnds.y - .01, along) * uAlpha;
+  float shown = smoothstep(edge, edge - .03, f.y + rough * step(uReady, .999)) * smoothstep(uEnds.x + .06, uEnds.x + .34, along + melt) * smoothstep(uEnds.y, uEnds.y - .01, along) * uAlpha * (uShow > 0. ? 1. : open());
   float sweep = exp(-sq((f.y - edge) * 30.)) * smoothstep(1., .9, uReady) * smoothstep(0., .05, uReady) * inside * uAlpha;
 
   vec3 back = vec3(0.);
@@ -53,7 +57,7 @@ void main() {
   o = vec4((unfilm(c) * a + back * (1. - a)) * shown + add, (a + dim * (1. - a)) * shown);
 }`;
 
-const CURTAIN = /* glsl */ `
+const CURTAIN = COVER + /* glsl */ `
 uniform vec3 uTint; uniform float uTime, uSeed, uLevel, uX, uW, uReach;
 void main() {
   float s = vUv.x, y = clamp(vUv.y, 0., 1.);   // 抗锯齿取样会略微超出边界
@@ -61,7 +65,7 @@ void main() {
   float dust = smoothstep(.84, .99, vnoise(vec2(s * 60., y * 26. - uTime * 1.1) + uSeed * 17.));
   float a = (rays * (.06 + .94 * pow(1. - y, 1.7)) + dust * .5 * (1. - y)) * smoothstep(0., .09, s) * smoothstep(1., .91, s);
   a *= smoothstep(uReach, uReach - .22, abs(uX + (s - .5) * uW));   // 传送带两端跟着画面一起淡出
-  o = vec4(uTint * a * uLevel, 0.);
+  o = vec4(uTint * a * uLevel * open(), 0.);
 }`;
 
 const linear = hex => new THREE.Color().setStyle(hex);       // three 会把 sRGB 转成线性
@@ -154,6 +158,12 @@ export class Gallery {
       this.stand.add(this.figure);
       this.group.add(this.stand);
     }
+  }
+
+  /** 哪样摆设正在晃，投影和光幕也得知道 */
+  behind(shared) {
+    const pick = Object.fromEntries(["uEye", "tOwn", "uBendA", "uBendB", "uBendC", "uBendD", "uBendE"].map(k => [k, shared[k]]));
+    for (const c of this.cards) { Object.assign(c.mesh.material.uniforms, pick); Object.assign(c.beam.material.uniforms, pick); }
   }
 
   get index() { return mod(Math.round(this.pos), N); }

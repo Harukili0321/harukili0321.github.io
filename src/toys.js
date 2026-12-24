@@ -27,7 +27,7 @@ const MOVES = {
   paw: [swing(.36, 2.1, 1.7), 2, -1, 1], paw2: [swing(.36, 2.1, 1.7), 2, -.74, 1], star: [swing(.15, 1.5, 2), 1.8, -1, 1], block: [swing(.10, 2.4, 2.8), 1.4, -1, 1], camera: [hop(.007, 2, .13), .5, -1, 0],
   succulent0: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent1: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent2: [sway(.20, 2.4, 3), 1.2, -.1, 1], planter: [sway(.13, .8, 1), 3, -.5, 1], plant: [sway(.13, .8, 1), 3, -.5, 1], vine1: [sway(.09, .75, 1), 3, .7, -1], // 书架上那盆吊兰在 vine.js
   speaker1: [squash(.09), 1, -1, 1], speaker2: [squash(.09), 1, -1, 1], ...Object.fromEntries([...Array(8)].map((_, i) => ["bin" + i, [rattle(.028), .8, -1, 0]])),
-  plush: [squash(.24), 1.6, -1, 1], pillow0: [squash(.17), 1.3, -1, 1], pillow1: [squash(.22), 1.3, -1, 1], cushion: [squash(.17), 1.3, -1, 1], starcushion: [squash(.20), 1.3, -1, 1], duvet: [squash(.07), 1.2, -1, 1], mug: [swing(.12, 2.6, 3), 1.1, -1, 1],
+  plush: [squash(.16), 1.6, -1, 1], pillow0: [squash(.17), 1.3, -1, 1], pillow1: [squash(.22), 1.3, -1, 1], cushion: [squash(.17), 1.3, -1, 1], starcushion: [squash(.20), 1.3, -1, 1], mug: [swing(.12, 2.6, 3), 1.1, -1, 1],
   photo0: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo1: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo2: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo3: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], umbrella: [sway(.10, 1.2, 1.4), 2.4, -.2, 1], headphones: [swing(.07, 2.8, 2.6), 1.4, -1, 1], gift: [rattle(.055, .9), 1, -1, 1], exit: [swing(.05, 2, 2.4), 1.2, 1, 0],
 };
 // 桌上有模型的东西：编号，和怎么动。编号要和 move 的顺序对上，0 是不动的
@@ -41,6 +41,8 @@ const LAMPS = {
   nook: [[-.44, 1.035, 4.52], [1.05, .64, .62], [.10, .10, .15]], moonlight: [[-1.13, 1.25, 4.965], .25, [9, 8.4, 5.4]], sign: [[1.735, 1.868, .4], .15, [.05, .05, .05]],
   bulbs: [[-.44, 1.445, 5.02], [.86, .075, .06], [0, 0, 0], 3],
 };
+// 立在光幕里的几样。编号从 1 数，stage.js 的 uGone 用
+const LIT_UP = ["", "headphones", "gift", "plant"];
 const IDLE = ["paw", "paw2", "plush", "gift", "ramen", "cat", "dragon", "planter", "plant", "slippers", "photo1", "figure", "headphones", "star", "succulent0", "succulent1", "vine0", "vine1"];
 
 // 玩偶睁开的眼睛
@@ -232,15 +234,29 @@ export class Toys {
     this.group.updateMatrixWorld(true);
     stage.targets.push(...this.group.children.filter(m => m.name === "toy"), stage.city.glass);
     this.sort();
+    this.relief();
   }
 
-  /** 桌上那层模型是合在一起存的：按连在一起的面拆开，看每一块落在谁的范围里 */
-  sort() {
-    const m = this.stage.meshes.fg, p = m.geometry.attributes.position, ix = m.geometry.index.array, n = p.count, up = Int32Array.from({ length: n }, (_, i) => i), id = new Float32Array(n);
+  /** 右墙的模型里，哪些三角形是立在光幕里的那几样：连在一起的面，整个落在谁的范围里就算谁的 */
+  relief() {
+    const m = this.stage.meshes.right, parts = this.blocks(m), id = new Float32Array(m.geometry.attributes.position.count);
+    const owner = new Map([...parts.box].map(([r, b]) => [r, Math.max(0, LIT_UP.findIndex(k => k && [0, 1, 2].every(i => b.min.getComponent(i) > boxes[k][i] - boxes[k][i + 3] - .02 && b.max.getComponent(i) < boxes[k][i] + boxes[k][i + 3] + .02)))]));
+    for (let i = 0; i < id.length; i++) id[i] = owner.get(parts.root(i));
+    m.geometry.setAttribute("id", new THREE.BufferAttribute(id, 1));
+  }
+
+  /** 模型是合在一起存的：按连在一起的面拆开。root：第 i 个顶点属于哪一块，box：每一块的范围 */
+  blocks(m) {
+    const p = m.geometry.attributes.position, ix = m.geometry.index.array, n = p.count, up = Int32Array.from({ length: n }, (_, i) => i);
     const root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
     for (let i = 0; i < ix.length; i += 3) { const a = root(ix[i]); up[root(ix[i + 1])] = a; up[root(ix[i + 2])] = a; }
     const box = new Map(), v = V3();
     for (let i = 0; i < n; i++) { const r = root(i); v.fromBufferAttribute(p, i).multiply(m.scale).add(m.position); if (!box.has(r)) box.set(r, new THREE.Box3()); box.get(r).expandByPoint(v); }
+    return { root, box };
+  }
+  /** 桌上那层：每一块落在谁的范围里 */
+  sort() {
+    const m = this.stage.meshes.fg, n = m.geometry.attributes.position.count, id = new Float32Array(n), { root, box } = this.blocks(m);
     const owner = new Map([...box].map(([r, b]) => {
       const c = b.getCenter(V3());
       return [r, Math.max(0, PROPS.findIndex(k => k && [0, 1, 2].every(i => Math.abs(c.getComponent(i) - boxes[k][i]) < boxes[k][i + 3] + (k === "ramen" ? .045 : .012))))];
@@ -267,7 +283,7 @@ export class Toys {
   }
   /** 底图里的一样东西动起来。它要先在 room/props.py 里登记、渲染过，不然不动 */
   bend(k, [, , , a, b, c], [pose, dur, pivot, side]) {
-    const { tOwn, tHid, uBendA, uBendE } = this.stage.shared, p = tOwn.value && tHid.value && room.props[k], used = [...this.acts.values()].map(v => v.i), i = this.acts.get(k)?.i ?? [0, 1, 2, 3].find(n => !used.includes(n));
+    const { tOwn, tHid, uBendA, uBendE } = this.stage.shared, p = tOwn.value && tHid.value && room.props?.[k], used = [...this.acts.values()].map(v => v.i), i = this.acts.get(k)?.i ?? [0, 1, 2, 3].find(n => !used.includes(n));
     if (!p || i === undefined) return;
     const n = V3(p[0], p[1], p[2]).sub(EYE), L = n.length(), U = V3(-n.z, 0, n.x).normalize().cross(n.divideScalar(L));
     uBendA.value[i].set(n.x, n.y, n.z, L);
@@ -284,6 +300,7 @@ export class Toys {
       D.value[s.i] = s.side;
       if (end) { A.value[s.i].w = 0; this.acts.delete(k); }
     }
+    this.stage.shared.uGone.value.fromArray([...this.acts.keys(), "", "", "", ""].map(k => Math.max(0, LIT_UP.indexOf(k))));
     this.desk.visible = this.jumps.has("piece0");
     if (this.desk.visible) { const t = this.jumps.get("piece0"); this.desk.material.uniforms.uAlpha.value = smoothstep(t, .02, .10) * smoothstep(1.0 - t, .10, .24); }
     for (const [k, t0] of this.jumps) {
@@ -385,7 +402,7 @@ export class Toys {
     this.hotId.value = prop > 0 ? prop : -1;
     if (want && this.lastHot !== this.hot) {
       this.lastHot = this.hot; this.warm = 0;
-      const [x, y, z, a, b, c] = boxes[this.hot] ?? [0, 0, 0, 0, 0, 0], p = s.tOwn.value && room.props[this.hot], n = V3(x, y, z).sub(EYE), L = n.length(); n.divideScalar(L);
+      const [x, y, z, a, b, c] = boxes[this.hot] ?? [0, 0, 0, 0, 0, 0], p = s.tOwn.value && room.props?.[this.hot], n = V3(...(p ? p.slice(0, 3) : [x, y, z])).sub(EYE), L = n.length(); n.divideScalar(L);
       const R = V3(-n.z, 0, n.x).normalize(), U = R.clone().cross(n);
       s.uHotA.value.set(n.x, n.y, n.z, L);
       if (p) s.uHotB.value.set(p[3] * L, p[4] * L, 0, 0);

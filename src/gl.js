@@ -79,6 +79,42 @@ vec3 lit(vec3 base, vec3 tv, vec3 k, float gal, vec3 p, float sky) {
   return c * uDim + gal * uGal;    // 打开图库时屋里的灯压暗，只剩投影的光
 }`;
 
+/** 画在底图里的东西晃起来（toys.js 的 bend 来填）：不动模型，只看每个方向现在该画什么。tOwn 红：它的轮廓；绿：挡在它前面的东西 */
+export const BENDS = 4;
+export const SWAY = /* glsl */ `
+uniform sampler2D tOwn; uniform vec4 uBendA[${BENDS}], uBendB[${BENDS}], uBendC[${BENDS}], uBendE[${BENDS}]; uniform float uBendD[${BENDS}];
+/** 视线 d 落在一张正对镜头的平面上的哪儿。a：平面中心的方向，和离镜头多远 */
+vec3 onto(vec3 d, vec4 a, out vec3 R, out vec3 U) {
+  R = normalize(vec3(-a.z, 0., a.x)); U = cross(R, a.xyz);
+  float k = dot(d, a.xyz);
+  vec3 h = d * (a.w / max(k, 1e-4));
+  return vec3(dot(h, R), dot(h, U), step(0., k));
+}
+/** 离中心 p 米的地方在小图里的哪儿。size：这一小块的半宽半高（米），at：它在图里的左上角和宽高。出了这一小块 z 是 0 */
+vec3 tile(vec2 p, vec2 size, vec4 at) { vec2 u = p / size; return vec3(at.xy + (vec2(u.x, -u.y) * .5 + .5) * at.zw, step(max(abs(u.x), abs(u.y)), 1.)); }
+float own(vec2 p, vec2 size, vec4 at) { vec3 t = tile(p, size, at); return t.z * textureLod(tOwn, t.xy, 0.).r; }
+/** 这个方向现在画的是不是正在晃的东西：是就返回大于 0 的数，to 是该去底图的哪个方向取。hid：露出来的背后在小图里的哪儿，z 是 1 才算 */
+float swayed(vec3 d, out vec3 to, out vec3 hid) {
+  float on = 0.; vec3 R, U;
+  to = d; hid = vec3(0.);
+  for (int i = 0; i < ${BENDS}; i++) {
+    vec4 A = uBendA[i], B = uBendB[i], E = uBendE[i];
+    if (A.w <= 0.) continue;
+    vec3 q = onto(d, A, R, U);
+    if (q.z < .5 || abs(q.x) > B.x * 1.9 || abs(q.y) > B.y * 1.9) continue;
+    vec3 t = tile(q.xy, B.xy, E);
+    if (t.z > .5) {
+      if (textureLod(tOwn, t.xy, 0.).g > .5) continue;             // 挡在它前面的东西照旧
+      if (textureLod(tOwn, t.xy, 2.5).r > .02) hid = t;            // 比轮廓宽一圈：底图上它的边会晕开一两个像素
+    }
+    float k = abs(uBendD[i]) > .5 ? smoothstep(0., .015, (q.y - B.z) * uBendD[i]) : 1.;   // 花盆不动，只有叶子动
+    vec2 s = q.xy + k * (mat2(uBendC[i]) * vec2(q.x, q.y - B.z) + vec2(0., B.w));
+    float a = own(s, B.xy, E);
+    if (a > max(on, .4)) { on = a; to = A.xyz * A.w + R * s.x + U * s.y; }
+  }
+  return on;
+}`;
+
 const FS_VERT = /* glsl */ `
 in vec3 position;
 out vec2 vUv;
@@ -231,14 +267,14 @@ export class Loader {
   }
 
   /** folders 按顺序试，前一个没有就用后一个 */
-  async texture(name, { folders = [""], guess = 200000, red = false, mip = false } = {}) {
+  async texture(name, { folders = [""], guess = 200000, red = false, format = red ? THREE.RedFormat : undefined, mip = false } = {}) {
     const { ext } = await early;
     let raw;
     for (const [i, f] of folders.entries()) {
       try { raw = await this.bytes(`${f}${name}.${ext}`, guess); break; } catch (e) { if (i === folders.length - 1) throw e; }
     }
     const t = bitmapTexture(await bitmap(new Blob([raw], { type: `image/${ext}` }), RAW), mip);
-    if (red) t.format = THREE.RedFormat; // 灰度图只占四分之一显存
+    if (format) t.format = format; // 灰度图只占四分之一显存
     return t;
   }
 

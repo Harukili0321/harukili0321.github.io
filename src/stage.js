@@ -3,7 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { City } from "./city.js";
 import { Gallery, YAW } from "./gallery3d.js";
-import { canvas, FONT, LIT, Loader, MIX, stream, world } from "./gl.js";
+import { BENDS, canvas, FONT, LIT, Loader, MIX, stream, SWAY, world } from "./gl.js";
 import { Hologram } from "./hologram.js";
 import { Look } from "./look.js";
 import { Post } from "./post.js";
@@ -13,39 +13,17 @@ import { sky } from "./sky.js";
 
 // 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
 // 把底图按原来的机位投回去：原地转身时严丝合缝，小幅平移时有真实的前后遮挡
-const BENDS = 4, LAMPS = 8;
-const ROOM = LIT + /* glsl */ `
+const LAMPS = 8;
+const ROOM = LIT + SWAY + /* glsl */ `
 uniform sampler2D tBase, tTint, tTv, tLamp, tGal;   // uSplit 为 1 时底图拆成两张：tBase 只有亮度，tTint 是颜色
-uniform sampler2D tOwn, tHid;                       // 会晃的东西（room/pack_props.py）：各自的轮廓，和背后的样子
+uniform sampler2D tHid;                             // 会晃的东西背后的样子（room/pack_props.py）
 uniform sampler2D tDay, tHue, tSun; uniform float uLight;   // 白天的光：天光多亮、颜色、傍晚的太阳多亮；uLight 是亮起来的过程，夜里是 0
-uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uBendA[${BENDS}], uBendB[${BENDS}], uBendC[${BENDS}], uBendE[${BENDS}], uHotA, uHotB, uHotC, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit, uBendD[${BENDS}];
-/** 视线 d 落在一张正对镜头的平面上的哪儿。a：平面中心的方向，和离镜头多远 */
-vec3 onto(vec3 d, vec4 a, out vec3 R, out vec3 U) {
-  R = normalize(vec3(-a.z, 0., a.x)); U = cross(R, a.xyz);
-  float k = dot(d, a.xyz);
-  vec3 h = d * (a.w / max(k, 1e-4));
-  return vec3(dot(h, R), dot(h, U), step(0., k));
-}
-/** 离中心 p 米的地方在小图里的哪儿。size：这一小块的半宽半高（米），at：它在图里的左上角和宽高。出了这一小块 z 是 0 */
-vec3 tile(vec2 p, vec2 size, vec4 at) { vec2 u = p / size; return vec3(at.xy + (vec2(u.x, -u.y) * .5 + .5) * at.zw, step(max(abs(u.x), abs(u.y)), 1.)); }
-float own(vec2 p, vec2 size, vec4 at) { vec3 t = tile(p, size, at); return t.z * textureLod(tOwn, t.xy, 0.).r; }
+uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uHotA, uHotB, uHotC, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit;
 vec2 place(vec3 d) { vec2 uv = (vec2(dot(d, uR), dot(d, uU)) / dot(d, uF) - uRect.xz) / (uRect.yw - uRect.xz); return vec2(uv.x, 1. - uv.y); }
 void main() {
   vec3 d = vW - uEye, R, U, to, hid = vec3(0.), more;
   vec2 uv = place(d), dx = dFdx(uv), dy = dFdy(uv);
-  float on = 0.;
-  for (int i = 0; i < ${BENDS}; i++) {            // 有东西在晃：看这个像素现在轮到它，还是露出了它背后
-    vec4 A = uBendA[i], B = uBendB[i], E = uBendE[i];
-    if (A.w <= 0.) continue;
-    vec3 q = onto(d, A, R, U);
-    if (q.z < .5 || abs(q.x) > B.x * 1.9 || abs(q.y) > B.y * 1.9) continue;
-    float k = abs(uBendD[i]) > .5 ? smoothstep(0., .015, (q.y - B.z) * uBendD[i]) : 1.;   // 花盆不动，只有叶子动
-    vec2 s = q.xy + k * (mat2(uBendC[i]) * vec2(q.x, q.y - B.z) + vec2(0., B.w));
-    float a = own(s, B.xy, E);
-    if (a > max(on, .12)) { on = a; to = A.xyz * A.w + R * s.x + U * s.y; }
-    vec3 t = tile(q.xy, B.xy, E);
-    if (t.z * textureLod(tOwn, t.xy, 0.).r > .02) hid = t;
-  }
+  float on = swayed(d, to, hid);                  // 有东西在晃：这个像素现在轮到它，还是露出了它背后
   if (on > 0.) { d = to; uv = place(d); hid.z = 0.; }
   float hot = vUv.y;                              // 指着的东西亮一点：有轮廓的只亮它自己，没有的亮一圈
   if (uHotB.z > 0. && hid.z < .5) { vec3 q = onto(d, uHotA, R, U); hot = max(hot, q.z * uHotB.z * (uHotC.z > 0. ? own(q.xy, uHotB.xy, uHotC) : 1. - smoothstep(.45, 1.05, length(q.xy * uHotB.xy)))); }
@@ -70,6 +48,17 @@ void main() {
     c += (hdr(join(l.x, h)) * uDay + hdr(join(l.y, h)) * uBeam) * uLight * uDim;
   }
   o = vec4(c * (1. + .42 * hot) * uShow, 1.);
+}`;
+// 墙和摆设的模型。光幕、投影按它定前后；摆设晃起来的时候，把它自己的那一块收起来（uGone），不然光幕会留着它原来的影子
+const RELIEF = /* glsl */ `
+precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec4 uGone;
+in vec3 position; in float id;
+out vec3 vW, vN; out vec2 vUv;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.);
+  vW = w.xyz; vN = vec3(0.); vUv = vec2(0.);
+  gl_Position = id > .5 && any(lessThan(abs(uGone - id), vec4(.5))) ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * w;
 }`;
 // 从底图别处借一小块盖住原来的东西：取样时挪开 uShift，边上化开
 const PATCH = "uniform vec3 uShift, uLeast, uFrom, uFlat; uniform float uAlpha, uSoft;" + ROOM.replace("vec3 d = vW - uEye", "vec3 d = max(mix(vW, uFrom, uFlat) + uShift, uLeast) - uEye").replace("float hot = vUv.y;", "float hot = 0.;")
@@ -153,12 +142,13 @@ export class Stage {
       uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
       uDay: { value: new THREE.Color(0, 0, 0) }, uBeam: { value: new THREE.Color(0, 0, 0) },
       uRoom: { value: 1 },                   // 屋里的灯开着多少。下面几组由 toys.js 来填：哪几样在晃、哪几盏灯关了、指着哪儿
-      ...vectors("uBendA", BENDS), ...vectors("uBendB", BENDS), ...vectors("uBendC", BENDS), uBendD: { value: Array(BENDS).fill(0) }, ...vectors("uBendE", BENDS), tOwn: { value: null }, tHid: { value: null },
+      ...vectors("uBendA", BENDS), ...vectors("uBendB", BENDS), ...vectors("uBendC", BENDS), uBendD: { value: Array(BENDS).fill(0) }, ...vectors("uBendE", BENDS), tOwn: { value: null }, tHid: { value: null }, uGone: { value: new THREE.Vector4(0, 0, 0, 0) },
       ...vectors("uLampAt", LAMPS), uLampK: { value: ones(LAMPS) }, uLampR: { value: ones(LAMPS) },
       uHotA: { value: new THREE.Vector4(0, 0, 0, 0) }, uHotB: { value: new THREE.Vector4(0, 0, 0, 0) }, uHotC: { value: new THREE.Vector4(0, 0, 0, 0) },
       uPc: { value: new THREE.Vector3(room.pc.m[12], room.pc.m[13], room.pc.m[14]) },
       ...Object.fromEntries(["uA", "uB", "uC"].map((k, i) => [k, { value: new THREE.Vector3(...SCHEMES[0][i]) }])),
     };
+    this.gallery.behind(this.shared);
     const box = (name, w, h, d, m) => { // 看不见的点击范围
       const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ visible: false }));
       new THREE.Matrix4().fromArray(m).decompose(b.position, b.quaternion, b.scale);
@@ -188,7 +178,7 @@ export class Stage {
       const mat = world(ROOM, {
         ...this.shared, ...(key === "fg" ? this.loose() : {}), uSplit: { value: 0 }, tTint: { value: null }, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, tDay: { value: null }, tHue: { value: null }, tSun: { value: null }, uLight: { value: 0 }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
         uF: { value: new THREE.Vector3(...f.f) }, uR: { value: new THREE.Vector3(...f.r) }, uU: { value: new THREE.Vector3(...f.u) }, uRect: { value: new THREE.Vector4(...f.rect) },
-      }, { side: THREE.DoubleSide, ...(key === "fg" ? { vertexShader: MOVING } : {}) });
+      }, { side: THREE.DoubleSide, vertexShader: key === "fg" ? MOVING : RELIEF });
       const mesh = new THREE.Mesh(g, mat);
       mesh.position.set(...m.lo);
       mesh.scale.set(...m.hi.map((h, i) => h - m.lo[i]));
@@ -380,7 +370,7 @@ export class Stage {
   /** 摆设的互动：开场以后再加载，不拖慢首屏 */
   async loadToys(sound, deeds) {
     try {
-      Promise.all(["own", "hid"].map(k => this.loader.texture(`props-${k}`, { red: k === "own" }))).then(([own, hid]) => { this.shared.tOwn.value = own; this.shared.tHid.value = hid; }, e => console.warn(e)); // 没下成就不晃，别的照常
+      Promise.all(["own", "hid"].map(k => this.loader.texture(`props-${k}`, { format: k === "own" ? THREE.RGFormat : undefined, mip: k === "own" }))).then(([own, hid]) => { this.shared.tOwn.value = own; this.shared.tHid.value = hid; }, e => console.warn(e)); // 没下成就不晃，别的照常
       const { Toys } = await import("./toys.js");
       const toys = new Toys(this, sound, deeds);
       await this.compile(toys.group);
