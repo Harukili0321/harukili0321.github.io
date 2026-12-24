@@ -12,7 +12,8 @@
     "action": "打开拼图",
     "screen": "clip",
     "clip": "clips/puzzle",
-    "holo": "jigsaw"
+    "holo": "jigsaw",
+    "back": "body[data-view=menu]"
   },
   {
     "id": "gallery",
@@ -22,6 +23,12 @@
     "screen": "reel",
     "clip": "holo/cat-bread",
     "holo": "chibi"
+  },
+  {
+    "id": "music",
+    "title": "音乐",
+    "screen": "music",
+    "holo": "spectrum"
   },
   {
     "id": "next",

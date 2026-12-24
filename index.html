@@ -46,7 +46,8 @@ window.early = new Promise(done => {
 </header>
 
 <nav id="tools" aria-label="工具">
-  <button id="sound" type="button" aria-pressed="false">开声音</button>
+  <button id="song" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M8 5v14M16 5v14"/><path class="off" d="m8 5 10 7-10 7z"/></svg><span></span></button>
+  <button id="sound" type="button" aria-pressed="false">开雨声</button>
   <button id="list-open" type="button" aria-expanded="false" aria-controls="list">列表</button>
   <a href="https://github.com/Harukili0321" rel="me">GitHub</a>
 </nav>
@@ -55,6 +56,10 @@ window.early = new Promise(done => {
   <div id="front">
     <section id="now" aria-live="polite">
       <h2 id="now-title"></h2>
+      <div id="skip" hidden>
+        <button id="song-prev" class="step" type="button" aria-label="上一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5 9 12l9 7zM6 5v14"/></svg></button>
+        <button id="song-next" class="step" type="button" aria-label="下一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 5 9 7-9 7zM18 5v14"/></svg></button>
+      </div>
     </section>
     <div id="deck">
       <button id="prev" class="step" type="button" aria-label="上一个频道"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>

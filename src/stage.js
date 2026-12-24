@@ -15,7 +15,7 @@ import { Monitor } from "./screen.js";
 const ROOM = /* glsl */ `
 uniform sampler2D tBase, tTv, tLamp, tGal;
 uniform vec3 uEye, uF, uR, uU, uTv, uGal, uPc, uA, uB, uC; uniform vec4 uRect;
-uniform float uTime, uNeon, uHolo, uFlash, uSky, uShow, uDim;
+uniform float uTime, uNeon, uHolo, uFlash, uSky, uShow, uDim, uBeat;
 // 机箱和键盘的灯光：颜色沿着机箱流动，离得越远越均匀，墙上不会出现彩虹条纹
 vec3 rgbAt(vec3 p) {
   vec3 d = p - uPc;
@@ -30,7 +30,7 @@ void main() {
   c *= 1. + uFlash * uSky * vec3(.9, 1.5, 2.1);
   c += hdr(texture(tTv, uv).rgb) * uTv;
   k.r *= .75 / (1. + k.r * .13);   // 灯管本身很亮，压一压，牌子的底板才不会一片通红
-  c += vec3(1., .012, .008) * k.r * uNeon + vec3(.10, .78, 1.) * k.g * uHolo + rgbAt(vW) * k.b;
+  c += vec3(1., .012, .008) * k.r * uNeon + vec3(.10, .78, 1.) * k.g * uHolo + rgbAt(vW) * k.b * uBeat;   // 放歌时机箱灯跟着鼓点
   c = c * uDim + hdr(texture(tGal, uv).rrr) * uGal;   // 打开图库时屋里的灯压暗，只剩投影的光
   o = vec4(c * uShow, 1.);
 }`;
@@ -55,8 +55,9 @@ function unpack(buf, at, n, step) {
 }
 
 export class Stage {
-  constructor(canvas, channels, { calm, lite }) {
+  constructor(canvas, channels, { calm, lite, player }) {
     this.calm = calm;
+    this.player = player;
     this.lite = lite;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false, depth: false });
     this.renderer.setClearColor(0x05070b, 1);
@@ -64,11 +65,11 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera();
     this.camera.rotation.order = "YXZ";
     this.look = new Look(calm);
-    this.monitor = new Monitor(channels, lite);
+    this.monitor = new Monitor(channels, lite, player);
     this.guide = new Guide(channels);
     this.dial = new Dial(channels);
     this.gallery = new Gallery(calm);
-    this.holo = new Hologram();
+    this.holo = new Hologram(player);
     this.props = new Props();
     this.post = new Post(lite);
     this.ray = new THREE.Raycaster();
@@ -78,11 +79,15 @@ export class Stage {
     this.dive = 0;
     this.neon = 1; this.neonOn = true;
     this.scheme = 0;
+    this.zoom = this.wantZoom = 1;           // 滚轮、双指缩放：像凑近看照片，透视不变
+    this.pin = [0, 0];                       // 缩放时屏幕上哪一点不动
+    this.panX = this.panY = 0;
+    this.base = { h: 1, cy: 0 };
     this.scaleDown = 1;
     this.slow = 0;
     this.zone = "front";
     this.shared = {
-      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 },
+      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 },
       uPc: { value: new THREE.Vector3(room.pc.m[12], room.pc.m[13], room.pc.m[14]) },
       ...Object.fromEntries(["uA", "uB", "uC"].map((k, i) => [k, { value: new THREE.Vector3(...SCHEMES[0][i]) }])),
     };
@@ -96,6 +101,7 @@ export class Stage {
     this.targets = [
       this.monitor.mesh, this.dial.hit, this.guide.mesh, ...this.gallery.targets,
       box("pc", room.pc.w, room.pc.h, room.pc.d, room.pc.m), box("neon", .34, 1.10, .06, new THREE.Matrix4().makeTranslation(...room.neon).toArray()),
+      ...(player.songs.length ? [box("speaker", room.speaker.r * 2.2, room.speaker.h * 1.1, room.speaker.r * 2.2, room.speaker.m)] : []),
     ];
   }
 
@@ -127,13 +133,14 @@ export class Stage {
     this.scene.add(this.city.glass, this.monitor.mesh, this.guide.mesh, this.dial.mesh, this.dial.hit, this.gallery.group, this.holo.group, this.props.group);
     const [front, fg] = await first;
     await fonts;
+    this.monitor.redress();
     this.showFace("front", front, 1);
     this.showFace("fg", fg, 1);
     this.guide.draw();
     this.props.tick();
     this.resize();
     addEventListener("resize", () => this.resize());
-    document.fonts.addEventListener("loadingdone", () => { this.guide.draw(); this.props.tick(); this.monitor.dirty = true; }); // 新频道用到的字可能晚一步才到
+    document.fonts.addEventListener("loadingdone", () => { this.guide.draw(); this.props.tick(); this.monitor.redress(); }); // 新频道用到的字可能晚一步才到
   }
 
   fetchFace(key) {
@@ -189,13 +196,21 @@ export class Stage {
       h = Math.min(2.0, 2 * half / (z - lip) / .95 / a);
       cy = -.075 - h * 84 / innerHeight;
     }
-    const t = this.time, sway = this.calm ? 0 : 1, still = 1 - away;
+    const t = this.time, sway = this.calm ? 0 : 1, still = (1 - away) / this.zoom;
     const lx = (this.sx * .046 + Math.sin(t * .23) * .0045 * sway) * still, ly = (this.sy * .020 + Math.sin(t * .31 + 1) * .0028 * sway) * still;
     const far = z - s.c[2] + 1e-3;
     x = lerp(x, 0, away) + lx; y = lerp(y, eye[1], away) + ly; z = lerp(z, eye[2], away);
     cx = (cx - lx / far * .86) * still;
     cy = lerp(cy, wide ? -.03 : -.10, away) - ly / far * .86;
     h *= lerp(1, wide ? 1.10 : .92, away);
+    this.base.h = h;
+    this.base.cy = cy;
+    const Z = lerp(this.zoom, 1, d), slack = Math.max(0, 1 - 1 / Z) / 2; // 放大后最多挪到原画面的边
+    this.panX = clamp(this.panX, -h * a * slack, h * a * slack);
+    this.panY = clamp(this.panY, -h * slack, h * slack);
+    cx += this.panX;
+    cy += this.panY;
+    h /= Z;
     let ry = yaw, rx = pitch;
     if (d > 0) {
       const g = this.goal;
@@ -211,7 +226,6 @@ export class Stage {
     this.camera.projectionMatrix.makePerspective((cx - hw) * n, (cx + hw) * n, (cy + hh) * n, (cy - hh) * n, n, end);
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     this.h = h;
-    this.cy = cy;
     this.angle = h / innerHeight; // 画面中央一个像素对应多少弧度
     // 只画视野里碰得到的面：在（放大一圈的）画面上撒点，看落在哪几个面里
     const m = this.camera.matrixWorld.elements, seen = new Set();
@@ -228,6 +242,23 @@ export class Stage {
     const zone = wall ? "wall" : Math.abs(yaw) > (this.zone === "front" ? .66 : .56) || Math.abs(pitch) > .60 ? "away" : "front";
     if (zone !== this.zone) { this.zone = zone; this.onzone?.(zone); }
   }
+
+  /** 缩放 f 倍，屏幕上 (px, py) 指着的地方不动 */
+  zoomBy(f, px, py, now) {
+    this.pin = [px / innerWidth * 2 - 1, 1 - py / innerHeight * 2];
+    this.wantZoom = clamp(this.wantZoom * f, innerWidth > innerHeight ? .8 : .9, this.gallery.on ? 4 : 3);
+    if (now) this.zoomTo(this.wantZoom);
+  }
+  zoomTo(z) {
+    const k = this.base.h / 2 * (1 / this.zoom - 1 / z);
+    this.panX += this.pin[0] * k * innerWidth / innerHeight;
+    this.panY += this.pin[1] * k;
+    this.zoom = z;
+  }
+  unzoom() { this.wantZoom = 1; }
+  get zoomed() { return this.wantZoom > 1.02; }
+  /** 放大以后拖着看别处 */
+  panBy(dx, dy) { this.panX -= dx * this.angle; this.panY += dy * this.angle; }
 
   pick(px, py) {
     this.ray.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2), this.camera);
@@ -258,24 +289,27 @@ export class Stage {
     this.dial.show(i, step);
     this.holo.show(this.monitor.channels[i].holo);
     this.wantFocus = i === 0 ? 0 : 1;
+    this.unzoom();
     if (!quick) this.look.face(0);
   }
 
   frameTick(dt) {
     const t = (this.time += dt), { monitor, renderer, look } = this, on = this.started ? 1 : 0;
-    look.weight = lerp(1, .62, this.focus) * (this.dive ? 0 : 1) * (this.gallery.on ? .22 : 1);
+    look.weight = lerp(1, .62, this.focus) * (this.dive ? 0 : 1) * (this.gallery.on ? .22 : 1) / this.zoom;
     look.update(dt);
     const k = 1 - Math.exp(-dt * 4.5);
     this.sx += (look.mx - this.sx) * k;
     this.sy += (look.my - this.sy) * k;
     this.focus += (this.wantFocus - this.focus) * (1 - Math.exp(-dt * 3.2));
     if (this.diving) this.dive = Math.min(1, this.dive + dt / .95);
+    if (Math.abs(this.wantZoom / this.zoom - 1) > 1e-4) this.zoomTo(this.zoom * (this.wantZoom / this.zoom) ** (1 - Math.exp(-dt * 13)));
 
     // 霓虹灯管偶尔接触不良；点它可以关掉
     const n = Math.sin(t * 1.7) * Math.sin(t * .43 + 2) * Math.sin(t * .29);
     const want = !this.neonOn ? 0 : this.calm ? 1 : n > .80 ? (Math.random() < .5 ? .25 : 1) : .97 + .03 * Math.sin(t * 50);
     this.neon += (want - this.neon) * Math.min(1, dt * (this.neonOn ? 40 : 14));
 
+    this.player.update(t, dt);
     this.frame();
     const cam = this.camera.position, px = this.px / this.h, s = this.shared;
     ["uA", "uB", "uC"].forEach((key, i) => s[key].value.lerp(new THREE.Vector3(...SCHEMES[this.scheme][i]), 1 - Math.exp(-dt * 4)));
@@ -285,13 +319,14 @@ export class Stage {
     this.holo.update(t, on ? dt : 0, cam);
     this.guide.update(t, dt, on);
     this.dial.update(dt, on, this.twist || 0);
-    this.gallery.update(t, dt, on, { h: this.h, cy: this.cy, a: innerWidth / innerHeight, px: this.px });
+    this.gallery.update(t, dt, on, { ...this.base, a: innerWidth / innerHeight, px: this.px });
     this.props.update(t, dt, on, monitor, this.neon, new THREE.Color(rgb.x, rgb.y, rgb.z), px);
     this.city.update(renderer, t, dt, cam, monitor.light, this.neon, this.calm, monitor.mode === "home" ? 0 : .5);
 
     s.uTime.value = t;
     s.uTv.value.copy(monitor.light).multiplyScalar(1.5 + this.dive * 2);
     s.uNeon.value = this.neon;
+    s.uBeat.value += ((this.player.playing ? .68 + 1.15 * this.player.beat : 1) - s.uBeat.value) * (1 - Math.exp(-dt * 26));
     s.uHolo.value = on ? this.holo.level * 1.5 : 0;
     s.uFlash.value = this.city.flash ** 2;
     s.uDim.value = this.city.glass.material.uniforms.uDim.value = lerp(1, .27, ease(this.gallery.e));
@@ -352,10 +387,12 @@ export class Stage {
   showGallery(i) {
     this.before = this.look.aim ?? { yaw: this.look.yaw, pitch: this.look.pitch };
     this.look.face(YAW);
+    this.unzoom();
     this.gallery.open(i);
   }
   hideGallery() {
     this.gallery.close();
+    this.unzoom();
     this.look.face(this.before.yaw, this.before.pitch);
   }
   /** 墙上离视线最近的那张 */

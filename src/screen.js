@@ -7,7 +7,8 @@ import { canvas, FONT, Pass, texOf, world } from "./gl.js";
 
 export const W = 1280, H = 540;                 // 按这个尺寸排版，弱设备整体缩小画
 const SLANT = .21;                              // 斜格子的倾斜度，和得意黑的字一个角度
-const MODE = { home: 0, clip: 1, reel: 2, idle: 3 };
+const MODE = { home: 0, clip: 1, reel: 2, idle: 3, music: 1 };
+const LIST = 975, ROW = 66;                     // 歌单那一列从哪儿开始，每行多高
 const LILAC = "#b9a8ff", PINK = "#ff9fd0", INK = "#120b2e", PALE = "#fbf4ff";
 
 const MOON = "vec2(.93, .47)";
@@ -124,7 +125,24 @@ function curved({ w, h, R }) {
 }
 
 const image = src => { const i = new Image(); i.decoding = "async"; i.fetchPriority = "low"; i.src = src; return i; };
-const ready = i => i && (i.videoWidth ? i.readyState >= 2 : i.naturalWidth > 0);
+const ready = i => i && (i instanceof HTMLCanvasElement || (i.videoWidth ? i.readyState >= 2 : i.naturalWidth > 0));
+const clock = s => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
+
+/** 没有封面的歌：按歌名配一张，颜色每首不同 */
+function sleeve(title, c = canvas(640, 640)) {
+  const x = c.getContext("2d"), n = [...title].reduce((s, k) => (s * 31 + k.codePointAt(0)) % 9973, 7), hue = 220 + n % 130;
+  const g = x.createLinearGradient(0, 0, 640, 640);
+  g.addColorStop(0, `hsl(${hue} 72% 24%)`);
+  g.addColorStop(1, `hsl(${hue + 62} 78% 58%)`);
+  x.fillStyle = g;
+  x.fillRect(0, 0, 640, 640);
+  for (let i = 0; i < 9; i++) { x.strokeStyle = `hsl(${hue + 40} 90% 80% / ${.10 + .03 * (i % 3)})`; x.lineWidth = 3; x.beginPath(); x.arc(420 + n % 90, 210 + n % 70, 60 + i * 46, 0, 7); x.stroke(); }
+  x.fillStyle = "#fbf4ff";
+  x.font = `360px ${FONT}`;
+  x.textBaseline = "alphabetic";
+  x.fillText([...title][0] ?? "", 64, 560);
+  return c;
+}
 
 /** 等比铺满，多出来的裁掉；fy 是竖直方向保留哪里（0 顶、1 底） */
 function cover(c, im, x, y, w, h, zoom = 1, fy = .5) {
@@ -153,8 +171,11 @@ function slab(c, a, b, y0 = 0, y1 = H) {
 }
 
 export class Monitor {
-  constructor(channels, lite) {
+  constructor(channels, lite, player) {
     this.channels = channels;
+    this.player = player;
+    this.sleeves = new Map();
+    this.point = null;
     this.scale = lite ? 1 : 1.5;
     this.rate = 1 / (lite ? 24 : 40);
     const w = W * this.scale, h = H * this.scale;
@@ -176,7 +197,7 @@ export class Monitor {
     this.index = 0;
     this.glitch = this.power = this.label = 0;
     this.hovered = -1;
-    this.tiles = channels.map((ch, i) => ({ ch, i })).filter(t => t.ch.href).slice(-4).map(t => ({ ...t, w: 1, zoom: 0, art: t.ch.screen === "reel" ? pictures.slice(0, 6).map(p => image(p.thumb)) : [image(`/${t.ch.clip}.webp`)] }));
+    this.tiles = channels.map((ch, i) => ({ ch, i })).filter(t => t.ch.href || t.ch.screen === "music").slice(-4).map(t => ({ ...t, w: 1, zoom: 0, art: t.ch.screen === "reel" ? pictures.slice(0, 6).map(p => image(p.thumb)) : t.ch.screen === "music" ? player.songs.slice(0, 6).map(s => this.art(s)) : [image(`/${t.ch.clip}.webp`)] }));
     this.videos = new Map();
     this.drawnAt = this.composedAt = this.probedAt = -9;
     this.dirty = true;
@@ -219,6 +240,16 @@ export class Monitor {
     this.video(this.channel)?.play().catch(() => {});
     if (this.mode === "reel") this.buildReel();
   }
+
+  /** 一首歌的封面 */
+  art(song) {
+    let a = this.sleeves.get(song.id);
+    if (!a) this.sleeves.set(song.id, a = song.cover ? image(song.cover) : sleeve(song.title));
+    return a;
+  }
+
+  /** 字体到了以后把配的封面重画一遍 */
+  redress() { for (const s of this.player.songs) { const a = this.sleeves.get(s.id); if (a instanceof HTMLCanvasElement) sleeve(s.title, a); } this.dirty = true; }
 
   /** 图库的胶片：缩略图拼成一整条首尾相接的长图，播放时只是平移，很省 */
   async buildReel() {
@@ -272,6 +303,7 @@ export class Monitor {
   }
 
   at(uv) {
+    if (this.mode === "music") return this.musicAt(uv) ? this.index : -1;
     if (this.mode !== "home") return this.mode === "idle" ? -1 : this.index;
     const y = (1 - uv.y) * H, x = uv.x * W - SLANT * (H / 2 - y);
     return this.tiles.find(t => x >= t.x0 && x < t.x1)?.i ?? -1;
@@ -280,6 +312,7 @@ export class Monitor {
   hover(uv) {
     const i = uv ? this.at(uv) : -1;
     this.hovered = i;
+    if (this.mode === "music") { const p = uv && this.musicAt(uv); if (JSON.stringify(p) !== JSON.stringify(this.point)) { this.point = p; this.dirty = true; } }
     return i >= 0;
   }
 
@@ -338,6 +371,96 @@ export class Monitor {
     return moving;
   }
 
+  // ---- 音乐：左边封面，中间歌名、频谱和进度，右边歌单
+  get rows() { // 歌多的时候只显示正在放的这首附近几行
+    const n = this.player.songs.length, show = Math.min(7, n), from = Math.max(0, Math.min(this.player.i - 3, n - show));
+    return { from, show, top: (H - show * ROW) / 2 };
+  }
+  get edge() { return this.player.songs.length > 1 ? 905 : 1232; }
+
+  /** 点到的是哪儿：封面、进度条还是歌单里的某一首 */
+  musicAt(uv) {
+    const y = (1 - uv.y) * H, x = uv.x * W - SLANT * (H / 2 - y), { from, show, top } = this.rows;
+    if (x < 392) return { toggle: true };
+    if (this.player.songs.length > 1 && x > LIST - 12) { const k = Math.floor((y - top) / ROW); return k >= 0 && k < show ? { song: from + k } : null; }
+    return y > 412 && y < 474 && x < this.edge + 8 ? { seek: Math.max(0, Math.min(1, (x - 436) / (this.edge - 436))) } : null;
+  }
+
+  music(c) {
+    const P = this.player, s = P.song, art = this.art(s), lean = y => SLANT * (H / 2 - y), R = this.edge;
+    if (this.backdrop?.id !== s.id && ready(art)) { // 封面缩到很小再放大，就是一片柔和的底色
+      const a = canvas(20, 9), b = canvas(160, 68), g = b.getContext("2d");
+      cover(a.getContext("2d"), art, 0, 0, 20, 9);
+      g.imageSmoothingQuality = "high";
+      g.drawImage(a, 0, 0, 160, 68);
+      this.backdrop = Object.assign(b, { id: s.id });
+    }
+    c.fillStyle = INK;
+    c.fillRect(0, 0, W, H);
+    c.imageSmoothingQuality = "high";
+    if (this.backdrop) c.drawImage(this.backdrop, 0, 0, W, H);
+    c.fillStyle = "rgb(13 7 34 / .66)";
+    c.fillRect(0, 0, W, H);
+
+    c.save();
+    slab(c, -90, 386);
+    c.clip();
+    c.fillStyle = "#2a1c5e";
+    c.fillRect(0, 0, 460, H);
+    if (ready(art)) cover(c, art, -20, 0, H, H, this.point?.toggle ? 1.04 : 1);
+    if (!P.playing || this.point?.toggle) {
+      c.fillStyle = "rgb(13 7 34 / .42)";
+      c.fillRect(0, 0, 460, H);
+      c.fillStyle = PALE;
+      c.beginPath();
+      if (P.playing) for (const x of [168, 226]) { c.moveTo(x + 12, 204); c.lineTo(x + 46, 204); c.lineTo(x + 19, 336); c.lineTo(x - 15, 336); }
+      else { c.moveTo(178, 196); c.lineTo(300, 268); c.lineTo(147, 344); }
+      c.fill();
+    }
+    c.restore();
+    c.fillStyle = PINK;
+    slab(c, 386, 394);
+    c.fill();
+
+    c.textAlign = "left";
+    c.shadowColor = "rgb(13 7 34 / .6)";
+    c.shadowBlur = 18 * this.scale;
+    c.fillStyle = PALE;
+    fit(c, s.title, 436 + lean(150), 168, 112, R - 436 + (R > 1000 ? -50 : 20), 54);
+    if (s.artist) { c.fillStyle = "#ffc4e2"; fit(c, s.artist, 436 + lean(224), 236, 50, R - 436, 30); }
+    c.shadowBlur = 0;
+
+    const n = P.bands.length, step = (R - 436) / n, g = c.createLinearGradient(436, 0, R, 0);
+    g.addColorStop(0, LILAC);
+    g.addColorStop(1, PINK);
+    c.fillStyle = g;
+    for (let i = 0; i < n; i++) { slab(c, 436 + i * step, 436 + i * step + step * .56, 404 - 7 - 128 * P.bands[i], 404); c.fill(); }
+
+    const f = P.progress, x = 436 + (R - 436) * f;
+    c.fillStyle = "rgb(251 244 255 / .24)";
+    slab(c, 436, R, 436, 446);
+    c.fill();
+    c.fillStyle = PALE;
+    slab(c, 436, x, 436, 446);
+    c.fill();
+    if (P.started) { slab(c, x - 7, x + 7, 426, 456); c.fill(); }
+    c.font = `36px ${FONT}`;
+    const y = 502, d = P.audio.duration;
+    if (d) { c.fillText(clock(P.audio.currentTime), 436 + lean(y), y); c.textAlign = "right"; c.fillText(clock(d), R + lean(y), y); c.textAlign = "left"; }
+
+    if (P.songs.length > 1) {
+      const { from, show, top } = this.rows;
+      c.textBaseline = "middle";
+      for (let k = 0; k < show; k++) {
+        const i = from + k, y0 = top + k * ROW, mid = y0 + ROW / 2, on = i === P.i, hot = this.point?.song === i;
+        if (on || hot) { c.fillStyle = on ? LILAC : "rgb(120 98 220 / .42)"; slab(c, LIST, W + 80, y0 + 3, y0 + ROW - 3); c.fill(); }
+        c.fillStyle = on ? INK : PALE;
+        fit(c, P.songs[i].title, LIST + lean(mid) + 26, mid + 3, 40, W - LIST - lean(mid) - 48, 26);
+      }
+      c.textBaseline = "alphabetic";
+    }
+  }
+
   // ---- 空频道：几个等着被填上的空格子
   idle(c, t) {
     c.textAlign = "left";
@@ -384,7 +507,8 @@ export class Monitor {
     } else c.clearRect(0, 0, W, H);
     if (m === "home") again = this.home(c, t, dt);
     else if (m === "idle") { this.idle(c, t); again = true; }
-    if (this.label > 0 && m !== "idle") { this.tag(c); again = true; }
+    else if (m === "music") { this.music(c); again = this.player.playing || !ready(this.art(this.player.song)) || this.player.bands.some(v => v > .01); }
+    if (this.label > 0 && m !== "idle" && m !== "music") { this.tag(c); again = true; }
     this.uiTex.needsUpdate = true;
     return again;
   }

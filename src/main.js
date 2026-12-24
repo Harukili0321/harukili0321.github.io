@@ -1,35 +1,42 @@
 import "./fonts.css";
 import "./style.css";
 import pictures from "virtual:gallery";
-import channels from "./channels.json";
+import all from "./channels.json";
+import { Player } from "./player.js";
 import { Sound } from "./sound.js";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const { lite } = window;
-const sound = new Sound();
+const sound = new Sound(), player = new Player(lite);
+const channels = all.filter(c => c.screen !== "music" || player.songs.length), MUSIC = channels.findIndex(c => c.screen === "music"); // 一首歌都没有时不显示音乐频道
 const GALLERY = channels.findIndex(c => c.id === "gallery"), ORIGIN = "https://harukili0321.github.io";
 
-/** 地址栏：#频道，或者 #gallery/图片 表示投影图库正停在这张 */
+/** 地址栏：#频道；#gallery/图片 表示投影图库正停在这张，#music/歌 表示选中这首 */
 function where() {
   const [id, pic] = decodeURIComponent(location.hash.slice(1)).split(/\/(.*)/s);
-  return { channel: Math.max(0, channels.findIndex(c => c.id === id)), pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1 };
+  return { channel: Math.max(0, channels.findIndex(c => c.id === id)), pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1, song: id === "music" && pic ? player.songs.findIndex(s => s.id === pic) : -1 };
 }
 let stage, now = where().channel;
+if (where().song >= 0) player.i = where().song;
 
 // ---- 换台
 function paint() {
   const c = channels[now], first = channels.findIndex(x => x.href);
-  $("now-title").textContent = c.title;
+  $("now-title").textContent = now === MUSIC ? player.song.title : c.title;
+  $("skip").hidden = now !== MUSIC || player.songs.length < 2;
   $("now-title").hidden = now === 0; // 主页的名字显示器上已经够大了
   root.classList.toggle("titled", now !== 0);
   const go = $("go");
-  if (c.href) { go.textContent = c.action; go.href = "/" + c.href; }
+  if (now === MUSIC) { go.textContent = player.playing ? "暂停" : "播放"; go.href = "#music"; }
+  else if (c.href) { go.textContent = c.action; go.href = "/" + c.href; }
   else if (now === 0 && root.classList.contains("flat")) go.textContent = "看全部网页";
   else if (now === 0) { go.textContent = `换到${channels[first].title}`; go.href = "#" + channels[first].id; }
   else { go.textContent = "回主页"; go.href = "#home"; }
 }
+
+const address = () => (now === MUSIC && player.started ? "#music/" + encodeURIComponent(player.song.id) : now ? "#" + channels[now].id : location.pathname);
 
 let painting;
 function tune(to, quick) {
@@ -39,7 +46,7 @@ function tune(to, quick) {
   const c = channels[i];
   stage?.tune(i, quick, step);
   if (!quick) sound.tune(i);
-  history.replaceState(null, "", i ? "#" + c.id : location.pathname);
+  history.replaceState(null, "", address());
   root.classList.add("tuning");
   clearTimeout(painting);
   painting = setTimeout(() => { paint(); root.classList.remove("tuning"); }, quick ? 0 : 190);
@@ -60,7 +67,8 @@ $("go").addEventListener("click", e => {
   if (!plain(e) || (now === GALLERY && !stage)) return;
   e.preventDefault();
   const c = channels[now];
-  if (now === GALLERY) show(0);
+  if (now === MUSIC) player.toggle();
+  else if (now === GALLERY) show(0);
   else if (c.href) open("/" + c.href);
   else if (!stage && now === 0) list(true);
   else tune(now === 0 ? channels.findIndex(x => x.href) : 0);
@@ -68,7 +76,23 @@ $("go").addEventListener("click", e => {
 $("prev").addEventListener("click", () => tune(now - 1));
 $("next").addEventListener("click", () => tune(now + 1));
 $("wall-go").addEventListener("click", e => { if (stage && plain(e)) { e.preventDefault(); show(stage.facing()); } });
-$("return").addEventListener("click", () => stage.look.face(0));
+$("return").addEventListener("click", () => { stage.look.face(0); stage.unzoom(); });
+
+// ---- 音乐：换了频道、转了身也接着放，右上角随时能暂停
+player.onchange = () => {
+  const b = $("song");
+  b.hidden = !player.started;
+  if (player.started) {
+    b.classList.toggle("paused", !player.playing);
+    b.setAttribute("aria-label", player.playing ? "暂停" : "播放");
+    b.lastElementChild.textContent = player.song.title;
+  }
+  if (now === MUSIC && !root.classList.contains("tuning")) { paint(); if (!shown) history.replaceState(null, "", address()); }
+  if (stage) stage.monitor.dirty = true;
+};
+$("song").addEventListener("click", () => player.toggle());
+$("song-prev").addEventListener("click", () => player.skip(-1));
+$("song-next").addEventListener("click", () => player.skip(1));
 
 // ---- 投影图库：在房间里直接看，不跳页面
 let shown = false, pushed = false, shot = -1;
@@ -86,7 +110,7 @@ function label(i) {
 
 function show(i, push = true) {
   if (!stage || !pictures.length) { location.href = "/gallery/"; return; }
-  if (shown) { stage.gallery.go(i); return; }
+  if (shown) { stage.unzoom(); stage.gallery.go(i); return; }
   shown = true;
   pushed = push;
   if (push) history.pushState({ show: true }, "", spot(i));
@@ -108,10 +132,10 @@ function hide(sync = true) {
   zone(stage.zone);
   stage.hideGallery();
   if (!sync) return;
-  if (pushed) history.back(); else history.replaceState(null, "", now ? "#" + channels[now].id : location.pathname);
+  if (pushed) history.back(); else history.replaceState(null, "", address());
 }
 
-const step = d => { if (pictures.length > 1) { stage.gallery.step(d); sound.click(); } };
+const step = d => { if (pictures.length > 1) { stage.unzoom(); stage.gallery.step(d); sound.click(); } };
 $("show-prev").addEventListener("click", () => step(-1));
 $("show-next").addEventListener("click", () => step(1));
 $("show-close").addEventListener("click", () => hide());
@@ -146,6 +170,7 @@ function route() { // 前进、后退、手改地址
   const w = where();
   if (w.pic >= 0) { if (w.pic !== shot || !shown) show(w.pic, false); return; }
   if (shown) hide(false);
+  if (w.song >= 0 && w.song !== player.i) player.pick(w.song, player.playing);
   if (w.channel !== now) tune(w.channel);
 }
 
@@ -154,14 +179,15 @@ addEventListener("keydown", e => {
   if (root.classList.contains("listing")) { if (e.key === "Escape") list(false); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (shown) {
-    if (e.key === "Escape") hide();
+    if (e.key === "Escape") { if (stage.zoomed) stage.unzoom(); else hide(); }
     else if (e.key === "ArrowRight") step(1);
     else if (e.key === "ArrowLeft") step(-1);
     return;
   }
   const t = TURN[e.key.toLowerCase()];
   if (t && stage) { stage.look[t[0]] = t[1]; return; }
-  if (e.key === "Escape") stage?.look.face(0);
+  if (e.key === " " && document.activeElement === document.body && (now === MUSIC || player.started)) { player.toggle(); return; }
+  if (e.key === "Escape") { stage?.look.face(0); stage?.unzoom(); }
   else if (["ArrowRight", "ArrowDown"].includes(e.key)) tune(now + 1);
   else if (["ArrowLeft", "ArrowUp"].includes(e.key)) tune(now - 1);
   else if (/^\d$/.test(e.key) && channels[+e.key]) tune(+e.key);
@@ -187,22 +213,28 @@ $("list").addEventListener("click", e => { // 图库在房间里看就好，不�
 $("sound").addEventListener("click", () => {
   sound.toggle();
   $("sound").setAttribute("aria-pressed", sound.on);
-  $("sound").textContent = sound.on ? "关声音" : "开声音";
+  $("sound").textContent = sound.on ? "关雨声" : "开雨声";
 });
 
-// ---- 直接操作画面：拖动转身，点屏幕、玻璃屏、墙上的投影，拧旋钮，滚轮换台；图库打开时拖动和滚轮改成换图
+// ---- 直接操作画面：拖动转身，滚轮和双指缩放，点屏幕、玻璃屏、墙上的投影，拧旋钮；图库打开时拖动改成换图，放大后拖动是挪着看
 function wire(canvas) {
   const NOTCH = 46;                     // 拧旋钮时每拖这么多像素换一个台
-  let hold = null, wheel = 0, rest = 0, settle;
+  let hold = null, pinch = null, settle;
+  const fingers = new Map();
   const act = hit => {
     if (!hit) return;
     if (hit.name === "screen") {
       if (channels[now].screen === "home") { if (hit.channel >= 0) tune(hit.channel); }
       else if (now === GALLERY) show(stage.monitor.pictureAt(hit.uv));
+      else if (now === MUSIC) {
+        const m = stage.monitor.musicAt(hit.uv);
+        if (m?.toggle) player.toggle(); else if (m?.seek !== undefined) player.seek(m.seek); else if (m) { if (m.song === player.i && player.started) player.toggle(); else player.pick(m.song); }
+      }
       else if (channels[now].href) $("go").click();
     } else if (hit.name === "dial") tune(now + 1);
     else if (hit.name === "guide" && hit.row >= 0) tune(hit.row);
     else if (hit.name === "card") show(hit.i);
+    else if (hit.name === "speaker") { stage.look.face(0); if (now !== MUSIC) tune(MUSIC); player.toggle(); }
     else if (hit.name === "pc") { stage.recolor(); sound.click(); }
     else if (hit.name === "neon") { stage.neonOn = !stage.neonOn; sound.click(); }
   };
@@ -211,8 +243,17 @@ function wire(canvas) {
     canvas.style.cursor = can ? "pointer" : "";
   };
 
+  const spread = () => { const [[a, b], [c, d]] = [...fingers.values()]; return { d: Math.max(20, Math.hypot(a - c, b - d)), x: (a + c) / 2, y: (b + d) / 2 }; };
   addEventListener("pointermove", e => {
     if (e.pointerType !== "touch") stage.look.mouse(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch) {
+      const p = spread();
+      stage.zoomBy(p.d / pinch.d, p.x, p.y, true);
+      if (shown) stage.panBy(p.x - pinch.x, p.y - pinch.y); else stage.look.drag(p.x - pinch.x, p.y - pinch.y, stage.angle, performance.now());
+      pinch = p;
+      return;
+    }
     if (hold && e.pointerId === hold.id) {
       const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
       if (!hold.moved && Math.hypot(dx, dy) > 5) {
@@ -221,7 +262,8 @@ function wire(canvas) {
         stage.hover(null);
         canvas.style.cursor = "grabbing";
       }
-      if (hold.moved && hold.mode === "show") { // 拖过大约半张图的宽度换一张
+      if (hold.moved && hold.mode === "show" && stage.zoomed) stage.panBy(e.clientX - hold.px, e.clientY - hold.py);
+      else if (hold.moved && hold.mode === "show") { // 拖过大约半张图的宽度换一张
         const wide = Math.min(innerWidth * .5, innerHeight * .8), d = (e.clientX - hold.px) / wide, t = performance.now();
         stage.gallery.drag(d);
         hold.speed = hold.speed * .6 + d / Math.max(4, t - hold.at) * 1000 * .4;
@@ -239,19 +281,32 @@ function wire(canvas) {
     if (e.target === canvas) point(e); else { canvas.style.cursor = ""; stage.hover(null); }
   });
   canvas.addEventListener("pointerdown", e => {
+    if (e.pointerType === "touch") {
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (fingers.size === 2) { // 第二根手指放下来：改成双指缩放
+        if (!shown) stage.look.hold();
+        hold = null;
+        pinch = spread();
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (fingers.size > 2) return;
+    }
     if (e.button || hold) return;
     const hit = stage.pick(e.clientX, e.clientY), touch = e.pointerType === "touch";
     hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), mode: shown ? "show" : hit?.name === "dial" ? "dial" : touch && hit?.name === "screen" ? "swipe" : "look" };
     canvas.setPointerCapture(e.pointerId);
   });
   const end = (e, click) => {
+    fingers.delete(e.pointerId);
+    if (pinch) { if (fingers.size < 2) { pinch = null; if (!shown) stage.look.release(performance.now()); } return; }
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold, dx = e.clientX - h.x, dy = e.clientY - h.y;
     hold = null;
     stage.twist = 0;
     const hit = stage.pick(e.clientX, e.clientY);
     if (shown) {
-      if (h.moved) { if (h.mode === "show") stage.gallery.release(performance.now() - h.at < 90 ? h.speed : 0); }
+      if (h.moved) { if (h.mode === "show" && stage.gallery.dragging) stage.gallery.release(performance.now() - h.at < 90 ? h.speed : 0); }
       else if (click && !hit) hide();
       else if (click && hit.i !== stage.gallery.picked) { stage.gallery.go(hit.i); sound.click(); }
     } else if (!h.moved) { if (click) act(hit); }
@@ -261,24 +316,15 @@ function wire(canvas) {
   };
   canvas.addEventListener("pointerup", e => end(e, true));
   canvas.addEventListener("pointercancel", e => end(e, false));
-  addEventListener("wheel", e => {
-    if (root.classList.contains("listing") || e.ctrlKey) return;
-    if (shown) {
-      if (performance.now() < rest) return;
-      wheel += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (Math.abs(wheel) > 50) { step(Math.sign(wheel)); wheel = 0; rest = performance.now() + 300; }
-      return;
-    }
-    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { // 触控板左右划：转身
-      stage.look.push(e.deltaX * .0018);
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();                 // 触控板捏合时别把整个网页放大
+    const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1;
+    if (!shown && !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { // 触控板左右划：转身
+      stage.look.push(e.deltaX * k * .0018 / stage.zoom);
       clearTimeout(settle);
       settle = setTimeout(() => stage.look.settle(), 180);
-      return;
-    }
-    if (stage.zone !== "front" || performance.now() < rest) return;
-    wheel += e.deltaY;
-    if (Math.abs(wheel) > 50) { tune(now + Math.sign(wheel)); wheel = 0; rest = performance.now() + 420; }
-  }, { passive: true });
+    } else stage.zoomBy(Math.exp(-e.deltaY * k * (e.ctrlKey ? .01 : .0017)), e.clientX, e.clientY);
+  }, { passive: false });
 }
 
 function zone(z) {
@@ -307,8 +353,8 @@ paint();
 (async () => {
   try {
     const { Stage } = await import("./stage.js");
-    stage = new Stage($("stage"), channels, { calm, lite });
-    if (import.meta.env.DEV) window.__stage = stage; // 本地截封面图用，正式构建里没有
+    stage = new Stage($("stage"), channels, { calm, lite, player });
+    if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __player: player }); // 本地截封面图用，正式构建里没有
     await stage.load(p => { $("load").textContent = `正在开机 ${Math.round(p * 100)}%`; });
     stage.tune(now, true);
     const ms = stage.probe();

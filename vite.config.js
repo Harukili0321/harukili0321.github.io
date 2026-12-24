@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import back from "./tools/back.js";
 import gallery from "./tools/gallery.js";
+import music from "./tools/music.js";
 
 // 把频道表里的网页写进 HTML：列表视图用它，搜索引擎和没有脚本的浏览器也读得到
 const works = {
@@ -26,7 +28,7 @@ const preload = {
 };
 
 export default defineConfig({
-  plugins: [works, gallery(), preload],
+  plugins: [works, gallery(), music(), back(), preload],
   build: {
     target: "es2022",
     assetsInlineLimit: 0,

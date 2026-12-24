@@ -69,7 +69,16 @@ header, #tools, main, #scrim { transition: opacity .3s; }
 .diving :is(header, #tools, main, #scrim) { opacity: 0; pointer-events: none; }
 .diving :is(#deck, .row) { pointer-events: none; }
 .showing :is(header, #tools, #scrim) { opacity: 0; pointer-events: none; }
-#now { transition: opacity .18s, transform .18s; }
+#song { display: flex; align-items: center; gap: 9px; color: var(--lilac); }
+#song span { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
+#song svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: square; }
+#song .off, #song.paused .on { display: none; }
+#song.paused .off { display: block; fill: currentColor; }
+#now { display: flex; align-items: center; gap: 18px; transition: opacity .18s, transform .18s; }
+#skip { display: flex; gap: 4px; pointer-events: auto; }
+#skip .step { width: 48px; height: 42px; }
+#skip svg { width: 20px; height: 20px; fill: currentColor; }
+[hidden] { display: none !important; }
 .tuning #now { opacity: 0; transform: translateY(6px); }
 main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 / .8); text-wrap: balance; }
 
@@ -119,6 +128,7 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
   #scrim::after { background: linear-gradient(to top, rgb(5 5 14 / .85) 8%, rgb(5 5 14 / 0) 26%); }
   main { max-width: 600px; margin: 0 auto; }
   main > div { display: block; }
+  #now { justify-content: space-between; }
   #deck, .row, .away:not(.wall) .row { width: auto; margin-top: 16px; }
   #show .row { flex-wrap: wrap; row-gap: 8px; margin-top: 12px; }
   #show .go { flex: 1 1 auto; padding: 0 18px; order: 2; }
@@ -127,7 +137,7 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
   #list li a { grid-template-columns: 1fr; gap: 12px; }
 }
 
-@media (max-width: 460px) { #tools a { display: none; } }
+@media (max-width: 460px) { #tools a, #song span { display: none; } }
 
 /* 手机横屏：文字压成一行，别压到显示器 */
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {

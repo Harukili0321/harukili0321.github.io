@@ -203,6 +203,7 @@ def build():
             gift()
         with at(0.640, y - 0.040, top):
             speaker()
+            MARKS["speaker"] = dict(m=mark_m(Matrix.Translation((0, 0, 0.064))), r=0.074, h=0.128)
         with at(1.050, y + 0.015, top):
             plant()
 

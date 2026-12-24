@@ -185,6 +185,48 @@ const makers = {
     return g;
   },
 
+  spectrum(player) { // 音乐：一圈光柱跟着歌跳，中间浮着音符
+    const N = 56, R = .098, pos = [], k = [], idx = [], g = new THREE.Group(), w = .0030;
+    for (let i = 0; i < N; i++) {
+      const a = i / N * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), b = i < N / 2 ? i : N - 1 - i;
+      for (const [u, v] of [[-s * w, c * w], [c * w, s * w]]) { // 十字交叉的两片，哪边看都有粗细
+        const n = pos.length / 3;
+        for (const [d, e] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(c * R + u * d, 0, s * R + v * d); k.push(b, e); }
+        idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      }
+    }
+    const ge = new THREE.BufferGeometry();
+    ge.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    ge.setAttribute("k", new THREE.Float32BufferAttribute(k, 2));
+    ge.setIndex(idx);
+    const ring = new THREE.Mesh(ge, new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3, ...ADD, side: THREE.DoubleSide, uniforms: { ...uniforms(CYAN), uBands: { value: player.bands }, uHot: { value: HOT } },
+      vertexShader: `precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uBands[${player.bands.length}];
+in vec3 position; in vec2 k; out float vE, vV;
+void main() { vV = uBands[int(k.x + .5)]; vE = k.y; vec3 p = position; p.y += (k.y - .5) * (.010 + vV * .150); gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.); }`,
+      fragmentShader: `precision highp float;
+uniform vec3 uColor, uHot; uniform float uPower; in float vE, vV; out vec4 o;
+void main() { o = vec4(mix(uColor, uHot, abs(vE - .5) * 2. * smoothstep(.1, .7, vV)) * (.42 + .8 * vV) * uPower * .62, 0.); }`,
+    }));
+    ring.frustumCulled = false;
+    const head = (x, y) => { const s = new THREE.Shape(); s.absellipse(x, y, .0185, .0135, 0, 7, false, .42); return s; };
+    const beam = new THREE.Shape([[-.0225, -.034], [-.0175, -.034], [-.0175, .034], [.0345, .046], [.0345, -.022], [.0395, -.022], [.0395, .064], [-.0225, .050]].map(p => new THREE.Vector2(...p)));
+    const note = new THREE.Group();
+    for (const s of [head(-.0345, -.035), head(.0225, -.023), beam]) {
+      const e = new THREE.ExtrudeGeometry(s, { depth: .010, bevelEnabled: false, curveSegments: 14 }).translate(0, 0, -.005);
+      note.add(new THREE.Mesh(e, world(SOLID, uniforms(CYAN), { ...ADD, side: THREE.DoubleSide })), new THREE.Mesh(ribbons(new THREE.EdgesGeometry(e, 34), .0014), world(LINE, uniforms(CYAN), { ...ADD, side: THREE.DoubleSide })));
+    }
+    g.add(ring, note);
+    g.userData.tick = t => {
+      ring.rotation.y = t * .22;
+      note.rotation.y = Math.sin(t * .7) * .55;
+      note.position.y = Math.sin(t * 1.2) * .004;
+      note.scale.setScalar(1 + player.beat * .16);
+    };
+    return g;
+  },
+
   lost() { // 空频道：一个等着被填上的虚线盒子
     const g = new THREE.Group(), box = new THREE.BoxGeometry(.118, .118, .118);
     const e = new THREE.EdgesGeometry(box), src = e.attributes.position, seg = [];
@@ -221,7 +263,8 @@ void main() {
 }`;
 
 export class Hologram {
-  constructor() {
+  constructor(player) {
+    this.player = player;
     this.group = new THREE.Group();
     this.group.position.set(...room.holo.c);
     this.body = new THREE.Group();
@@ -255,7 +298,7 @@ export class Hologram {
       if (this.open <= 0) {
         this.body.clear();
         this.shown = this.next;
-        this.body.add(this.cache[this.shown] ??= (makers[this.shown] ?? (() => cover(this.shown)))());
+        this.body.add(this.cache[this.shown] ??= (makers[this.shown] ?? (() => cover(this.shown)))(this.player));
         this.open = 0;
       }
     } else this.open = Math.min(1, this.open + dt * 2.6);
