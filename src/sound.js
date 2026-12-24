@@ -99,6 +99,23 @@ export class Sound {
     s.start(t, Math.random() * 3, dur + .05);
   }
 
+  /** 被摸头时的咕噜声：低低的噪声，一秒颤二十几下 */
+  rumble(on) {
+    if (!this.on && on || !this.ctx) return;
+    const a = this.ctx;
+    if (!this.cat) {
+      const s = a.createBufferSource(), f = a.createBiquadFilter(), trill = a.createGain(), lfo = a.createOscillator(), depth = a.createGain();
+      this.cat = a.createGain();
+      Object.assign(s, { buffer: this.noise, loop: true });
+      f.type = "lowpass"; f.frequency.value = 190; f.Q.value = 1.2;
+      lfo.type = "triangle"; lfo.frequency.value = 23; depth.gain.value = .5; trill.gain.value = .5; this.cat.gain.value = 0;
+      lfo.connect(depth).connect(trill.gain);
+      s.connect(f).connect(trill).connect(this.cat).connect(this.out);
+      s.start(); lfo.start();
+    }
+    this.cat.gain.setTargetAtTime(on ? .55 : 0, a.currentTime, on ? .12 : .3);
+  }
+
   click() { if (this.on) { this.blip(1500, .03, .05, "sine"); this.air(.05, .03); } }
 
   /** 一段扫过去的气声：从频率 a 滑到 b */

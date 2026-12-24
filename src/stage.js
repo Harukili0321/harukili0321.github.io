@@ -9,6 +9,7 @@ import { Look } from "./look.js";
 import { Post } from "./post.js";
 import { Dial, Guide, Props } from "./props.js";
 import { Monitor } from "./screen.js";
+import { Neko } from "./neko.js";
 import { sky } from "./sky.js";
 
 // 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
@@ -118,6 +119,7 @@ export class Stage {
     this.gallery = new Gallery(calm);
     this.holo = new Hologram(player);
     this.props = new Props();
+    this.neko = new Neko(calm, lite);
     this.post = new Post(lite);
     this.ray = new THREE.Raycaster();
     this.time = 0;
@@ -130,6 +132,7 @@ export class Stage {
     this.pin = [0, 0];                       // 缩放时屏幕上哪一点不动
     this.panX = this.panY = 0;
     this.base = { h: 1, cy: 0 };
+    this.eye = new THREE.Vector3(...room.eye);
     this.deck = { left: .75, low: .1 };      // 右下角的按钮从画面多宽处开始、占多高，main.js 量好给
     this.scaleDown = 1;
     this.slow = 0;
@@ -157,7 +160,7 @@ export class Stage {
       return b;
     };
     this.targets = [
-      this.monitor.mesh, this.dial.hit, this.guide.mesh, ...this.gallery.targets,
+      this.monitor.mesh, this.dial.hit, this.guide.mesh, this.neko.mesh, ...this.gallery.targets,
       box("pc", room.pc.w, room.pc.h, room.pc.d, room.pc.m), box("neon", .34, 1.10, .06, new THREE.Matrix4().makeTranslation(...room.neon).toArray()),
       ...(player.songs.length ? [box("speaker", room.speaker.r * 2.2, room.speaker.h * 1.1, room.speaker.r * 2.2, room.speaker.m)] : []),
     ];
@@ -188,7 +191,7 @@ export class Stage {
       this.scene.add(mesh);
     }
     this.city = new City(await city, await depth, this.monitor.tex, this.lite);
-    this.scene.add(this.city.glass, this.monitor.mesh, this.guide.mesh, this.dial.mesh, this.dial.hit, this.gallery.group, this.holo.group, this.props.group);
+    this.scene.add(this.city.glass, this.monitor.mesh, this.guide.mesh, this.dial.mesh, this.dial.hit, this.gallery.group, this.holo.group, this.props.group, this.neko.group);
     const shaders = this.compile(this.scene);
     const [front, fg] = await first;
     await Promise.all([fonts, shaders]);
@@ -431,6 +434,7 @@ export class Stage {
       rx = lerp(pitch, g.pitch, Math.min(1, d * 1.6));
     }
     this.camera.position.set(x, y, z);
+    this.eye.set(x - lx, y - ly, z);        // 不算跟着鼠标的那点晃动，镜头本来在哪儿
     this.camera.rotation.set(rx, -ry, 0);
     this.camera.updateMatrixWorld();
     const n = .03, end = 14, hh = h / 2, hw = hh * a;
@@ -475,7 +479,8 @@ export class Stage {
   pick(px, py) {
     this.ray.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2), this.camera);
     if (this.shelf?.open >= 0) return this.shelf.touch(this.ray) ? { name: "volume" } : null;
-    const all = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).filter(x => x.object.name !== "card" || (x.object.visible && this.gallery.within(x.point))), h = all.find(x => !x.object.userData.last) ?? all[0]; // 地面、窗户这种大块的，最后才轮到
+    const all = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).filter(({ object: o, point, uv }) => (o.name === "card" ? o.visible && this.gallery.within(point) : o.name !== "neko" || (o.visible && this.neko.touch(uv))));
+    const h = all.find(x => x.object.name === "neko" && this.neko.onArm(x.uv)) ?? all.find(x => !x.object.userData.last) ?? all[0]; // 她搭在机箱上的手臂画在最前面；地面、窗户这种大块的，最后才轮到
     const b = !this.gallery.on && this.shelf?.hit(this.ray.ray);
     if (b && (!h || b[1] < h.distance || h.object.userData.last) && this.clear(b)) return { name: "book", i: b[0] };
     if (!h) return null;
@@ -484,6 +489,7 @@ export class Stage {
     if (name === "screen") return { name, uv: h.uv, channel: this.monitor.at(h.uv) };
     if (name === "card") return { name, i: h.object.userData.i };
     if (name === "window" || name === "toy") return { name: "toy", k: h.object.userData.k ?? name, uv: h.uv, point: h.point, far: h.distance };
+    if (name === "neko") return { name, part: this.neko.touch(h.uv) };
     return { name };
   }
 
@@ -502,6 +508,8 @@ export class Stage {
     this.monitor.hover(hit?.name === "screen" ? hit.uv : null);
     this.dial.hot = hit?.name === "dial";
     this.gallery.hover = hit?.name === "card" ? hit.i : -1;
+    this.neko.hot = hit?.name === "neko";
+    if (hit?.name === "card") this.neko.notice("card");
     const toy = this.toys?.hover(hit?.name === "toy" ? hit : null);
     if (hit?.name === "toy") return toy;
     if (!hit) return false;
@@ -514,6 +522,7 @@ export class Stage {
     this.guide.draw();
     this.dial.show(i, step);
     this.holo.show(this.monitor.channels[i].holo);
+    this.neko.notice("screen");
     this.wantFocus = i === 0 ? 0 : 1;
     this.unzoom();
     if (!quick) this.look.face(0);
@@ -546,6 +555,7 @@ export class Stage {
     this.holo.update(t, on ? dt : 0, cam);
     this.guide.update(t, dt, on);
     this.dial.update(dt, on, this.twist || 0);
+    this.gallery.hush = this.neko.by === "corner" ? this.neko.k : 0;
     this.gallery.update(t, dt, on, { ...this.base, a: innerWidth / innerHeight, px: this.px });
     this.shelf?.update(t, dt, { ...this.base, a: innerWidth / innerHeight });
     this.toys?.update(t, dt, px);
@@ -558,6 +568,10 @@ export class Stage {
     s.uDay.value.setRGB(...day.room);
     s.uBeam.value.setRGB(...day.beam);
     for (const key of SKINS) { const u = this.skin(key); if (u) lit(u); }
+    this.neko.update(t, dt, {
+      on, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
+      tv: monitor.light, neon: [this.neon, this.neon * .05, this.neon * .06], pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value,
+    });
     s.uTime.value = t;
     s.uTv.value.copy(monitor.light).multiplyScalar(1.5 + this.dive * 2);
     s.uNeon.value = this.neon;
@@ -625,7 +639,7 @@ export class Stage {
     this.raf = requestAnimationFrame(loop);
     document.addEventListener("visibilitychange", this.wake = () => {
       cancelAnimationFrame(this.raf);
-      if (!document.hidden && !this.asleep) { last = performance.now(); sum = count = 0; this.raf = requestAnimationFrame(loop); }
+      if (document.hidden || this.asleep) this.neko.quiet(); else { last = performance.now(); sum = count = 0; this.raf = requestAnimationFrame(loop); }
     });
   }
   /** 上面盖着网页的时候不画，省电 */

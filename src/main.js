@@ -410,9 +410,13 @@ function wire(canvas) {
     else if (hit.name === "speaker") deeds.music();
     else if (hit.name === "pc") { stage.recolor(); sound.click(); }
     else if (hit.name === "neon") { stage.neonOn = !stage.neonOn; sound.click(); }
+    else if (hit.name === "neko") { stage.neko.poke(); sound.click(); }
   };
+  let from = null; // 鼠标在她头上来回蹭，不用按着
   const point = e => {
     const hit = stage.pick(e.clientX, e.clientY), can = stage.hover(hit);
+    if (hit?.part === "head" && from) stage.neko.stroke(Math.hypot(e.clientX - from[0], e.clientY - from[1]) * .6);
+    from = hit?.part === "head" ? [e.clientX, e.clientY] : null;
     canvas.style.cursor = reading ? (hit ? "grab" : "default") : can ? "pointer" : "";
   };
 
@@ -450,6 +454,18 @@ function wire(canvas) {
         stage.hover(null);
         canvas.style.cursor = "grabbing";
       }
+      if (hold.mode === "pet") { // 来回蹭是摸头；从她头上一直往外划，是想转身
+        const far = Math.hypot(dx, dy);
+        hold.far = Math.max(hold.far ?? 0, far);
+        if (hold.far - far > 12) hold.rub = true;
+        if (hold.rub || far < (e.pointerType === "touch" ? 56 : 120)) {
+          if (hold.moved) stage.neko.stroke(Math.hypot(e.clientX - hold.px, e.clientY - hold.py));
+          hold.px = e.clientX; hold.py = e.clientY;
+          return;
+        }
+        hold.mode = "look";
+        stage.look.hold();
+      }
       if (hold.moved && hold.mode === "book") stage.shelf.drag(e.clientX - hold.px, e.clientY - hold.py);
       else if (hold.moved && hold.mode === "show" && stage.zoomed) stage.panBy(e.clientX - hold.px, e.clientY - hold.py);
       else if (hold.moved && hold.mode === "show") { // 拖过大约半张图的宽度换一张
@@ -483,7 +499,7 @@ function wire(canvas) {
     }
     if (e.button || hold) return;
     const hit = stage.pick(e.clientX, e.clientY), touch = e.pointerType === "touch";
-    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), scene: scene(), mode: reading ? "book" : shown ? "show" : hit?.name === "dial" ? "dial" : touch && hit?.name === "screen" ? "swipe" : "look" };
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), scene: scene(), mode: reading ? "book" : shown ? "show" : hit?.name === "dial" ? "dial" : hit?.part === "head" ? "pet" : touch && hit?.name === "screen" ? "swipe" : "look" };
     canvas.setPointerCapture(e.pointerId);
     hold.bar = bar(hit);
     if (hold.bar) slide(hold.bar, hit);
@@ -601,6 +617,20 @@ addEventListener("hashchange", route);
       stage.shelf.onback = () => sound.thud();
       if (where().book) read(stage.shelf.find(where().book), false);
     };
+    // 猫娘说话：气泡跟着她的头走
+    const meow = $("meow"), { neko } = stage;
+    let quiet = 0;
+    neko.onsay = (text, sec) => { meow.firstElementChild.textContent = text; meow.classList.add("on"); quiet = performance.now() + sec * 1000; };
+    neko.onpurr = on => sound.rumble(on);
+    const follow = () => {
+      requestAnimationFrame(follow);
+      if (!quiet) return;
+      const p = neko.mesh.visible && !shown && neko.above(stage.camera);
+      if (!p || performance.now() > quiet) { quiet = 0; meow.classList.remove("on"); return; }
+      const w = meow.offsetWidth / 2 + 10;
+      meow.style.transform = `translate(${Math.round(Math.min(innerWidth - w, Math.max(w, p[0])))}px, ${Math.round(Math.max(96, p[1]))}px)`;
+    };
+    follow();
     stage.run();
     wire($("stage"));
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -609,6 +639,7 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         stage.loadToys(sound, deeds);
+        if (!lite) setTimeout(() => stage.neko.warm(), 4000);
         const { pic, book } = where();
         if (pic >= 0) show(pic, false);
         greet();

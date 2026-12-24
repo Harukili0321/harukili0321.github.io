@@ -63,6 +63,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #photo:hover b { color: #d6408c; }
 #photo.on { transform: rotate(-3deg); visibility: visible; transition: transform .55s cubic-bezier(.2, 1.1, .4, 1) .25s; }
 
+/* 猫娘说的话 */
+#meow { position: fixed; left: 0; top: 0; pointer-events: none; font: 26px/1 var(--display); color: var(--ink); }
+#meow span {
+  display: block; padding: 13px 24px 21px; background: var(--pale); white-space: nowrap; transform: translate(-50%, calc(-100% + 2px)) scale(.86); transform-origin: 50% 100%; opacity: 0; transition: opacity .16s, transform .22s cubic-bezier(.3, 1.5, .5, 1);
+  clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) calc(100% - 9px), calc(50% + 9px) calc(100% - 9px), 50% 100%, calc(50% - 5px) calc(100% - 9px), 0 calc(100% - 9px));
+}
+#meow.on span { opacity: 1; transform: translate(-50%, calc(-100% - 2px)); }
+.diving #meow, .showing #meow { opacity: 0; }
+
 header { position: fixed; top: calc(var(--edge) + env(safe-area-inset-top)); left: calc(var(--edge) + env(safe-area-inset-left)); pointer-events: none; }
 h1 { font-size: 42px; line-height: 1; }
 #load { margin-top: 10px; font-size: 24px; line-height: 1; transition: opacity .5s; }
@@ -180,6 +189,7 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 }
 
 @media (max-width: 900px) { #level { display: none; } }
+@media (max-width: 700px) { #meow { font-size: 21px; } #meow span { padding: 10px 18px 18px; } }
 @media (max-width: 460px) { #tools a, #song span { display: none; } }
 
 /* 手机横屏：文字压成一行，别压到显示器 */

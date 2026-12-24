@@ -123,6 +123,14 @@ node tools/poster.mjs       # 重拍四个时段的开场海报
 
 `tools/split_puzzle.py` 把拼图的单文件离线版拆成按需加载的目录。
 
+## 猫娘
+
+她住在屋里，你往哪儿看她就在哪儿：桌前趴在机箱上，图库旁边招手，书架边看书，背后的床上睡觉；窗口窄的时候趴在显示器上沿。她的眼睛跟着鼠标走，蹭她的头会眯起眼，点她会说话；换台时扭头去看显示器，鼠标指着墙上的画，她就转过身去一起看，凑近看书的她，她就从书后面偷看你。放歌时跟着点头，打雷时耳朵会抖。
+
+- 说的话、待的地方、什么时候换姿势、头发和尾巴怎么晃，都在 `src/neko-spots.js`；眨眼、歪头、换姿势的动作在 `src/neko.js`。只想改台词就改每个地方的 `lines`，见面和摸头时说的在文件最后；写了新字跑一次 `python tools/font.py`。
+- 换立绘或加姿势：准备透明底的 PNG 和几张表情（怎么摆见 `tools/neko.py` 开头），跑 `python tools/neko.py 立绘.png 名字`，再到 `src/neko-spots.js` 照着写一条。同一个地方换着用的两个姿势要一起传，不然换的时候身子会挪位。
+- 她是平面的画，铺在一张网格上：头发、尾巴、耳朵会晃，脸从不拉伸，表情整块换，眼珠单独一层平移。屋里的灯给整张画染色，再朝着灯描一道亮边，所以换台、关霓虹、换机箱灯色都会照到她身上；窗外的天光和傍晚的太阳也一样，跟着天色变。
+
 ## 授权
 
 页面字体裁剪自[得意黑](https://github.com/atelier-anchor/smiley-sans)，书架上的字还用了[思源宋体](https://fonts.google.com/noto/specimen/Noto+Serif+SC)、[站酷小薇体](https://fonts.google.com/specimen/ZCOOL+XiaoWei)和[马善政毛笔楷书](https://fonts.google.com/specimen/Ma+Shan+Zheng)。都是 SIL OFL 1.1，许可证在 `public/fonts/` 的 `OFL.txt` 和 `OFL-books.txt`。

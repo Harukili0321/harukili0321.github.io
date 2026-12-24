@@ -144,6 +144,7 @@ export class Gallery {
     this.e = 0;                                              // 0 挂在墙上，1 全部展开
     this.pos = this.aim = 0; this.speed = 0;                 // 转到第几张；aim 是要停的那张，可以超出范围（首尾相接）
     this.on = this.dragging = false;
+    this.hush = 0;                                           // 猫娘本人站到旁边时，柜子上的小投影先熄掉
     this.hover = -1;
     this.bar = 0;                                            // 底部操作条占画面高的比例
     this.light = new THREE.Color(0, 0, 0);
@@ -306,7 +307,7 @@ export class Gallery {
     }
     const k = 1 / Math.max(1, sum);
     this.light.lerp(mix.multiplyScalar(k * live), 1 - Math.exp(-dt * 6));
-    if (this.stand) { this.figure.userData.tick(t, live * (1 - ease(Math.min(1, this.e * 1.6)))); }
+    if (this.stand) { this.figure.userData.tick(t, live * (1 - this.hush) * (1 - ease(Math.min(1, this.e * 1.6)))); }
     if (this.on && this.index !== this.last) { this.last = this.index; this.onchange?.(this.index); }
   }
 }
