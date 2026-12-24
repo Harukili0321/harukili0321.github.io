@@ -2,14 +2,16 @@
 import * as THREE from "three";
 import room from "./room.json";
 import { ADD, COMMON, Pass, world } from "./gl.js";
+import { W as SW, H as SH } from "./screen.js";
 
 const { x0, x1, z0, z1, board } = room.city;
 const W = x1 - x0, H = z1 - z0;
+const FIT = (board[1] - board[0]) / (board[3] - board[2]) / (SW / SH);   // 广告牌没有显示器那么宽，左右要裁掉一些
 const RECT = new THREE.Vector4((board[0] - x0) / W, (board[1] - x0) / W, (board[2] - z0) / H, (board[3] - z0) / H);
 
 const CITY = /* glsl */ `
 uniform sampler2D tCity, tScreen;
-uniform float uTime, uScale, uBoardOn, uFlash;
+uniform float uTime, uScale, uBoardOn, uFlash, uPan;
 uniform vec4 uBoard;
 uniform vec3 uAvg;
 uniform vec2 uRes;
@@ -38,12 +40,11 @@ void main() {
   c = mix(c, around * .7, off * lamp);
   c *= 1. - buzz * smoothstep(.25, .8, max(c.r, max(c.g, c.b))) * .75;
 
-  // 巨幅广告牌播的就是电视里的画面
+  // 巨幅广告牌播的就是显示器里的画面
   vec2 b = (vUv - uBoard.xz) / (uBoard.yw - uBoard.xz);
   vec2 q = abs(b - .5);
   if (max(q.x, q.y) < .5) {
-    vec2 s = vec2(b.x, .5 + (b.y - .5) * .75);
-    vec3 v = toLinear(texture(tScreen, s).rgb);
+    vec3 v = toLinear(texture(tScreen, vec2(mix(uPan, b.x, ${FIT.toFixed(4)}), b.y)).rgb);
     vec2 px = fract(b * vec2(150., 86.));
     float led = smoothstep(.05, .3, px.x) * smoothstep(.05, .3, px.y);
     c = (v * 1.45 + .010) * mix(.45, 1.25, led) * uBoardOn;
@@ -124,7 +125,7 @@ const GLASS = /* glsl */ `
 uniform sampler2D tCity;
 uniform vec3 uCam, uAvg, uNeonPos;
 uniform vec4 uRect;
-uniform float uTime, uNeon, uDrops;
+uniform float uTime, uNeon, uDrops, uDim;
 
 // 一层沿玻璃往下爬的水珠：返回 xy=折射偏移，z=被水擦清楚的程度
 vec3 runners(vec2 p, float t, float cw, float ch, float seed) {
@@ -181,10 +182,10 @@ void main() {
   c = max(c, 0.);
   c += edge * max(clear, bz * .5) * (vec3(.09, .22, .26) + uAvg * .10);
 
-  // 室内在玻璃上的淡淡倒影：左边的霓虹、电视的反光
-  float red = exp(-pow((p.x - uNeonPos.x - .52) * 2.3, 2.) - pow((p.y - uNeonPos.y) * 1.5, 2.));
+  // 室内在玻璃上的淡淡倒影：左边的霓虹、屏幕的反光
+  float red = exp(-sq((p.x - uNeonPos.x - .52) * 2.3) - sq((p.y - uNeonPos.y) * 1.5));
   c += vec3(1., .10, .06) * red * .030 * uNeon + uAvg * .008;
-  o = vec4(c, 1.);
+  o = vec4(c * uDim, 1.);
 }`;
 
 export class City {
@@ -192,7 +193,7 @@ export class City {
     const w = lite ? 800 : 1152, h = Math.round(w * H / W);
     this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
     this.pass = new Pass(CITY, {
-      tCity: { value: tex }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.scale.city }, uBoardOn: { value: 1 }, uFlash: { value: 0 },
+      tCity: { value: tex }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.cityScale }, uBoardOn: { value: 1 }, uFlash: { value: 0 }, uPan: { value: .5 },
       uBoard: { value: RECT }, uAvg: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(w, h) },
     });
     this.cars = makeCars();
@@ -205,14 +206,14 @@ export class City {
     const g = new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]);
     this.glass = new THREE.Mesh(g, world(GLASS, {
       tCity: { value: this.rt.texture }, uCam: { value: new THREE.Vector3() }, uAvg: { value: new THREE.Color() }, uNeonPos: { value: new THREE.Vector3(...room.neon) },
-      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 },
+      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 },
     }));
     this.glass.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]);
     this.nextFlash = 14;
     this.flash = 0;
   }
 
-  update(renderer, time, dt, cam, avg, neon, calm) {
+  update(renderer, time, dt, cam, avg, neon, calm, pan) {
     if (!calm && time > this.nextFlash) { // 远处偶尔打一次闪
       this.flash = 1;
       this.nextFlash = time + 24 + Math.random() * 40;
@@ -222,6 +223,7 @@ export class City {
     const u = this.pass.u, g = this.glass.material.uniforms;
     u.uTime.value = g.uTime.value = this.cars.material.uniforms.uTime.value = time;
     u.uFlash.value = this.flash * this.flash;
+    u.uPan.value += (pan - u.uPan.value) * Math.min(1, dt * 6);
     u.uAvg.value.copy(avg);
     g.uAvg.value.copy(avg);
     g.uNeon.value = neon;

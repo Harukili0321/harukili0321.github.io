@@ -1,37 +1,45 @@
 """把渲染结果打包成网页要的文件。
 
-用法: python room/pack.py
-输出: public/room/*.avif|webp、public/room/room.bin、src/room.json
+用法: python room/pack.py [quick]          quick 只写体积小的 lo 套图，调试时用
+输出: public/room/{hi,lo}/*.avif|webp、public/room/room.bin、src/room.json
 """
 import json
 import pathlib
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
 
-from imglib import BUILD, HERE, blur, grab, read_exr
+from imglib import BUILD, HERE, grab, read_exr
 
+QUICK = "quick" in sys.argv
 ROOM, PUB = BUILD / "room", HERE.parent / "public" / "room"
-PUB.mkdir(parents=True, exist_ok=True)
-GAMMA = 2.2
-SCALE = {"base": 2.4, "tv": 0.9, "neon": 5.0, "core": 3.0, "holo": 0.7, "city": 6.0}
+for d in ("hi", "lo"):
+    (PUB / d).mkdir(parents=True, exist_ok=True)
+GAMMA, KNEE, CITY = 2.2, 2.0, 6.0
 rng = np.random.default_rng(1)
 total = {}
 
+# 六个面在网页坐标（y 朝上，-z 朝里）里的 前、右、上
+AXES = {
+    "front": ((0, 0, -1), (1, 0, 0), (0, 1, 0)),
+    "right": ((1, 0, 0), (0, 0, 1), (0, 1, 0)),
+    "back": ((0, 0, 1), (-1, 0, 0), (0, 1, 0)),
+    "left": ((-1, 0, 0), (0, 0, -1), (0, 1, 0)),
+    "up": ((0, 1, 0), (1, 0, 0), (0, 0, 1)),
+    "down": ((0, -1, 0), (1, 0, 0), (0, 0, -1)),
+}
 
-def enc(x, scale):
-    """线性光 → 8 位；加一点抖动，暗部不出色带。"""
-    y = np.power(np.clip(x / scale, 0, 1), 1 / GAMMA) * 255
-    y = y + rng.uniform(-0.5, 0.5, y.shape)
-    return np.clip(y + 0.5, 0, 255).astype(np.uint8)
+
+def dither(y):
+    return np.clip(y * 255 + rng.uniform(-0.5, 0.5, y.shape) + 0.5, 0, 255).astype(np.uint8)
 
 
-def save(name, arr, q_avif, q_webp):
-    im = Image.fromarray(arr)
-    im.save(PUB / f"{name}.avif", quality=q_avif, subsampling="4:4:4", speed=3)
-    im.save(PUB / f"{name}.webp", quality=q_webp, method=6)
-    total[name] = ((PUB / f"{name}.avif").stat().st_size, (PUB / f"{name}.webp").stat().st_size, im.size)
+def enc(x):
+    """线性光 → 8 位。先用 v/(v+KNEE) 压住高光再开 gamma：暗部够细，灯管又能亮到几十。"""
+    x = np.maximum(x, 0)
+    return dither(np.power(x / (x + KNEE), 1 / GAMMA))
 
 
 def half(x):
@@ -40,69 +48,151 @@ def half(x):
     return (x[0::2, 0::2] + x[1::2, 0::2] + x[0::2, 1::2] + x[1::2, 1::2]) / 4
 
 
-meta = json.load(open(ROOM / "marks.json"))
+pool = ThreadPoolExecutor(8)
 
-for view in ("wide", "tall"):
-    for layer in ("bg", "fg"):
-        g = {k: grab(read_exr(ROOM / f"plate_{view}_{layer}_{k}_0001.exr"), "") for k in ("city", "neon", "tv", "holo")}
-        save(f"{view}-{layer}-base", enc(g["city"], SCALE["base"]), 80, 90)
-        save(f"{view}-{layer}-tv", enc(half(g["tv"]), SCALE["tv"]), 74, 86)
-        # 霓虹是单色光、全息是青光：红通道存霓虹，绿通道存全息，蓝通道存灯管发白的芯
-        nh = np.stack([enc(g["neon"][..., 0], SCALE["neon"]), enc(g["holo"][..., 1:3].mean(-1), SCALE["holo"]), enc(g["neon"][..., 1], SCALE["core"])], -1)
-        save(f"{view}-{layer}-nh", nh, 78, 91)
+
+def write(folder, name, arr, q_avif, q_webp):
+    im, p = Image.fromarray(arr), PUB / folder / name
+    im.save(p.with_suffix(".avif"), quality=q_avif, subsampling="4:4:4", speed=8 if QUICK else 3)
+    im.save(p.with_suffix(".webp"), quality=q_webp, method=2 if QUICK else 6)
+    total[f"{folder}/{name}"] = (p.with_suffix(".avif").stat().st_size, p.with_suffix(".webp").stat().st_size, im.size)
+
+
+def save(*a):
+    jobs.append(pool.submit(write, *a))
+
+
+jobs = []
+
+
+meta = json.load(open(ROOM / "marks.json"))
+LUM = np.array([0.2126, 0.7152, 0.0722], np.float32)
+
+for face in (*AXES, "fg"):
+    if not (ROOM / f"face_{face}_city_0001.exr").exists():
+        print("缺少", face)
+        continue
+    g = {k: grab(read_exr(ROOM / f"face_{face}_{k}_0001.exr"), "") for k in ("city", "neon", "tv", "holo", "pc", "gal") if (ROOM / f"face_{face}_{k}_0001.exr").exists()}
+    # 三种单色光合成一张：红 = 霓虹，绿 = 全息，蓝 = 机箱 RGB（白光渲染，颜色由网页给）
+    lamp = np.stack([g["neon"][..., 0], g["holo"][..., 1:3].mean(-1), g["pc"] @ LUM], -1)
+    base, tv = g["city"], half(g["tv"])
+    gal = half(half(g["gal"] @ LUM if "gal" in g else base[..., 0] * 0))  # 图库投影照到屋里的光，很柔，四分之一大小就够
+    if face not in ("front", "fg"):
+        lamp = half(lamp)  # 这几面看不到灯管本身，只有散开的光
+    for folder in (("lo",) if QUICK else ("hi", "lo")):
+        if folder == "lo":
+            base, tv, lamp, gal = half(base), half(tv), half(lamp), half(gal)
+        save(folder, f"{face}-base", enc(base), 78, 88)
+        save(folder, f"{face}-tv", enc(tv), 72, 84)
+        save(folder, f"{face}-lamp", enc(lamp), 76, 88)
+        save(folder, f"{face}-gal", enc(gal), 74, 86)
 
 # 城市底图 + 深度（给飞车做遮挡）
-ch = read_exr(BUILD / "city" / "city_final.exr")
-city = grab(ch, "Combined")
-depth = grab(ch, "Depth")
-save("city", enc(city, SCALE["city"]), 76, 88)
-d = np.clip(np.log(np.clip(depth, 60, 4000) / 60) / np.log(4000 / 60), 0, 1)
-save("city-depth", (half(half(d)) * 255 + 0.5).astype(np.uint8), 70, 90)
+if not QUICK or not (PUB / "city.avif").exists():
+    ch = read_exr(BUILD / "city" / "city_final.exr")
+    save("", "city", dither(np.power(np.clip(grab(ch, "Combined") / CITY, 0, 1), 1 / GAMMA)), 76, 88)
+    d = np.clip(np.log(np.clip(grab(ch, "Depth"), 60, 4000) / 60) / np.log(4000 / 60), 0, 1)
+    save("", "city-depth", (half(half(d)) * 255 + 0.5).astype(np.uint8), 70, 90)
 
-# 几何：Int16 量化坐标 + 索引
+
+# ---- 几何：按六个面切开，每块只配一张底图；坐标量化成 Uint16
+def split(tri, n):
+    """用过镜头、法线为 n 的平面切三角形，留下正面那半。交点按固定的端点顺序算，相邻两面的接缝才对得上。"""
+    s = (tri - eye) @ n
+    inside = s > 0
+    k = inside.sum(1)
+    out = [tri[k == 3]]
+    for want, lone in ((1, True), (2, False)):  # 一个点在里面 → 一个三角形；两个点在里面 → 两个三角形
+        t, d, ins = tri[k == want], s[k == want], inside[k == want]
+        if not len(t):
+            continue
+        i = np.argmax(ins == lone, 1)
+        r = np.arange(len(t))
+        a, b, c = (t[r, (i + j) % 3] for j in range(3))
+        da, db, dc = (d[r, (i + j) % 3] for j in range(3))
+
+        def cut(p, q, dp, dq):
+            flip = (p[:, 0] > q[:, 0]) | ((p[:, 0] == q[:, 0]) & ((p[:, 1] > q[:, 1]) | ((p[:, 1] == q[:, 1]) & (p[:, 2] > q[:, 2]))))
+            p2, q2 = np.where(flip[:, None], q, p), np.where(flip[:, None], p, q)
+            dp2, dq2 = np.where(flip, dq, dp), np.where(flip, dp, dq)
+            return p2 + (q2 - p2) * (dp2 / (dp2 - dq2))[:, None]
+
+        ab, ac = cut(a, b, da, db), cut(a, c, da, dc)
+        if lone:
+            out.append(np.stack([a, ab, ac], 1))
+        else:
+            out += [np.stack([ab, b, c], 1), np.stack([ab, c, ac], 1)]
+    return np.concatenate(out)
+
+
 z = np.load(ROOM / "proxy.npz")
+eye = np.array([meta["eye"][0], meta["eye"][2], -meta["eye"][1]], np.float64)
 blob, geo = b"", {}
-for key in ("bg", "fg"):
-    v, f = z[f"{key}_v"], z[f"{key}_f"].astype(np.uint32)
-    lo, hi = v.min(0), v.max(0)
-    q = np.round((v - lo) / (hi - lo) * 65535).astype(np.uint16)
+
+
+def pack(name, tri, lo, hi):
+    global blob
+    q = np.round((tri.reshape(-1, 3) - lo) / (hi - lo) * 65535).astype(np.uint16)
     uq, inv = np.unique(q, axis=0, return_inverse=True)
-    f = inv.reshape(-1)[f].reshape(-1, 3)
+    f = inv.reshape(-1, 3)
     f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])].astype(np.uint16 if len(uq) < 65536 else np.uint32).reshape(-1)
     pad = lambda b: b + b"\0" * (-len(b) % 4)  # noqa: E731
-    geo[key] = dict(lo=lo.tolist(), hi=hi.tolist(), verts=len(uq), tris=len(f) // 3, wide=f.dtype == np.uint32, at=len(blob))
+    geo[name] = dict(lo=lo.tolist(), hi=hi.tolist(), verts=len(uq), tris=len(f) // 3, wide=f.dtype == np.uint32, at=len(blob))
     blob += pad(uq.tobytes())
-    geo[key]["index"] = len(blob)
+    geo[name]["index"] = len(blob)
     blob += pad(f.tobytes())
+
+
+bg, fg = (z[f"{k}_v"].astype(np.float64)[z[f"{k}_f"].reshape(-1, 3)] for k in ("bg", "fg"))
+lo, hi = bg.reshape(-1, 3).min(0), bg.reshape(-1, 3).max(0)
+for face, (F, R, U) in AXES.items():
+    t = bg
+    for n in (R, U):
+        for sgn in (-1, 1):
+            t = split(t, np.array(F, float) + sgn * np.array(n, float))
+    pack(face, t, lo, hi)
+t = (fg.reshape(-1, 3) - eye) / -(fg.reshape(-1, 3) - eye)[:, 2:]
+r = meta["faces"]["fg"]
+if t[:, 0].min() < r[0] or t[:, 0].max() > r[1] or t[:, 1].min() < r[2] or t[:, 1].max() > r[3]:
+    print("注意：有前景物体超出 fg 底图的范围", t.min(0)[:2], t.max(0)[:2], r)
+pack("fg", fg, fg.reshape(-1, 3).min(0), fg.reshape(-1, 3).max(0))
 (PUB / "room.bin").write_bytes(blob)
 
 
+# ---- 位置表
 def conv(p):
     """Blender 坐标 → 网页坐标（y 朝上，-z 朝里）。"""
     return [round(p[0], 5), round(p[2], 5), round(-p[1], 5)]
 
 
 def conv_m(m):
-    m = np.array(m)
     c = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], float)
-    return np.round((c @ m @ np.linalg.inv(c)).T.reshape(-1), 6).tolist()  # 列优先，直接给 Matrix4.fromArray
+    return np.round((c @ np.array(m) @ np.linalg.inv(c)).T.reshape(-1), 6).tolist()  # 列优先，直接给 Matrix4.fromArray
 
 
-m = meta["marks"]
-out = dict(
-    eye=conv(meta["eye"]), plates=meta["plates"], scale=SCALE, gamma=GAMMA, geo=geo,
-    city={k: meta["city"][k] for k in ("x0", "x1", "z0", "z1", "board")},
-    glass=[conv(p) for p in m["glass"]], neon=conv(m["neon"]),
-    screen=dict(m["screen"], c=conv(m["screen"]["c"])), led=dict(m["led"], c=conv(m["led"]["c"])), knob=dict(m["knob"], c=conv(m["knob"]["c"])),
-    holo=dict(tips=[conv(p) for p in m["holo"]["tips"]], hub=conv(m["holo"]["hub"]), c=conv(m["holo"]["c"])), tv=dict(m["tv"], c=conv(m["tv"]["c"])),
-    steam=conv(m["steam"]), leds=[[*conv(p[:3]), p[3]] for p in m["leds"]],
-    guide=dict(m=conv_m(m["guide"]["m"]), w=m["guide"]["w"], h=m["guide"]["h"]), scope=dict(m=conv_m(m["scope"]["m"]), w=m["scope"]["w"], h=m["scope"]["h"]),
-)
+def web(v):
+    """位置表里约定：m 是 4x4 矩阵，c、hub 和裸的三元组是点，其余原样。"""
+    if isinstance(v, dict):
+        return {k: conv_m(x) if k == "m" else conv(x) if k in ("c", "hub") else web(x) for k, x in v.items()}
+    if isinstance(v, list) and v and isinstance(v[0], (dict, list)):
+        return [web(x) for x in v]
+    if isinstance(v, list) and len(v) in (3, 4) and all(isinstance(x, (int, float)) for x in v[:3]):
+        return conv(v[:3]) + v[3:]
+    return v
+
+
+rect = {k: v for k, v in meta["faces"].items()}
+out = dict(eye=conv(meta["eye"]), gamma=GAMMA, knee=KNEE, cityScale=CITY, geo=geo,
+           faces={k: dict(f=AXES[k][0], r=AXES[k][1], u=AXES[k][2], rect=rect[k]) for k in AXES},
+           city={k: meta["city"][k] for k in ("x0", "x1", "z0", "z1", "board")}, **web(meta["marks"]))
+out["faces"]["fg"] = dict(out["faces"]["front"], rect=rect["fg"])
 json.dump(out, open(HERE.parent / "src" / "room.json", "w"), separators=(",", ":"))
 
+for j in jobs:
+    j.result()
 sys.stdout.reconfigure(encoding="utf-8")
-for k, (a, w, s) in total.items():
+for k, (a, w, s) in sorted(total.items()):
     print(f"{k:16} {s[0]:>4}x{s[1]:<4} avif {a / 1024:6.0f} KB   webp {w / 1024:6.0f} KB")
-for v in ("wide", "tall"):
-    print(v, "avif 合计 %.0f KB" % (sum(a for k, (a, _, _) in total.items() if k.startswith(v) or k.startswith("city")) / 1024))
+for v in ("hi", "lo"):
+    print(v, "avif 合计 %.0f KB" % (sum(a for k, (a, _, _) in total.items() if k.startswith(v)) / 1024))
 print("room.bin", len(blob) // 1024, "KB", {k: (g["verts"], g["tris"]) for k, g in geo.items()})

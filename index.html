@@ -4,17 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Harukili 的网页</title>
-<meta name="description" content="Harukili 做的网页都在这台电视里，拧旋钮换台。">
+<meta name="description" content="Harukili 做的网页都在这间屋子的电脑里，拧旋钮换台，按住拖动看看四周。">
 <meta name="theme-color" content="#05070b">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://harukili0321.github.io/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Harukili 的网页">
-<meta property="og:description" content="我做的网页都在这台电视里，拧旋钮换台。">
+<meta property="og:description" content="我做的网页都在这间屋子的电脑里。">
 <meta property="og:url" content="https://harukili0321.github.io/">
 <meta property="og:image" content="https://harukili0321.github.io/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" href="/fonts/pixel.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<noscript><style>html, body { height: auto; overflow: auto; } #list { position: static; visibility: visible; opacity: 1; } main, #poster, #tools, #load, #list-close { display: none; }</style></noscript>
 </head>
 <body>
 <picture id="poster" aria-hidden="true">
@@ -38,15 +39,42 @@
 </nav>
 
 <main>
-  <section id="now" aria-live="polite">
-    <h2 id="now-title"></h2>
-    <p id="now-text"></p>
-  </section>
-  <div id="deck">
-    <button id="prev" class="step" type="button" aria-label="上一个频道"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
-    <a id="go" class="go" href="#"></a>
-    <button id="next" class="step" type="button" aria-label="下一个频道"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+  <div id="front">
+    <section id="now" aria-live="polite">
+      <h2 id="now-title"></h2>
+      <p id="now-text"></p>
+    </section>
+    <div id="deck">
+      <button id="prev" class="step" type="button" aria-label="上一个频道"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+      <a id="go" class="go" href="#"></a>
+      <button id="next" class="step" type="button" aria-label="下一个频道"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+    </div>
   </div>
+  <div id="aside" inert>
+    <section id="wall">
+      <h2>图库</h2>
+      <p id="wall-text"></p>
+    </section>
+    <div class="row">
+      <a id="wall-go" class="go" href="/gallery/">打开图库</a>
+      <button id="return" class="go quiet" type="button">回到桌前</button>
+    </div>
+  </div>
+  <div id="show" inert>
+    <section aria-live="polite">
+      <h2 id="show-title"></h2>
+      <p id="show-count"></p>
+    </section>
+    <div class="row">
+      <button id="show-prev" class="step" type="button" aria-label="上一张"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+      <button id="show-next" class="step" type="button" aria-label="下一张"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+      <button id="copy-link" class="go swap" type="button"><span>复制链接</span><span aria-hidden="true">已复制</span></button>
+      <button id="copy-md" class="go quiet swap" type="button"><span>复制 Markdown</span><span aria-hidden="true">已复制</span></button>
+      <a id="show-down" class="go quiet" href="/gallery/" download>下载原图</a>
+      <button id="show-close" class="go quiet" type="button">收起投影</button>
+    </div>
+  </div>
+  <p id="say" role="status"></p>
 </main>
 
 <section id="list" aria-labelledby="list-h">

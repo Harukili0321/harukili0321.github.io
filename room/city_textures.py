@@ -203,7 +203,7 @@ SIGNS = {
     "arcade": ("游戏厅", "HuangYou", CYAN, True, "frame"),
     "puzzle": ("拼图", "HuangYou", WHITE, True, "invert"),
     "open24": ("24H", "Michroma", CYAN, False, "frame"),
-    "harukili": ("HARUKILI", "Michroma", WHITE, False, "plain"),
+    "harukili": ("Harukili", "Michroma", WHITE, False, "plain"),
     "bar": ("酒", "MaShan", AMBER, True, "plain"),
     "net": ("网络维修", "Bold", CYAN, True, "box"),
 }

@@ -1,0 +1,436 @@
+// 显示器：主页的云由着色器现场生成，其余节目画在画布上。
+// 合成好的画面同时给屏幕、窗外的广告牌用，它的平均颜色会照亮整间屋子
+import * as THREE from "three";
+import pictures from "virtual:gallery";
+import room from "./room.json";
+import { canvas, FONT, Pass, texOf, world } from "./gl.js";
+
+export const W = 1280, H = 540;                 // 按这个尺寸排版，弱设备整体缩小画
+const SLANT = .21;                              // 斜格子的倾斜度，和得意黑的字一个角度
+const MODE = { home: 0, clip: 1, reel: 2, idle: 3 };
+const LILAC = "#b9a8ff", PINK = "#ff9fd0", INK = "#120b2e", PALE = "#fbf4ff";
+
+const MOON = "vec2(.93, .47)";
+
+// 云很软，低清算好再放大就行；四层由远到近，朝着月亮的一面被照亮，边上透出一圈光
+const CLOUDS = /* glsl */ `
+uniform float uTime;
+const mat2 ROT = mat2(.8, .6, -.6, .8);
+float puff(vec2 p) { float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = ROT * p * 2.03 + 11.7; a *= .5; } return s; }
+float mass(vec2 p, float t) {
+  vec2 q = vec2(puff(p * .8 + vec2(t * .05, 1.3)), puff(p * .8 + vec2(7.3, 2.1 - t * .04)));
+  return puff(p + q * .95 + vec2(t * .09, 0.));
+}
+void main() {
+  float t = uTime, y = vUv.y;
+  vec2 p = vec2(vUv.x * 2.37, y), moon = ${MOON};
+  float d = length(p - moon);
+  o = vec4(0.);
+  for (int i = 0; i < 4; i++) {
+    float k = float(i), z = 2.9 - k * .62, w = t * (.5 + .28 * k);
+    vec2 q = vec2(p.x * z + k * 5.1 + t * (.014 + .016 * k), p.y * z * 1.7 + k * 3.3);
+    float top = .66 - k * .155, n = mass(q, w), h = n - .47 + (top - y) * (.95 + .2 * k) - (.34 - .07 * k) * exp(-d * d * 26.);
+    float a = smoothstep(.0, .13, h) * .93;
+    vec2 l = (moon - p) / (d + .30) * .20;
+    float lit = clamp((n - mass(q + l * z, w)) * 4.6 + .36 + .30 * exp(-d * 2.2), 0., 1.);
+    lit = lit * lit * (3. - 2. * lit);
+    vec3 dark = mix(vec3(.36, .21, .68), vec3(.085, .055, .27), k / 3.), glow = mix(vec3(1., .74, .84), vec3(.66, .40, .93), k / 3.);
+    vec3 v = min(mix(dark, glow, lit) + vec3(1., .62, .80) * smoothstep(.16, .0, h) * exp(-d * 2.6) * .55, 1.);
+    o = vec4(mix(o.rgb, v, a), o.a + (1. - o.a) * a);
+  }
+}`;
+
+const COMPOSE = /* glsl */ `
+uniform sampler2D tUi, tReel, tClouds; uniform float uTime, uMode, uReel;
+vec3 sky(vec2 uv) {
+  float t = uTime, y = uv.y;
+  vec2 p = vec2(uv.x * 2.37, y);
+  vec3 c = mix(vec3(1., .55, .72), vec3(.55, .30, .84), smoothstep(-.05, .36, y));
+  c = mix(c, vec3(.115, .085, .36), smoothstep(.26, .98, y));
+  vec2 g = floor(p * 64.), f = fract(p * 64.) - .5;
+  float r = hash2(g), d = length(p - ${MOON}), px = fwidth(d);
+  c += vec3(.9, .9, 1.) * step(.972, r) * smoothstep(.16, .0, length(f)) * smoothstep(.42, .8, y) * (.55 + .45 * sin(t * (1. + 3. * r) + r * 90.));
+  c += vec3(1., .58, .80) * exp(-d * 4.2) * .42;
+  c = mix(c, vec3(1., .94, .96), smoothstep(.134 + px, .134 - px, d) * .96);
+  vec4 k = texture(tClouds, uv);
+  return c * (1. - k.a) + k.rgb;
+}
+vec3 idle(vec2 uv) {
+  float s = uv.x * 2.37 - uv.y * .21, w = fract(s * .32 - uTime * .07);
+  vec3 c = mix(vec3(.055, .040, .150), vec3(.120, .085, .300), uv.y * .6 + .4 * vnoise(vec2(s * 1.6, uTime * .15)));
+  return c + vec3(.42, .32, 1.) * pow(max(0., 1. - abs(w - .5) * 5.), 3.) * .16;
+}
+void main() {
+  vec4 ui = texture(tUi, vUv);
+  vec3 c = vec3(.06, .04, .14);
+  if (uMode < .5) c = sky(vUv);
+  else if (uMode > 1.5 && uMode < 2.5) c = texture(tReel, vec2((vUv.x * ${W}. + uTime * 30.) / uReel, vUv.y)).rgb;
+  else if (uMode > 2.5) c = idle(vUv);
+  o = vec4(mix(c, ui.rgb, ui.a), 1.);
+}`;
+
+const SMALL = /* glsl */ `
+uniform sampler2D tSrc;
+void main() { o = textureLod(tSrc, vUv, 7.); }`;
+
+const LCD = /* glsl */ `
+uniform sampler2D tScreen; uniform float uTime, uGlitch, uPower, uNeon;
+vec3 tap(vec2 uv) { return toLinear(crisp(tScreen, uv).rgb); }
+void main() {
+  vec2 uv = vUv;
+  float g = uGlitch, k = floor(uTime * 30.);
+  vec3 v;
+  if (g > .001) { // 换台：几层大小不同的方块错位、偏色
+    vec3 tint = vec3(1.);
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      vec2 c = floor(uv * vec2(5. + fi * 6., 4. + fi * 8.));
+      float on = step(1. - g * (.50 - .12 * fi), hash2(c + vec2(k * 1.71, k * .61 + fi * 13.)));
+      uv += on * (vec2(hash2(c + k * 3.1), hash2(c + k * 5.7 + 2.)) - .5) * vec2(.44, .12);
+      tint = mix(tint, i == 0 ? vec3(.8, .6, 1.8) : i == 1 ? vec3(1.7, .55, 1.15) : vec3(.4, 1.35, 1.7), on * .7);
+    }
+    float ca = g * .018;
+    v = vec3(tap(uv + vec2(ca, 0.)).r, tap(uv).g, tap(uv - vec2(ca, 0.)).b) * tint;
+  } else v = tap(uv);
+
+  vec2 px = vUv * vec2(${W}., ${H}.), fw = fwidth(px); // 凑得很近时露出像素格
+  float near = smoothstep(.5, .18, max(fw.x, fw.y));
+  if (near > 0.) {
+    vec2 q = fract(px);
+    vec3 sub = smoothstep(.0, .06, q.x - vec3(.02, .35, .68)) * smoothstep(.0, .06, vec3(.32, .65, .98) - q.x) * smoothstep(.02, .10, q.y) * smoothstep(.98, .90, q.y);
+    v *= mix(vec3(1.), sub * 3.1, near);
+  }
+  v = unfilm(v * .90 * smoothstep(.34, 1., uPower) + vec3(.010, .008, .021) * smoothstep(0., .4, uPower) * smoothstep(1., .6, uPower)); // 颜色和原图一致
+  vec2 c = vUv - .5; // 屏面上淡淡的霓虹倒影
+  v += vec3(1., .09, .05) * exp(-sq((c.x + .47 + c.y * .04) * 22.)) * smoothstep(.56, .1, abs(c.y)) * .012 * uNeon;
+  o = vec4(v, .03);
+}`;
+
+/** 和 front.py 里显示器的弧面同一条公式 */
+function curved({ w, h, R }) {
+  const n = 64, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const s = (i / n - .5) * w, x = R * Math.sin(s / R), z = R * (1 - Math.cos(s / R));
+    pos.push(x, -h / 2, z, x, h / 2, z);
+    uv.push(i / n, 0, i / n, 1);
+    if (i < n) idx.push(i * 2, i * 2 + 2, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+const image = src => { const i = new Image(); i.decoding = "async"; i.src = src; return i; };
+const ready = i => i && (i.videoWidth ? i.readyState >= 2 : i.naturalWidth > 0);
+
+/** 等比铺满，多出来的裁掉；fy 是竖直方向保留哪里（0 顶、1 底） */
+function cover(c, im, x, y, w, h, zoom = 1, fy = .5) {
+  const iw = im.videoWidth || im.naturalWidth || im.width, ih = im.videoHeight || im.naturalHeight || im.height;
+  const k = Math.max(w / iw, h / ih) * zoom, sw = w / k, sh = h / k;
+  c.drawImage(im, (iw - sw) / 2, (ih - sh) * fy, sw, sh, x, y, w, h);
+}
+
+/** 写一行字，太长就缩小，缩到底还放不下就截断 */
+export function fit(c, s, x, y, size, room, min = 24) {
+  c.font = `${size}px ${FONT}`;
+  const w = c.measureText(s).width;
+  if (w > room) c.font = `${Math.max(min, size * room / w)}px ${FONT}`;
+  while (s.length > 1 && c.measureText(s).width > room) s = s.replace(/.…?$/u, "") + "…";
+  c.fillText(s, x, y);
+}
+
+/** 斜格子：左右两条边是 y=H/2 处的 x */
+function slab(c, a, b, y0 = 0, y1 = H) {
+  c.beginPath();
+  c.moveTo(a + SLANT * (H / 2 - y0), y0);
+  c.lineTo(b + SLANT * (H / 2 - y0), y0);
+  c.lineTo(b + SLANT * (H / 2 - y1), y1);
+  c.lineTo(a + SLANT * (H / 2 - y1), y1);
+  c.closePath();
+}
+
+export class Monitor {
+  constructor(channels, lite) {
+    this.channels = channels;
+    this.scale = lite ? 1 : 1.5;
+    this.rate = 1 / (lite ? 24 : 40);
+    const w = W * this.scale, h = H * this.scale;
+    this.ui = canvas(w, h);
+    this.ctx = this.ui.getContext("2d");
+    this.uiTex = texOf(this.ui);
+    this.reel = canvas(8, 8);
+    this.reelTex = texOf(this.reel);
+    this.rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.rt.texture.anisotropy = 8;
+    this.tex = this.rt.texture;
+    this.sky = new THREE.WebGLRenderTarget(lite ? 384 : 576, lite ? 162 : 243, { depthBuffer: false });
+    this.clouds = new Pass(CLOUDS, { uTime: { value: 0 } });
+    this.compose = new Pass(COMPOSE, { tUi: { value: this.uiTex }, tReel: { value: this.reelTex }, tClouds: { value: this.sky.texture }, uTime: { value: 0 }, uMode: { value: 0 }, uReel: { value: 1000 } });
+    this.tiny = new THREE.WebGLRenderTarget(8, 4, { depthBuffer: false });
+    this.shrink = new Pass(SMALL, { tSrc: { value: this.tex } });
+    this.pixels = new Uint8Array(8 * 4 * 4);
+
+    this.index = 0;
+    this.glitch = this.power = this.label = 0;
+    this.hovered = -1;
+    this.tiles = channels.map((ch, i) => ({ ch, i })).filter(t => t.ch.href).slice(-4).map(t => ({ ...t, w: 1, zoom: 0, art: t.ch.screen === "reel" ? pictures.slice(0, 6).map(p => image(p.thumb)) : [image(`/${t.ch.clip}.webp`)] }));
+    this.videos = new Map();
+    this.drawnAt = this.composedAt = this.probedAt = -9;
+    this.dirty = true;
+    this.want = new THREE.Color(0, 0, 0);
+    this.avg = new THREE.Color(0, 0, 0);
+    this.light = new THREE.Color(0, 0, 0);
+
+    const s = room.screen;
+    this.mesh = new THREE.Mesh(curved(s), world(LCD, {
+      tScreen: { value: this.tex }, uTime: { value: 0 }, uGlitch: { value: 0 }, uPower: { value: 0 }, uNeon: { value: 1 },
+    }));
+    this.mesh.position.set(...s.c);
+    this.mesh.name = "screen";
+  }
+
+  get channel() { return this.channels[this.index]; }
+  get mode() { return this.channel.screen; }
+
+  video(ch) {
+    if (ch.screen !== "clip") return null;
+    let v = this.videos.get(ch.id);
+    if (!v) {
+      v = Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, preload: "auto", src: `/${ch.clip}.mp4` });
+      v.setAttribute("playsinline", "");
+      this.videos.set(ch.id, v);
+      const tick = () => { this.dirty = true; v.requestVideoFrameCallback(tick); };
+      if (v.requestVideoFrameCallback) tick(); else v.ontimeupdate = () => { this.dirty = true; };
+    }
+    return v;
+  }
+
+  tune(i, quick) {
+    this.videos.get(this.channel.id)?.pause();
+    this.index = i;
+    this.glitch = quick ? 0 : 1;
+    this.label = i ? 3 : 0;
+    this.hovered = -1;
+    this.dirty = true;
+    this.composedAt = -9;
+    this.video(this.channel)?.play().catch(() => {});
+    if (this.mode === "reel") this.buildReel();
+  }
+
+  /** 图库的胶片：缩略图拼成一整条首尾相接的长图，播放时只是平移，很省 */
+  async buildReel() {
+    if (this.reeling) return;
+    this.reeling = true;
+    const all = (await Promise.all(pictures.slice(0, 14).map(async p => { const im = image(p.thumb); try { await im.decode(); return [im, p.id]; } catch { return null; } }))).filter(Boolean);
+    if (!all.length) return;
+    const k = this.scale, lean = SLANT * H, limit = 8192 / k, items = [];
+    let x = 0;
+    for (let n = 0; n < all.length || x < W * 1.5; n++) { // 图太少就重复，保证比屏幕长
+      const [im, id] = all[n % all.length], w = Math.max(150, H * Math.min(1.8, im.naturalWidth / im.naturalHeight) - lean);
+      if (x + w > limit) break;
+      items.push([im, x, w, id]);
+      x += w;
+    }
+    const L = Math.round(x * k) / k;
+    this.reel.width = Math.round(L * k);
+    this.reel.height = H * k;
+    const c = this.reel.getContext("2d");
+    c.imageSmoothingQuality = "high";
+    c.scale(k, k);
+    c.fillStyle = INK;
+    c.fillRect(0, 0, L, H);
+    for (const [im, a, w] of items) for (const o of [-L, 0, L]) {
+      if (a + o + w + lean < 0 || a + o - lean > L) continue;
+      c.save();
+      slab(c, a + o + 7, a + o + w - 7);
+      c.clip();
+      cover(c, im, a + o - lean / 2, 0, w + lean, H, 1, .3);
+      c.restore();
+    }
+    this.reelTex.dispose();
+    this.reelTex.wrapS = THREE.RepeatWrapping;
+    this.reelTex.needsUpdate = true;
+    this.compose.u.uReel.value = L;
+    this.strip = items;
+  }
+
+  /** 胶片上点到的是哪张图 */
+  pictureAt(uv) {
+    const L = this.compose.u.uReel.value, x = (uv.x * W + this.compose.u.uTime.value * 30 - SLANT * (uv.y - .5) * H) % L;
+    const hit = this.strip?.find(([, a, w]) => x >= a && x < a + w);
+    return hit ? pictures.findIndex(p => p.id === hit[3]) : 0;
+  }
+
+  // ---- 主页：左边名字和时间，右边每个频道一条斜格子，点了就换过去
+  layout() {
+    const a = 622, b = W + SLANT * H / 2 + 6, sum = this.tiles.reduce((s, t) => s + t.w, 0);
+    let x = a;
+    for (const t of this.tiles) { t.x0 = x; x += (b - a) * t.w / sum; t.x1 = x; }
+  }
+
+  at(uv) {
+    if (this.mode !== "home") return this.mode === "idle" ? -1 : this.index;
+    const y = (1 - uv.y) * H, x = uv.x * W - SLANT * (H / 2 - y);
+    return this.tiles.find(t => x >= t.x0 && x < t.x1)?.i ?? -1;
+  }
+
+  hover(uv) {
+    const i = uv ? this.at(uv) : -1;
+    this.hovered = i;
+    return i >= 0;
+  }
+
+  home(c, t, dt) {
+    let moving = false;
+    for (const s of this.tiles) {
+      const on = s.i === this.hovered, w = this.hovered < 0 || this.tiles.length < 2 ? 1 : on ? 1.42 : .82, z = on ? 1 : 0, k = 1 - Math.exp(-dt * 11);
+      if (Math.abs(w - s.w) > .002 || Math.abs(z - s.zoom) > .004) moving = true;
+      s.w += (w - s.w) * k;
+      s.zoom += (z - s.zoom) * k;
+    }
+    this.layout();
+    const now = new Date();
+    c.textAlign = "left";
+    c.shadowColor = "rgb(40 14 96 / .55)";
+    c.shadowBlur = 26 * this.scale;
+    c.fillStyle = PALE;
+    c.font = `168px ${FONT}`;
+    c.fillText("Harukili", 50, 190);
+    c.font = `74px ${FONT}`;
+    c.fillStyle = "#ffd3ea";
+    c.fillText("风起云涌", 50, 286);
+    c.fillStyle = PALE;
+    c.font = `78px ${FONT}`;
+    c.fillText(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`, 42, H - 40);
+    c.font = `34px ${FONT}`;
+    c.fillText(`${now.getMonth() + 1}月${now.getDate()}日 星期${"日一二三四五六"[now.getDay()]}`, 226, H - 42);
+    c.shadowBlur = 0;
+
+    for (const s of this.tiles) {
+      const n = s.art.length, p = t / 3.6 + s.i * .37, i = Math.floor(p), f = Math.max(0, (p % 1 - .82) / .18);
+      const a = s.art[i % n], b = s.art[(i + 1) % n], x = s.x0 - SLANT * H / 2, w = s.x1 - s.x0 + SLANT * H, z = 1.02 + .06 * s.zoom;
+      if (n > 1 && f > 0) moving = true;
+      c.save();
+      slab(c, s.x0 + 5, s.x1 - 5);
+      c.clip();
+      c.fillStyle = "#2a1c5e";
+      c.fillRect(x, 0, w, H);
+      if (ready(a)) cover(c, a, x, 0, w, H, z, .28); else moving = true;
+      if (n > 1 && f > 0 && ready(b)) { c.globalAlpha = f; cover(c, b, x, 0, w, H, z, .28); c.globalAlpha = 1; }
+      const g = c.createLinearGradient(0, H * .52, 0, H);
+      g.addColorStop(0, "rgb(20 10 52 / 0)");
+      g.addColorStop(1, "rgb(20 10 52 / .86)");
+      c.fillStyle = g;
+      c.fillRect(x, H * .5, w, H * .5);
+      const left = s.x0 - SLANT * (H / 2 - 44) + 28;
+      c.fillStyle = PALE;
+      fit(c, s.ch.title, left, H - 40, s.x1 - s.x0 > 220 ? 66 : 46, Math.max(60, s.x1 - s.x0 - 34));
+      if (s.zoom > .01) {
+        c.fillStyle = PINK;
+        slab(c, s.x0 + 5, s.x0 + 5 + (s.x1 - s.x0 - 10) * s.zoom, H - 14, H);
+        c.fill();
+      }
+      c.restore();
+    }
+    return moving;
+  }
+
+  // ---- 空频道：几个等着被填上的空格子
+  idle(c, t) {
+    c.textAlign = "left";
+    c.fillStyle = PALE;
+    c.font = `132px ${FONT}`;
+    c.fillText("等待接入", 50, 262);
+    c.font = `42px ${FONT}`;
+    c.fillStyle = "#b8a9ea";
+    c.fillText("下一个网页做好后，会出现在这里", 54, 336);
+    c.lineWidth = 5;
+    c.setLineDash([26, 18]);
+    for (let i = 0; i < 3; i++) {
+      const x = 690 + i * 218, p = .5 + .5 * Math.sin(t * 1.8 - i * .9);
+      c.lineDashOffset = -t * 34 - i * 20;
+      slab(c, x + 10, x + 200, 54, H - 54);
+      c.strokeStyle = i === 0 ? `rgb(255 159 208 / ${.55 + .45 * p})` : `rgb(150 128 255 / ${.25 + .35 * p})`;
+      c.stroke();
+      if (i === 0) { c.fillStyle = `rgb(255 159 208 / ${.05 + .08 * p})`; c.fill(); }
+    }
+    c.setLineDash([]);
+  }
+
+  tag(c) { // 换台后左上角亮几秒频道名
+    const a = Math.min(1, this.label * 2.2), s = this.channel.title;
+    c.globalAlpha = a;
+    c.font = `64px ${FONT}`;
+    const no = String(this.index).padStart(2, "0"), w = c.measureText(`${no}  ${s}`).width;
+    slab(c, -90, w + 34, 34, 122);
+    c.fillStyle = INK;
+    c.fill();
+    c.textAlign = "left";
+    c.fillStyle = LILAC;
+    c.fillText(no, 34, 101);
+    c.fillStyle = PALE;
+    c.fillText(s, 34 + c.measureText(`${no}  `).width, 101);
+    c.globalAlpha = 1;
+  }
+
+  draw(t, dt) {
+    const c = this.ctx, m = this.mode, v = this.videos.get(this.channel.id);
+    c.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    c.textBaseline = "alphabetic";
+    let again = false;
+    if (m === "clip") {
+      const poster = this.tiles.find(s => s.i === this.index)?.art[0];
+      if (ready(v)) cover(c, v, 0, 0, W, H); else if (ready(poster)) cover(c, poster, 0, 0, W, H); else { c.fillStyle = INK; c.fillRect(0, 0, W, H); again = true; }
+    } else c.clearRect(0, 0, W, H);
+    if (m === "home") again = this.home(c, t, dt);
+    else if (m === "idle") { this.idle(c, t); again = true; }
+    if (this.label > 0 && m !== "idle") { this.tag(c); again = true; }
+    this.uiTex.needsUpdate = true;
+    return again;
+  }
+
+  measure(renderer) {
+    if (this.reading) return;
+    this.shrink.render(renderer, this.tiny);
+    this.reading = true;
+    renderer.readRenderTargetPixelsAsync(this.tiny, 0, 0, 8, 4, this.pixels).then(d => {
+      let r = 0, g = 0, b = 0;
+      for (let i = 0; i < 128; i += 4) { r += (d[i] / 255) ** 2.2; g += (d[i + 1] / 255) ** 2.2; b += (d[i + 2] / 255) ** 2.2; }
+      this.want.setRGB(r / 32, g / 32, b / 32);
+    }).catch(() => {}).finally(() => { this.reading = false; });
+  }
+
+  update(renderer, t, dt, neon) {
+    const u = this.mesh.material.uniforms, q = this.compose.u, minute = new Date().getMinutes();
+    this.label -= dt;
+    if (this.mode === "home" && (this.hovered !== this.lastHover || minute !== this.minute)) { this.dirty = true; this.lastHover = this.hovered; this.minute = minute; }
+    // 图库磁贴轮播时每隔几秒才需要重画
+    if (t - this.drawnAt > this.rate && (this.dirty || this.again || (this.mode === "home" && t - this.drawnAt > .25))) {
+      const step = Math.min(.1, t - this.drawnAt);
+      this.dirty = false;
+      this.again = this.draw(t, step);
+      this.drawnAt = t;
+      this.composedAt = -9;
+    }
+    if (t - this.composedAt > (this.mode === "reel" ? 0 : this.rate)) {
+      q.uTime.value = t;
+      q.uMode.value = MODE[this.mode];
+      if (this.mode === "home") { this.clouds.u.uTime.value = t; this.clouds.render(renderer, this.sky); }
+      this.compose.render(renderer, this.rt);
+      this.composedAt = t;
+    }
+    if (t - this.probedAt > .1) { this.measure(renderer); this.probedAt = t; }
+    this.power = Math.min(1, this.power + dt * 1.15 * (this.on ? 1 : 0));
+    this.glitch = Math.max(0, this.glitch - dt * 2.8);
+    this.avg.lerp(this.want, 1 - Math.exp(-dt * 7));
+    const p = THREE.MathUtils.smoothstep(this.power, .3, 1);
+    this.light.copy(this.avg).multiplyScalar(p * (this.glitch > .05 ? .65 + .7 * Math.random() : 1));
+    u.uTime.value = t;
+    u.uGlitch.value = this.glitch ** 1.4;
+    u.uPower.value = this.power;
+    u.uNeon.value = neon;
+  }
+}

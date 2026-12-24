@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>图库 | Harukili</title>
+<meta name="description" content="Harukili 的图片，点开看大图，也能复制直链。">
+<meta name="theme-color" content="#07060d">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://harukili0321.github.io/gallery/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="图库 | Harukili">
+<meta property="og:description" content="Harukili 的图片，点开看大图，也能复制直链。">
+<meta property="og:url" content="https://harukili0321.github.io/gallery/">
+<meta property="og:image" content="https://harukili0321.github.io/img/gift-from-gemini.jpg">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<header class="head">
+  <nav aria-label="返回"><a id="back" href="/#gallery">回到房间</a></nav>
+  <h1>图库</h1>
+  <p class="lead">点图看大图。点“复制链接”拿到的地址，可以直接贴到论坛、博客或聊天里。</p>
+</header>
+
+<main>
+  <ul id="grid"><!--gallery--></ul>
+</main>
+
+<dialog id="viewer" aria-label="查看大图">
+  <div class="stage" id="v-stage">
+    <div class="v-curtain" aria-hidden="true"></div>
+    <div class="stage-box">
+      <div class="v-proj" id="v-proj">
+        <img id="v-thumb" alt="" decoding="async">
+        <img id="v-full" alt="" decoding="async" hidden>
+      </div>
+    </div>
+  </div>
+  <div class="v-rail" aria-hidden="true"></div>
+  <footer class="bar">
+    <p id="v-title"></p>
+    <div class="actions">
+      <div class="action-group">
+        <button id="v-copy-url" class="btn copy" type="button">
+          <span class="lbl">复制链接</span>
+          <span class="ok" aria-hidden="true">已复制</span>
+        </button>
+        <button id="v-copy-md" class="btn copy" type="button">
+          <span class="lbl">复制 Markdown</span>
+          <span class="ok" aria-hidden="true">已复制</span>
+        </button>
+        <a id="v-down" class="btn" href="#" download>下载原图</a>
+      </div>
+      <div class="nav-icons">
+        <button id="v-prev" class="icon" type="button" aria-label="上一张">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg>
+        </button>
+        <button id="v-next" class="icon" type="button" aria-label="下一张">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg>
+        </button>
+        <button id="v-close" class="icon" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
+        </button>
+      </div>
+    </div>
+  </footer>
+</dialog>
+
+<div id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<script type="module" src="/src/gallery/main.js"></script>
+</body>
+</html>

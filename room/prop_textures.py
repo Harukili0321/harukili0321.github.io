@@ -109,28 +109,6 @@ text(d, (450, 160), "风起云涌", font("MaShan", 190), PAPER)
 worn(im, 5, 0.6).save(OUT / "sticker_cloud.png")
 
 
-# ---- 卡带：脊标
-def spine(name, no, title, bg, ink, cover=None):
-    im = Image.new("RGB", (1100, 180), bg)
-    d = ImageDraw.Draw(im)
-    x = 34
-    if cover:
-        c = Image.open(cover).convert("RGB")
-        k = 180 / c.height
-        c = c.resize((int(c.width * k), 180)).crop((0, 0, 300, 180))
-        im.paste(c, (0, 0))
-        x = 340
-    text(d, (x, 92), title, font("HuangYou", 118), ink, "lm")
-    text(d, (1066, 92), no, font("Michroma", 74), ink, "rm")
-    im.save(OUT / f"spine_{name}.png")
-
-
-spine("puzzle", "01", "拼图", (232, 92, 40), INK, COVERS / "valley.webp")
-spine("a", "02", "", PAPER, INK)
-spine("b", "03", "", (196, 206, 206), INK)
-spine("c", "04", "", (60, 66, 74), (190, 196, 200))
-spine("d", "05", "", PAPER, INK)
-
 # ---- 面碗外壁，可左右平铺
 W, H = 1600, 420
 im = Image.new("RGB", (W, H), (236, 232, 222))
@@ -153,6 +131,70 @@ for i, (a, b) in enumerate((("RAIN", "雨"), ("TUNER", "调谐"), ("RELAY", "中
     text(d, (14, 46), a, font("Michroma", 40), (196, 202, 206), "lm")
     text(d, (406, 46), b, font("HuangYou", 50), (238, 168, 40), "rm")
     im.save(OUT / f"rack_{i}.png")
+
+# ---- 圆地毯：深紫底，一圈四角星，中间一只爪印
+S = 1400
+im = Image.new("RGB", (S, S), (38, 30, 66))
+d = ImageDraw.Draw(im)
+c = S / 2
+
+
+def star4(d, x, y, r, fill, k=0.26, turn=0.0):
+    """四角星：四条边往里弯。"""
+    pts = []
+    for i in range(4):
+        a, b = math.tau * i / 4 + turn, math.tau * (i + 1) / 4 + turn
+        for t in (j / 12 for j in range(12)):
+            p0, p1 = (math.cos(a), math.sin(a)), (math.cos(b), math.sin(b))
+            m = ((p0[0] + p1[0]) * k / 2, (p0[1] + p1[1]) * k / 2)
+            u = 1 - t
+            pts.append((x + r * (u * u * p0[0] + 2 * u * t * m[0] + t * t * p1[0]), y + r * (u * u * p0[1] + 2 * u * t * m[1] + t * t * p1[1])))
+    d.polygon(pts, fill=fill)
+
+
+def paw(d, x, y, r, fill):
+    d.rounded_rectangle((x - r * 0.52, y - r * 0.02, x + r * 0.52, y + r * 0.66), r * 0.30, fill=fill)
+    d.ellipse((x - r * 0.40, y - r * 0.22, x + r * 0.40, y + r * 0.50), fill=fill)
+    for dx, dy in ((-0.62, -0.18), (-0.24, -0.58), (0.24, -0.58), (0.62, -0.18)):
+        d.ellipse((x + dx * r - r * 0.17, y + dy * r - r * 0.23, x + dx * r + r * 0.17, y + dy * r + r * 0.23), fill=fill)
+
+
+for r, col, w in ((0.485, (150, 132, 232), 14), (0.455, (92, 74, 172), 40), (0.300, (150, 132, 232), 8)):
+    d.ellipse((c - S * r, c - S * r, c + S * r, c + S * r), outline=col, width=w)
+for i in range(12):
+    a = math.tau * i / 12
+    star4(d, c + S * 0.375 * math.cos(a), c + S * 0.375 * math.sin(a), S * (0.052 if i % 2 else 0.034), (232, 190, 110) if i % 2 else (196, 182, 246), turn=a)
+paw(d, c, c, S * 0.17, (196, 182, 246))
+im.save(OUT / "rug.png")
+
+# ---- 键帽图案：爪印、四角星
+for name in ("paw", "star"):
+    im = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if name == "paw":
+        paw(d, 128, 128, 104, (90, 69, 200, 255))
+    else:
+        star4(d, 128, 128, 112, (255, 214, 130, 255))
+    im.save(OUT / f"key_{name}.png")
+
+# ---- 桌垫：青海波，越靠边越淡
+W, H = 2400, 940
+im = Image.new("RGB", (W, H), (24, 20, 42))
+d = ImageDraw.Draw(im)
+R = 92
+for row in range(-1, H // (R // 2) + 3):
+    for col in range(-1, W // (2 * R) + 2):
+        x, y = col * 2 * R + (R if row % 2 else 0), row * R // 2
+        for k, c in ((1.0, (74, 60, 140)), (0.94, (24, 20, 42)), (0.74, (58, 47, 110)), (0.68, (24, 20, 42)), (0.48, (58, 47, 110)), (0.42, (24, 20, 42))):
+            r = R * k
+            d.ellipse((x - r, y - r, x + r, y + r), fill=c)
+g = Image.linear_gradient("L").rotate(90, expand=True).resize((W, H))
+mask = ImageChops.lighter(g.point(lambda v: max(0, 150 - v) * 255 // 150), ImageChops.invert(g).point(lambda v: max(0, 110 - v) * 255 // 110))
+im = Image.composite(im, Image.new("RGB", (W, H), (24, 20, 42)), mask)
+d = ImageDraw.Draw(im)
+d.rounded_rectangle((9, 9, W - 10, H - 10), 46, outline=(124, 104, 214), width=9)
+text(d, (W - 74, H - 74), "Harukili", font("Michroma", 56), (150, 132, 232), "rs")
+im.save(OUT / "deskmat.png")
 
 sheet = Image.new("RGB", (1900, 900), (70, 74, 80))
 x = y = hmax = 0

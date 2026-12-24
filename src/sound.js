@@ -1,4 +1,4 @@
-// 声音全部现场合成，不下载音频：雨、城市低鸣、换台的继电器声和沙沙声
+// 声音全部现场合成，不下载音频：雨、城市低鸣、换台时的一串数码音
 export class Sound {
   constructor() { this.on = false; }
 
@@ -31,7 +31,6 @@ export class Sound {
       o.connect(v).connect(this.out);
       o.start();
     }
-    this.static = layer("bandpass", 2600, .25, 0);
     this.drops();
   }
 
@@ -63,19 +62,44 @@ export class Sound {
     this.out.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, .25);
   }
 
-  tune(lost) {
+  /** 每个台音高不同，两个短音叠一点气声 */
+  tune(i) {
     if (!this.on) return;
-    const g = this.static.gain, t = this.ctx.currentTime;
-    this.blip(170, .05, .16);
-    setTimeout(() => this.blip(120, .04, .09), 55);
-    g.cancelScheduledValues(t);
-    g.setValueAtTime(.16, t);
-    g.setTargetAtTime(lost ? .030 : 0, t + .16, .10);
+    const f = [392, 440, 523.25, 587.33, 659.25, 784][i % 6];
+    this.note(f, 0, .16, .055);
+    this.note(f * 1.5, .055, .30, .045);
+    this.air(.16, .035);
   }
+
+  note(f, wait, dur, g) {
+    const a = this.ctx, o = a.createOscillator(), v = a.createGain(), t = a.currentTime + wait;
+    o.type = "triangle";
+    o.frequency.value = f;
+    v.gain.setValueAtTime(0, t);
+    v.gain.linearRampToValueAtTime(g, t + .008);
+    v.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(v).connect(this.out);
+    o.start(t);
+    o.stop(t + dur + .02);
+  }
+
+  air(dur, g) {
+    const a = this.ctx, s = a.createBufferSource(), b = a.createBiquadFilter(), v = a.createGain(), t = a.currentTime;
+    s.buffer = this.noise;
+    b.type = "bandpass"; b.Q.value = .8;
+    b.frequency.setValueAtTime(5200, t);
+    b.frequency.exponentialRampToValueAtTime(900, t + dur);
+    v.gain.setValueAtTime(g, t);
+    v.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    s.connect(b).connect(v).connect(this.out);
+    s.start(t, Math.random() * 3, dur + .05);
+  }
+
+  click() { if (this.on) { this.blip(1500, .03, .05, "sine"); this.air(.05, .03); } }
 
   enter() {
     if (!this.on) return;
-    this.blip(90, .5, .22, "sawtooth");
-    this.blip(1400, .35, .04, "sine");
+    [261.6, 392, 523.25, 783.99].forEach((f, i) => this.note(f, i * .07, .7, .045));
+    this.air(.8, .06);
   }
 }

@@ -1,30 +1,29 @@
 # harukili0321.github.io
 
-我的个人网站：一间赛博朋克风格的雨夜小屋，桌上的老电视一个频道放一个网页。
+我的个人网站：一间赛博朋克风格的雨夜小屋，可以原地转一整圈。桌上的带鱼屏一个频道放一个网页，图库是右边墙前的一排全息投影，点开会环绕在面前。
 
 线上地址：<https://harukili0321.github.io/>
 
-## 加一个新网页
+## 加图片、加网页
 
-1. 把网页整个文件夹放进 `public/works/<名字>/`，里面要有 `index.html`。
-2. 在 `src/channels.json` 里加一段：
+**在这台电脑上**：选中图片、html 文件或网页文件夹，右键，发送到，放到个人网站，回车确认。之后全自动：
 
-   ```json
-   {
-     "id": "clock",
-     "title": "时钟",
-     "text": "一句话介绍。",
-     "href": "works/clock/",
-     "action": "打开时钟",
-     "holo": "jigsaw",
-     "clip": "clips/clock"
-   }
-   ```
+- 图片：去掉拍摄地点、设备、提示词等附加信息，像素不变；文件名换成英文，原来的中文名留作标题；同一张图不会重复上传。
+- 网页：检查有没有写进密钥，录一段 9 秒的预告，加成一个新频道。
+- 提交、上传，等网站更新好（一两分钟），直链放进剪贴板。
 
-   - `clip` 是电视里播的预告：`public/clips/clock.mp4`（4:3，建议 512x384、15 秒以内、不带声音）和同名封面 `clock.webp`。
-   - `holo` 是天线上方的全息图，在 `src/hologram.js` 里定义，现有 `cloud`（云）、`jigsaw`（拼图块）、`lost`（空盒子）。
-3. 用到了新的汉字就跑一次 `python tools/font.py`，重新裁剪像素字体。
-4. 推到 `main`，GitHub Actions 会自动发布。
+右键里没有这一项就运行一次 `node tools/add.mjs --menu on`，`off` 去掉。也可以直接在终端里用：`node tools/add.mjs 照片.jpg 网页.html 网页文件夹`，加 `--yes` 不询问，加 `--no-push` 只放进仓库。
+
+**在手机或别的电脑上**：打开 <https://github.com/Harukili0321/harukili0321.github.io/upload/main/public/img>，把图拖进去，点 Commit changes。这条路不会清掉照片里的拍摄地点，手机照片先处理一下。
+
+其他要知道的：
+
+- 图片直链是 `https://harukili0321.github.io/img/<文件名>`，打开图库后每张图也有“复制链接”按钮。改名或删除文件，旧链接就失效。
+- 房间里的投影、显示器里的胶片和图库页会自动出现新图，新传的排在最前。
+- 白底的图会自动抠成透明底来投影。觉得抠得不干净，就把自己抠好的放到 `public/holo/<文件名>.webp`。
+- 标题在 `src/captions.json` 里改，频道的名字、介绍和顺序在 `src/channels.json` 里改。
+- 预告不满意就自己换：`public/clips/<频道>.mp4`（1280x540，不带声音）和同名封面 `.webp`。`holo` 是显示器上方的全息图：写封面路径就投封面，也可以在 `src/hologram.js` 里做专属的。
+- 仓库和网站都是公开的，删掉的东西在历史里也翻得到，别放私密内容。
 
 ## 本地运行
 
@@ -33,24 +32,39 @@ npm install
 npm run dev
 ```
 
+标题用的得意黑只打包了网站用到的字，别的字会自动改从完整字库取。加了很多新文字的话，跑一次 `python tools/font.py` 重新裁剪，打开会快一点。
+
 ## 房间是怎么做的
 
-房间和窗外的城市用 Blender 脚本建模（`room/`），四组光（城市、霓虹、电视、全息）分开渲染，再由网页按实时亮度和颜色叠加，所以换台时整间屋子的光会跟着变。底图按渲染时的机位投影回简模上，镜头移动时有真实的前后遮挡。
+房间和窗外的城市用 Blender 脚本建模（`room/`）。镜头站在屋子中间，朝前、后、左、右、上、下各渲染一张底图；六组光（环境、霓虹、显示器、全息、机箱 RGB、图库投影）分开渲染，再由网页按实时亮度和颜色叠加，所以换台时整间屋子的光会跟着变。底图按渲染时的机位投影回简模上，镜头移动时有真实的前后遮挡。
+
+| 文件 | 内容 |
+| --- | --- |
+| `kit.py` | 建模工具、材质、灯 |
+| `front.py` `right.py` `back.py` `left.py` `shell.py` | 四面墙，地面和天花板 |
+| `city.py` | 窗外的城市 |
+| `render_room.py` `pack.py` | 出图、打包成网页要的文件 |
+| `cutouts.py` | 把白底角色图抠成透明底，给桌上的灯牌和全息图用 |
 
 重新渲染要有 Blender 4.5 和一张 NVIDIA 显卡：
 
 ```bash
-python room/city_textures.py && python room/prop_textures.py
+python room/city_textures.py && python room/prop_textures.py && python room/wall_textures.py && python room/cutouts.py
+blender -b --factory-startup -P room/back.py -- soft      # 模拟被子和枕头，约 1 分钟
 blender -b --factory-startup -P room/city.py -- final
-blender -b --factory-startup -P room/render_room.py -- plate wide bg 900    # 还有 wide fg、tall bg、tall fg
+for f in front fg right back left up down; do
+  blender -b --factory-startup -P room/render_room.py -- face $f 900
+done
 blender -b --factory-startup -P room/render_room.py -- proxy
 python room/pack.py
 ```
 
-贴图里的字体要先放进 `room/.build/fonts/`：Michroma、ZCOOL QingKe HuangYou、ZCOOL KuaiLe、ZCOOL XiaoWei、Ma Shan Zheng，都来自 Google Fonts。
+只想看看效果时用 `preview`，十秒出一张，参数说明在 `render_room.py` 开头。
+
+贴图里的字体要先放进 `room/.build/fonts/`：Michroma、ZCOOL QingKe HuangYou、ZCOOL KuaiLe、ZCOOL XiaoWei、Ma Shan Zheng 来自 Google Fonts；`Smiley.ttf` 就是 `tools/fonts/SmileySans-Oblique.ttf`。
 
 `tools/split_puzzle.py` 把拼图的单文件离线版拆成按需加载的目录。
 
 ## 授权
 
-页面里的像素字体裁剪自[缝合像素字体](https://github.com/TakWolf/fusion-pixel-font)，SIL OFL 1.1，许可证在 `public/fonts/OFL.txt`。
+页面字体裁剪自[得意黑](https://github.com/atelier-anchor/smiley-sans)，SIL OFL 1.1，许可证在 `public/fonts/OFL.txt`。

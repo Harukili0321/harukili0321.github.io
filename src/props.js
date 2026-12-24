@@ -1,88 +1,138 @@
-// 房间里会动的小东西：玻璃频道表、示波器、机架指示灯、面碗的热气、空气里的浮尘
+// 房间里会动的小东西：玻璃频道表、旋钮、水冷头小圆屏、墙上的时钟、指示灯、面碗的热气、空气里的浮尘
 import * as THREE from "three";
 import room from "./room.json";
-import { ADD, COMMON, world } from "./gl.js";
+import { ADD, canvas, COMMON, FONT, picture, texOf, world } from "./gl.js";
+import { fit } from "./screen.js";
 
-const FONT = '"HK Pixel", "MiSans", "Microsoft YaHei", sans-serif';
+const TAU = Math.PI * 2, two = n => String(n).padStart(2, "0");
+
+/** 按位置表里的矩阵摆好 */
+const place = (mesh, m) => { new THREE.Matrix4().fromArray(m).decompose(mesh.position, mesh.quaternion, mesh.scale); return mesh; };
 
 /** 透明玻璃屏上的频道表；点哪行就换到哪个台 */
 export class Guide {
   constructor(channels) {
     this.channels = channels;
-    this.c = Object.assign(document.createElement("canvas"), { width: 504, height: 612 });
+    this.c = canvas(504, 612);
     this.x = this.c.getContext("2d");
-    this.tex = new THREE.CanvasTexture(this.c);
-    this.tex.colorSpace = THREE.NoColorSpace;
-    this.tex.generateMipmaps = true;
-    this.tex.minFilter = THREE.LinearMipmapLinearFilter;
-    this.tex.anisotropy = 4;
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(room.guide.w, room.guide.h), world(/* glsl */ `
+    this.tex = texOf(this.c, true);
+    this.step = Math.min(88, 388 / channels.length);
+    this.mesh = place(new THREE.Mesh(new THREE.PlaneGeometry(room.guide.w, room.guide.h), world(/* glsl */ `
 uniform sampler2D tMap; uniform float uTime, uLevel;
 void main() {
   vec3 c = toLinear(texture(tMap, vUv).rgb);
-  float s = .84 + .16 * sin(vUv.y * 612. * 1.05);
-  o = vec4(c * .85 * s * uLevel * (.96 + .04 * sin(uTime * 41.)) + vec3(.004, .016, .020), 0.);
-}`, { tMap: { value: this.tex }, uTime: { value: 0 }, uLevel: { value: 0 } }, { ...ADD, side: THREE.DoubleSide }));
-    new THREE.Matrix4().fromArray(room.guide.m).decompose(this.mesh.position, this.mesh.quaternion, this.mesh.scale);
+  o = vec4((c * .95 + vec3(.006, .010, .026)) * uLevel * (.97 + .03 * sin(uTime * 37.)), 0.);
+}`, { tMap: { value: this.tex }, uTime: { value: 0 }, uLevel: { value: 0 } }, { ...ADD, side: THREE.DoubleSide })), room.guide.m);
     this.mesh.name = "guide";
     this.index = 0;
     this.hover = -1;
+    this.level = 0;
   }
 
-  row(i) { return 132 + i * 84; }
+  row(i) { return 128 + i * this.step; }
   rowAt(uv) {
-    const i = Math.floor(((1 - uv.y) * 612 - 132) / 84);
+    const i = Math.floor(((1 - uv.y) * 612 - 128) / this.step);
     return i >= 0 && i < this.channels.length ? i : -1;
   }
 
   draw() {
-    const { x } = this, W = 504, now = new Date(), hh = String(now.getHours()).padStart(2, "0"), mm = String(now.getMinutes()).padStart(2, "0");
+    const { x } = this, now = new Date(), h = this.step - 10;
     x.fillStyle = "#000";
-    x.fillRect(0, 0, W, 612);
+    x.fillRect(0, 0, 504, 612);
     x.textBaseline = "alphabetic";
+    x.font = `62px ${FONT}`;
+    x.fillStyle = "#d9d0ff";
     x.textAlign = "left";
-    x.font = `48px ${FONT}`;
-    x.fillStyle = "#8ff6ff";
-    x.fillText("频道表", 28, 84);
+    x.fillText("频道", 26, 84);
     x.textAlign = "right";
-    x.fillText(`${hh}:${mm}`, W - 28, 84);
+    x.fillText(`${two(now.getHours())}:${two(now.getMinutes())}`, 480, 84);
+    const size = Math.min(54, h * .72);
+    x.font = `${size}px ${FONT}`;
     this.channels.forEach((ch, i) => {
-      const y = this.row(i), on = i === this.index;
-      if (on) { x.fillStyle = "#ff4a2c"; x.fillRect(16, y, W - 32, 72); }
-      else if (i === this.hover) { x.fillStyle = "#0f5560"; x.fillRect(16, y, W - 32, 72); }
-      x.fillStyle = on ? "#120302" : "#62dfee";
+      const y = this.row(i), on = i === this.index, mid = y + h / 2;
+      if (on || i === this.hover) {
+        x.fillStyle = on ? "#b9a8ff" : "#2c2168";
+        x.beginPath();
+        x.moveTo(26, y); x.lineTo(492, y); x.lineTo(478, y + h); x.lineTo(12, y + h);
+        x.fill();
+      }
+      x.fillStyle = on ? "#0d0624" : i === this.hover ? "#ffffff" : "#a99bf0";
       x.textAlign = "left";
-      x.fillText(String(i).padStart(2, "0"), 32, y + 53);
-      x.fillText(ch.title, 128, y + 53);
+      x.textBaseline = "middle";
+      x.fillText(two(i), 40, mid + 3);
+      fit(x, ch.title, 134, mid + 3, size, 336);
+      x.font = `${size}px ${FONT}`;
+      x.textBaseline = "alphabetic";
     });
     x.font = `36px ${FONT}`;
-    x.fillStyle = "#3a98a6";
-    x.textAlign = "left";
-    x.fillText("外面还在下雨", 32, this.row(this.channels.length) + 52);
+    x.fillStyle = "#6f61b8";
+    x.fillText("外面还在下雨", 28, 586);
     this.tex.needsUpdate = true;
     this.minute = now.getMinutes();
   }
 
-  update(t, level) {
+  update(t, dt, on) {
     const u = this.mesh.material.uniforms;
+    this.level += (on - this.level) * Math.min(1, dt * 3);
     u.uTime.value = t;
-    u.uLevel.value = level;
+    u.uLevel.value = this.level;
     if (new Date().getMinutes() !== this.minute) this.draw();
   }
 }
 
-const SCOPE = /* glsl */ `
-uniform float uTime, uGlitch, uLevel;
+/** 桌上的铝旋钮：顶面是块小圆屏，拧一格换一个台 */
+export class Dial {
+  constructor(channels) {
+    this.n = channels.length;
+    this.c = canvas(256, 256);
+    this.tex = texOf(this.c, true);
+    this.turn = this.to = 0;           // 一直累加，转过一圈也不会倒回去
+    this.level = 0;
+    const r = room.dial.r;
+    this.mesh = place(new THREE.Mesh(new THREE.CircleGeometry(r * .94, 48), world(/* glsl */ `
+uniform sampler2D tMap; uniform float uTurn, uLevel, uN, uHot;
 void main() {
-  vec2 p = vUv;
-  vec2 g = abs(fract(p * vec2(8., 5.)) - .5);
-  float grid = smoothstep(.47, .5, max(g.x, g.y)) * .10;
-  float t = uTime * 1.4, a = .16 + .10 * sin(uTime * .7) + uGlitch * .28;
-  float y = .5 + a * sin(p.x * 13. - t * 4.) * sin(p.x * 3.1 + t) + (vnoise(vec2(p.x * 40., uTime * 22.)) - .5) * (.05 + uGlitch * .8);
-  float d = abs(p.y - y), w = fwidth(p.y) * 1.6;
-  float line = smoothstep(w + .012, .0, d) + exp(-d * 34.) * .28;
-  o = vec4(vec3(.22, 1., .70) * (line * 1.7 + grid) * uLevel, 0.);
-}`;
+  vec2 p = (vUv - .5) * 2.;
+  float d = length(p), a = atan(p.x, p.y), px = fwidth(d) * 1.2;
+  vec3 c = vec3(.006, .006, .012) + toLinear(texture(tMap, vUv).rgb) * 1.5;
+  float cell = 6.28318 / 40., t = abs(mod(a + cell * .5, cell) - cell * .5) * d;
+  float ring = smoothstep(.70 - px, .70, d) * smoothstep(.92 + px, .92, d);
+  c += vec3(.30, .24, .70) * smoothstep(.016 + px, .016, t) * ring * .55;
+  float near = abs(mod(a - uTurn + 3.14159, 6.28318) - 3.14159);
+  c += vec3(.62, .46, 1.) * ring * (smoothstep(.17, .13, near) * 2.6 + exp(-near * 3.4) * .5) * (1. + uHot);
+  o = vec4(c * uLevel + vec3(.004), 1.);
+}`, { tMap: { value: this.tex }, uTurn: { value: 0 }, uLevel: { value: 0 }, uN: { value: this.n }, uHot: { value: 0 } })), room.dial.m);
+    this.mesh.name = "dial";
+    this.hit = place(new THREE.Mesh(new THREE.SphereGeometry(r * 1.5, 12, 8), new THREE.MeshBasicMaterial({ visible: false })), room.dial.m);
+    this.hit.name = "dial";
+  }
+
+  draw(i) {
+    const x = this.c.getContext("2d");
+    x.fillStyle = "#000";
+    x.fillRect(0, 0, 256, 256);
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillStyle = "#f4efff";
+    x.font = `124px ${FONT}`;
+    x.fillText(two(i), 124, 134);
+    this.tex.needsUpdate = true;
+  }
+
+  show(i, step = 0) {
+    this.to += (step || 0) * TAU / 12;
+    this.draw(i);
+  }
+
+  update(dt, on, extra = 0) {
+    const u = this.mesh.material.uniforms;
+    this.level += (on - this.level) * Math.min(1, dt * 3);
+    this.turn += (this.to + extra - this.turn) * (1 - Math.exp(-dt * 18));
+    u.uTurn.value = this.turn;
+    u.uLevel.value = this.level;
+    u.uHot.value += ((this.hot ? .8 : 0) - u.uHot.value) * Math.min(1, dt * 10);
+  }
+}
 
 const STEAM = /* glsl */ `
 uniform float uTime, uNeon; uniform vec3 uAvg;
@@ -96,20 +146,43 @@ void main() {
   o = vec4(c * a * .55, 0.);
 }`;
 
+const CLOCK = /* glsl */ `
+uniform sampler2D tMap; uniform float uLevel;
+void main() { o = vec4(toLinear(texture(tMap, vUv).rgb) * 1.7 * uLevel + vec3(.004, .003, .007), 1.); }`;
+
+const PUMP = /* glsl */ `
+uniform sampler2D tMap; uniform float uTime, uLevel; uniform vec3 uRgb;
+void main() {
+  vec2 p = (vUv - .5) * 2.;
+  float d = length(p), px = fwidth(d);
+  vec3 c = unfilm(toLinear(crisp(tMap, vec2(.5 + p.x * .54, .5 - p.y * .54)).rgb) * .80) * smoothstep(.90, .90 - px * 1.5, d);
+  float sweep = .5 + .5 * cos(atan(p.y, p.x) - uTime * 1.6);
+  c += uRgb * smoothstep(.93 - px, .93, d) * (.35 + 1.5 * sweep * sweep * sweep);
+  o = vec4(c * uLevel + vec3(.003), .3);
+}`;
+
 export class Props {
   constructor() {
     this.group = new THREE.Group();
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(room.scope.w, room.scope.h), world(SCOPE, { uTime: { value: 0 }, uGlitch: { value: 0 }, uLevel: { value: 1 } }, { ...ADD, side: THREE.DoubleSide }));
-    new THREE.Matrix4().fromArray(room.scope.m).decompose(s.position, s.quaternion, s.scale);
-    this.scope = s;
+    this.level = 0;
 
     const st = new THREE.Mesh(new THREE.PlaneGeometry(.17, .30), world(STEAM, { uTime: { value: 0 }, uNeon: { value: 1 }, uAvg: { value: new THREE.Color() } }, { ...ADD }));
     st.position.set(room.steam[0], room.steam[1] + .145, room.steam[2]);
     this.steam = st;
 
-    // 机架指示灯：在底图常亮的灯上叠加闪烁
-    const col = { g: [.25, 1, .6], c: [.2, .85, 1], a: [1, .5, .12], r: [1, .14, .06] }, p = [], c = [];
-    for (const [x, y, z, k] of room.leds) { p.push(x, y, z + .002); c.push(...col[k]); }
+    const k = room.clock ?? { w: .001, h: .001, m: new THREE.Matrix4().toArray() };
+    this.face = canvas(720, Math.round(720 * k.h / k.w));
+    this.faceTex = texOf(this.face, true);
+    this.clock = place(new THREE.Mesh(new THREE.PlaneGeometry(k.w, k.h), world(CLOCK, { tMap: { value: this.faceTex }, uLevel: { value: 0 } })), k.m);
+
+    this.blank = new THREE.DataTexture(new Uint8Array([30, 20, 60, 255]), 1, 1);
+    this.blank.needsUpdate = true;
+    this.pump = place(new THREE.Mesh(new THREE.CircleGeometry(room.pump.r, 48), world(PUMP, { tMap: { value: this.blank }, uTime: { value: 0 }, uLevel: { value: 0 }, uRgb: { value: new THREE.Color() } })), room.pump.m);
+    picture("/holo/pump.webp").then(t => { this.pump.material.uniforms.tMap.value = t; }).catch(() => {});
+
+    // 指示灯：在底图常亮的灯上叠加闪烁
+    const col = { g: [.25, 1, .6], c: [.2, .85, 1], a: [1, .5, .12], r: [1, .14, .06], v: [.55, .35, 1] }, p = [], c = [];
+    for (const [x, y, z, k] of room.leds ?? []) { p.push(x, y, z); c.push(...(col[k] ?? col.c)); }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
     g.setAttribute("c", new THREE.Float32BufferAttribute(c, 3));
@@ -134,8 +207,8 @@ void main() { vec2 p = abs(gl_PointCoord - .5); o = vec4(vC * (smoothstep(.22, .
     }));
     this.leds.frustumCulled = false;
 
-    const N = 90, d = new Float32Array(N * 3), r = new Float32Array(N);
-    for (let i = 0; i < N; i++) { d.set([(Math.random() - .5) * 2.2, .85 + Math.random() * 1.1, .55 - Math.random() * 1.3], i * 3); r[i] = Math.random(); }
+    const N = 260, d = new Float32Array(N * 3), r = new Float32Array(N);
+    for (let i = 0; i < N; i++) { d.set([-1.5 + Math.random() * 3.2, .35 + Math.random() * 1.9, -1.05 + Math.random() * 4.9], i * 3); r[i] = Math.random(); }
     const dg = new THREE.BufferGeometry();
     dg.setAttribute("position", new THREE.BufferAttribute(d, 3));
     dg.setAttribute("r", new THREE.BufferAttribute(r, 1));
@@ -150,23 +223,44 @@ void main() {
   vec4 v = modelViewMatrix * vec4(p, 1.);
   gl_Position = projectionMatrix * v;
   gl_PointSize = clamp(uPx * (.0012 + .0016 * r) / -v.z, 1., 7.);
-  vA = (.3 + .7 * r) * (.5 + .5 * sin(uTime * (.4 + r) + r * 90.));
+  vA = (.3 + .7 * r) * (.5 + .5 * sin(uTime * (.4 + r) + r * 90.)) * smoothstep(.25, .7, -v.z);
 }`,
       fragmentShader: COMMON + /* glsl */ `
 in float vA; uniform vec3 uAvg; out vec4 o;
-void main() { o = vec4((vec3(.10, .16, .18) + uAvg * .5) * vA * smoothstep(.5, .05, length(gl_PointCoord - .5)) * .5, 0.); }`,
+void main() { o = vec4((vec3(.10, .14, .20) + uAvg * .5) * vA * smoothstep(.5, .05, length(gl_PointCoord - .5)) * .5, 0.); }`,
     }));
     this.dust.frustumCulled = false;
-    this.group.add(s, st, this.leds, this.dust);
+    this.group.add(st, this.clock, this.pump, this.leds, this.dust);
   }
 
-  update(t, tv, neon, px) {
-    const a = this.scope.material.uniforms, b = this.steam.material.uniforms, c = this.leds.material.uniforms, d = this.dust.material.uniforms;
-    a.uTime.value = b.uTime.value = c.uTime.value = d.uTime.value = t;
-    a.uGlitch.value = c.uBusy.value = Math.max(tv.glitch, tv.channels[tv.index].holo === "lost" ? .35 : 0);
+  tick() {
+    const x = this.face.getContext("2d"), { width: w, height: h } = this.face, now = new Date();
+    x.fillStyle = "#000";
+    x.fillRect(0, 0, w, h);
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillStyle = "#ffb6dc";
+    let size = h * .98;
+    x.font = `${size}px ${FONT}`;
+    const s = `${two(now.getHours())}${now.getSeconds() % 2 ? " " : ":"}${two(now.getMinutes())}`, full = x.measureText("00:00").width;
+    if (full > w * .92) { size *= w * .92 / full; x.font = `${size}px ${FONT}`; }
+    const each = x.measureText("0").width;
+    [...s].forEach((c, i) => x.fillText(c, w / 2 + (i - 2) * each * 1.02 + (i < 2 ? each * .22 : i > 2 ? -each * .22 : 0), h * .54));
+    this.faceTex.needsUpdate = true;
+    this.second = now.getSeconds();
+  }
+
+  update(t, dt, on, monitor, neon, rgb, px) {
+    const b = this.steam.material.uniforms, c = this.leds.material.uniforms, d = this.dust.material.uniforms, p = this.pump.material.uniforms;
+    this.level += (on - this.level) * Math.min(1, dt * 2.4);
+    b.uTime.value = c.uTime.value = d.uTime.value = p.uTime.value = t;
+    c.uBusy.value = monitor.glitch;
     b.uNeon.value = neon;
-    b.uAvg.value.copy(tv.light);
-    d.uAvg.value.copy(tv.light);
+    b.uAvg.value.copy(monitor.light);
+    d.uAvg.value.copy(monitor.light);
     c.uPx.value = d.uPx.value = px;
+    p.uRgb.value.copy(rgb);
+    p.uLevel.value = this.clock.material.uniforms.uLevel.value = this.level;
+    if (new Date().getSeconds() !== this.second) this.tick();
   }
 }

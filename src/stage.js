@@ -2,30 +2,50 @@
 import * as THREE from "three";
 import room from "./room.json";
 import { City } from "./city.js";
-import { Loader, world } from "./gl.js";
+import { Gallery, YAW } from "./gallery3d.js";
+import { FONT, Loader, world } from "./gl.js";
 import { Hologram } from "./hologram.js";
+import { Look } from "./look.js";
 import { Post } from "./post.js";
-import { Guide, Props } from "./props.js";
-import { TV } from "./tv.js";
+import { Dial, Guide, Props } from "./props.js";
+import { Monitor } from "./screen.js";
 
-// 房间的底图是从固定机位渲染的；按同一机位投回几何体上，镜头小幅移动时就有真实的前后遮挡
+// 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
+// 把底图按原来的机位投回去：原地转身时严丝合缝，小幅平移时有真实的前后遮挡
 const ROOM = /* glsl */ `
-uniform sampler2D tBase, tTv, tNh;
-uniform vec3 uEye, uTv; uniform vec4 uRect;
-uniform float uNeon, uHolo, uFlash, uBase;
+uniform sampler2D tBase, tTv, tLamp, tGal;
+uniform vec3 uEye, uF, uR, uU, uTv, uGal, uPc, uA, uB, uC; uniform vec4 uRect;
+uniform float uTime, uNeon, uHolo, uFlash, uSky, uShow, uDim;
+// 机箱和键盘的灯光：颜色沿着机箱流动，离得越远越均匀，墙上不会出现彩虹条纹
+vec3 rgbAt(vec3 p) {
+  vec3 d = p - uPc;
+  float r = length(d), s = .5 + .5 * sin(uTime * .55 + dot(d, vec3(3.4, 6.2, 1.8)) / (1. + r * 1.6));
+  return s < .5 ? mix(uA, uB, s * 2.) : mix(uB, uC, s * 2. - 1.);
+}
 void main() {
   vec3 d = vW - uEye;
-  vec2 uv = (d.xy / -d.z - uRect.xz) / (uRect.yw - uRect.xz);
+  vec2 uv = (vec2(dot(d, uR), dot(d, uU)) / dot(d, uF) - uRect.xz) / (uRect.yw - uRect.xz);
   uv.y = 1. - uv.y;
-  vec3 c = dec(texture(tBase, uv).rgb, ${room.scale.base.toFixed(3)});
-  vec3 t = dec(texture(tTv, uv).rgb, ${room.scale.tv.toFixed(3)});
-  vec3 k = pow(texture(tNh, uv).rgb, vec3(2.2)) * vec3(${room.scale.neon.toFixed(3)}, ${room.scale.holo.toFixed(3)}, ${room.scale.core.toFixed(3)});
-  c *= uBase * (1. + uFlash * vec3(.9, 1.5, 2.1));
-  c += t * uTv + vec3(k.r, k.b, k.b * .62) * uNeon + vec3(.10, .78, 1.) * k.g * uHolo;
-  o = vec4(c, 1.);
+  vec3 c = hdr(texture(tBase, uv).rgb), k = hdr(texture(tLamp, uv).rgb);
+  c *= 1. + uFlash * uSky * vec3(.9, 1.5, 2.1);
+  c += hdr(texture(tTv, uv).rgb) * uTv;
+  k.r *= .75 / (1. + k.r * .13);   // 灯管本身很亮，压一压，牌子的底板才不会一片通红
+  c += vec3(1., .012, .008) * k.r * uNeon + vec3(.10, .78, 1.) * k.g * uHolo + rgbAt(vW) * k.b;
+  c = c * uDim + hdr(texture(tGal, uv).rrr) * uGal;   // 打开图库时屋里的灯压暗，只剩投影的光
+  o = vec4(c * uShow, 1.);
 }`;
 
-const lerp = THREE.MathUtils.lerp, ease = t => t * t * (3 - 2 * t);
+// 机箱灯的几套配色，点机箱会换
+const SCHEMES = [
+  [[.03, .26, .92], [.26, .10, 1.0], [.92, .15, .60]],
+  [[.04, .72, .62], [.05, .34, .92], [.20, .16, 1.0]],
+  [[.98, .22, .05], [.95, .09, .26], [.50, .12, .88]],
+  [[.60, .58, .66], [.44, .44, .74], [.68, .52, .62]],
+];
+
+const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
+const SIDES = ["front", "right", "back", "left", "up", "down"];
+const rest = ms => new Promise(r => setTimeout(r, ms));
 
 export class Stage {
   constructor(canvas, channels, { calm, lite }) {
@@ -35,74 +55,107 @@ export class Stage {
     this.renderer.setClearColor(0x05070b, 1);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera();
-    this.camera.matrixAutoUpdate = true;
-    this.tv = new TV(channels);
+    this.camera.rotation.order = "YXZ";
+    this.look = new Look(calm);
+    this.monitor = new Monitor(channels, lite);
     this.guide = new Guide(channels);
+    this.dial = new Dial(channels);
+    this.gallery = new Gallery(calm);
     this.holo = new Hologram();
     this.props = new Props();
     this.post = new Post(lite);
     this.ray = new THREE.Raycaster();
     this.time = 0;
-    this.look = new THREE.Vector2();
-    this.lookAt = new THREE.Vector2();
-    this.focus = 0; this.wantFocus = 0;
-    this.dive = 0; this.diving = false;
-    this.neon = 1;
+    this.sx = this.sy = 0;
+    this.focus = this.wantFocus = 0;
+    this.dive = 0;
+    this.neon = 1; this.neonOn = true;
+    this.scheme = 0;
     this.scaleDown = 1;
     this.slow = 0;
+    this.zone = "front";
     this.shared = {
-      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uBase: { value: 1 },
+      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 },
+      uPc: { value: new THREE.Vector3(room.pc.m[12], room.pc.m[13], room.pc.m[14]) },
+      ...Object.fromEntries(["uA", "uB", "uC"].map((k, i) => [k, { value: new THREE.Vector3(...SCHEMES[0][i]) }])),
     };
-    this.sets = {};
+    const box = (name, w, h, d, m) => { // 看不见的点击范围
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ visible: false }));
+      new THREE.Matrix4().fromArray(m).decompose(b.position, b.quaternion, b.scale);
+      b.name = name;
+      this.scene.add(b);
+      return b;
+    };
+    this.targets = [
+      this.monitor.mesh, this.dial.hit, this.guide.mesh, ...this.gallery.targets,
+      box("pc", room.pc.w, room.pc.h, room.pc.d, room.pc.m), box("neon", .34, 1.10, .06, new THREE.Matrix4().makeTranslation(...room.neon).toArray()),
+    ];
   }
-
-  get view() { return innerWidth / innerHeight >= 1 ? "wide" : "tall"; }
 
   async load(tell) {
     this.loader = new Loader("/room/", tell);
-    const bin = this.loader.bytes("room.bin", 300000).then(b => b.arrayBuffer());
-    const city = this.loader.texture("city", { guess: 180000 }), depth = this.loader.texture("city-depth", { guess: 12000 });
-    const set = this.fetchSet(this.view), fonts = document.fonts.load('24px "HK Pixel"', "频道拼图HARUKILI").catch(() => {});
+    const bin = this.loader.bytes("room.bin", 400000).then(b => b.arrayBuffer());
+    const city = this.loader.texture("city", { guess: 90000 }), depth = this.loader.texture("city-depth", { guess: 41000 });
+    const first = Promise.all([this.fetchFace("front"), this.fetchFace("fg")]);
+    const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页风起云涌0123456789:月日星期外面还在下雨" + this.monitor.channels.map(c => c.title).join("")), rest(4000)]).catch(() => {});
     const buf = await bin;
     this.meshes = {};
-    for (const key of ["bg", "fg"]) {
-      const m = room.geo[key], g = new THREE.BufferGeometry();
+    for (const key of [...SIDES, "fg"]) {
+      const m = room.geo[key], f = room.faces[key], g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(new Uint16Array(buf, m.at, m.verts * 3), 3, true));
       g.setIndex(new THREE.BufferAttribute(m.wide ? new Uint32Array(buf, m.index, m.tris * 3) : new Uint16Array(buf, m.index, m.tris * 3), 1));
-      const n = new Float32Array(m.verts * 3);
-      g.setAttribute("normal", new THREE.BufferAttribute(n, 3));
-      g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(m.verts * 2), 2));
-      const mat = world(ROOM, { ...this.shared, tBase: { value: null }, tTv: { value: null }, tNh: { value: null }, uRect: { value: new THREE.Vector4() } }, { side: THREE.DoubleSide });
+      const mat = world(ROOM, {
+        ...this.shared, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
+        uF: { value: new THREE.Vector3(...f.f) }, uR: { value: new THREE.Vector3(...f.r) }, uU: { value: new THREE.Vector3(...f.u) }, uRect: { value: new THREE.Vector4(...f.rect) },
+      }, { side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(g, mat);
       mesh.position.set(...m.lo);
       mesh.scale.set(...m.hi.map((h, i) => h - m.lo[i]));
       mesh.frustumCulled = false;
+      mesh.visible = false;
       this.meshes[key] = mesh;
       this.scene.add(mesh);
     }
-    this.city = new City(await city, await depth, this.tv.tex, this.lite);
-    this.scene.add(this.city.glass, this.tv.group, this.guide.mesh, this.holo.group, this.props.group);
-    await Promise.all([set, fonts]);
-    this.useSet(this.view);
-    this.tv.drawLed();
+    this.city = new City(await city, await depth, this.monitor.tex, this.lite);
+    this.scene.add(this.city.glass, this.monitor.mesh, this.guide.mesh, this.dial.mesh, this.dial.hit, this.gallery.group, this.holo.group, this.props.group);
+    const [front, fg] = await first;
+    await fonts;
+    this.showFace("front", front, 1);
+    this.showFace("fg", fg, 1);
     this.guide.draw();
+    this.props.tick();
     this.resize();
     addEventListener("resize", () => this.resize());
+    document.fonts.addEventListener("loadingdone", () => { this.guide.draw(); this.props.tick(); this.monitor.dirty = true; }); // 新频道用到的字可能晚一步才到
   }
 
-  fetchSet(view) {
-    return (this.sets[view] ??= Promise.all(["bg", "fg"].flatMap(l => ["base", "tv", "nh"].map(k => this.loader.texture(`${view}-${l}-${k}`)))).then(t => ({ bg: t.slice(0, 3), fg: t.slice(3) })));
+  fetchFace(key) {
+    const folders = this.lite ? ["lo/"] : ["hi/", "lo/"];
+    return Promise.all(["base", "tv", "lamp", "gal"].map(k => this.loader.texture(`${key}-${k}`, { folders, red: k === "gal" })));
   }
 
-  async useSet(view) {
-    const set = await this.fetchSet(view);
-    if (view !== this.view) return;
-    for (const key of ["bg", "fg"]) {
-      const u = this.meshes[key].material.uniforms, p = room.plates[`${view}_${key}`];
-      [u.tBase.value, u.tTv.value, u.tNh.value] = set[key];
-      u.uRect.value.set(...p);
+  showFace(key, tex, show = 0) {
+    const m = this.meshes[key], u = m.material.uniforms;
+    [u.tBase.value, u.tTv.value, u.tLamp.value, u.tGal.value] = tex;
+    u.uShow.value = show;
+    m.userData.ready = true;
+  }
+
+  /** 开场后再取其余几个方向，先取离视线最近的；一张张传给显卡，不卡画面 */
+  async loadRest() {
+    this.loader.tell = null;
+    const left = SIDES.filter(k => !this.meshes[k].userData.ready);
+    while (left.length) {
+      const h = this.look.heading, dir = { right: [1, 0], left: [-1, 0], back: [0, 1], front: [0, -1], up: [0, 0], down: [0, 0] };
+      left.sort((a, b) => dir[b][0] * Math.sin(h) - dir[b][1] * Math.cos(h) - dir[a][0] * Math.sin(h) + dir[a][1] * Math.cos(h));
+      const key = left.shift();
+      try {
+        const tex = await this.fetchFace(key);
+        for (const t of tex) { this.renderer.initTexture(t); await rest(24); }
+        this.showFace(key, tex);
+      } catch (e) { console.warn(e); }
     }
-    this.shownView = view;
+    this.monitor.buildReel();
   }
 
   resize() {
@@ -112,82 +165,131 @@ export class Stage {
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.post.size(s.x, s.y);
     this.px = s.y;
-    if (this.meshes && this.view !== this.shownView) this.useSet(this.view);
   }
 
-  /** 镜头位置和画幅（正切坐标），随频道和「钻进电视」变化 */
+  /** 镜头位置和画幅（正切坐标）：面朝桌子时随频道推近、随鼠标平移；转开以后回到 eye，因为底图就是从那儿看的 */
   frame() {
-    const a = innerWidth / innerHeight, wide = a >= 1, f = ease(this.focus), d = this.dive * this.dive * (3 - 2 * this.dive);
-    let h, cy, cx = 0, z = room.eye[2], y = room.eye[1], x = 0;
-    if (wide) {
-      h = Math.min(.97, 1.90 / a);
-      cy = lerp(-.108, -.060, f);
-      cx = lerp(Math.max(0, 1.6 - a) * .34, .10 + Math.max(0, 1.6 - a) * .12, f);
-      z = lerp(z, 1.13, f);
-      y = lerp(y, 1.255, f);
-    } else {
-      h = Math.min(1.40, .90 / a);
-      cy = lerp(-.150, -.185, f) - Math.max(0, .62 - a) * .12;
-      z = lerp(z, 1.33, f);
+    const a = innerWidth / innerHeight, wide = a >= 1, f = ease(this.focus), d = ease(this.dive), L = this.look, eye = room.eye, s = room.screen;
+    const yaw = L.heading, pitch = L.tilt, away = this.away = Math.max(smoothstep(Math.abs(yaw), .28, .85), smoothstep(Math.abs(pitch), .24, .62));
+    let h, cx = 0, cy, x = 0, y = eye[1], z = eye[2];
+    const half = s.R * Math.sin(s.w / 2 / s.R), lip = s.c[2] + s.R * (1 - Math.cos(s.w / 2 / s.R)); // 弧面两边离镜头更近
+    if (wide) { // 选了频道就推近，让显示器占到画面宽的六成多；文字和按钮在屏幕下沿以下
+      h = Math.min(.97, 2.1 / a);
+      z = lerp(z, clamp(lip + 2 * half / Math.min(1.11, h * a * .93), 1.02, z), f);
+      y = lerp(y, 1.275, f);
+      cy = lerp(-.100, -.062, f);
+    } else { // 竖屏：整块显示器正好占满屏宽，下面留给文字
+      h = Math.min(2.0, 2 * half / (z - lip) / .95 / a);
+      cy = -.075 - h * 84 / innerHeight;
     }
-    const sway = this.calm ? 0 : 1, t = this.time;
-    const lx = this.look.x * .050 + Math.sin(t * .23) * .0045 * sway, ly = this.look.y * .022 + Math.sin(t * .31 + 1) * .0028 * sway;
-    x += lx; y += ly;
-    const dist = z - room.tv.c[2];
-    cx -= lx / dist * .86; cy -= ly / dist * .86;
+    const t = this.time, sway = this.calm ? 0 : 1, still = 1 - away;
+    const lx = (this.sx * .046 + Math.sin(t * .23) * .0045 * sway) * still, ly = (this.sy * .020 + Math.sin(t * .31 + 1) * .0028 * sway) * still;
+    const far = z - s.c[2] + 1e-3;
+    x = lerp(x, 0, away) + lx; y = lerp(y, eye[1], away) + ly; z = lerp(z, eye[2], away);
+    cx = (cx - lx / far * .86) * still;
+    cy = lerp(cy, wide ? -.03 : -.10, away) - ly / far * .86;
+    h *= lerp(1, wide ? 1.10 : .92, away);
+    let ry = yaw, rx = pitch;
     if (d > 0) {
-      const s = room.screen.c;
-      x = lerp(x, s[0], d); y = lerp(y, s[1], d); z = lerp(z, s[2] + .20, d);
-      cx = lerp(cx, 0, d); cy = lerp(cy, 0, d);
+      const g = this.goal;
+      x = lerp(x, g.p[0], d); y = lerp(y, g.p[1], d); z = lerp(z, g.p[2], d);
+      cx *= 1 - d; cy *= 1 - d;
+      ry = lerp(yaw, yaw + Math.atan2(Math.sin(g.yaw - yaw), Math.cos(g.yaw - yaw)), Math.min(1, d * 1.6));
+      rx = lerp(pitch, g.pitch, Math.min(1, d * 1.6));
     }
     this.camera.position.set(x, y, z);
+    this.camera.rotation.set(rx, -ry, 0);
     this.camera.updateMatrixWorld();
-    const n = .03, far = 12, hh = h / 2, hw = hh * a;
-    this.camera.projectionMatrix.makePerspective((cx - hw) * n, (cx + hw) * n, (cy + hh) * n, (cy - hh) * n, n, far);
+    const n = .03, end = 14, hh = h / 2, hw = hh * a;
+    this.camera.projectionMatrix.makePerspective((cx - hw) * n, (cx + hw) * n, (cy + hh) * n, (cy - hh) * n, n, end);
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
-    return h;
+    this.h = h;
+    this.cy = cy;
+    this.angle = h / innerHeight; // 画面中央一个像素对应多少弧度
+    // 只画视野里碰得到的面：在（放大一圈的）画面上撒点，看落在哪几个面里
+    const m = this.camera.matrixWorld.elements, seen = new Set();
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+      const u = cx + hw * i / 3 * 1.3, v = cy + hh * j / 3 * 1.3;
+      const X = m[0] * u + m[4] * v - m[8], Y = m[1] * u + m[5] * v - m[9], Z = m[2] * u + m[6] * v - m[10], ax = Math.abs(X), ay = Math.abs(Y), az = Math.abs(Z);
+      seen.add(ax > ay && ax > az ? (X > 0 ? "right" : "left") : ay > az ? (Y > 0 ? "up" : "down") : Z < 0 ? "front" : "back");
+    }
+    for (const k of SIDES) this.meshes[k].visible = !!this.meshes[k].userData.ready && seen.has(k);
+    this.meshes.fg.visible = seen.has("front");
+    this.city.glass.visible = seen.has("front");
+
+    const deg = Math.abs(yaw) * 57.3, wall = yaw > 0 && deg > 52 && deg < 128 && Math.abs(pitch) < .6;
+    const zone = wall ? "wall" : Math.abs(yaw) > (this.zone === "front" ? .66 : .56) || Math.abs(pitch) > .60 ? "away" : "front";
+    if (zone !== this.zone) { this.zone = zone; this.onzone?.(zone); }
   }
 
   pick(px, py) {
     this.ray.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2), this.camera);
-    const hits = this.ray.intersectObjects([this.tv.screen, ...this.tv.group.children.filter(o => o.name === "knob"), this.guide.mesh], false);
-    const h = hits[0];
+    const h = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).find(x => x.object.name !== "card" || x.object.visible);
     if (!h) return null;
-    return h.object.name === "guide" ? { name: "guide", row: this.guide.rowAt(h.uv) } : { name: h.object.name };
+    const name = h.object.name;
+    if (name === "guide") return { name, row: this.guide.rowAt(h.uv) };
+    if (name === "screen") return { name, uv: h.uv, channel: this.monitor.at(h.uv) };
+    if (name === "card") return { name, i: h.object.userData.i };
+    return { name };
   }
 
-  tune(i, quick) {
-    this.tv.tune(i, quick);
+  /** 鼠标停在哪儿就提亮哪儿；返回这里能不能点 */
+  hover(hit) {
+    const row = hit?.name === "guide" ? hit.row : -1;
+    if (row !== this.guide.hover) { this.guide.hover = row; this.guide.draw(); }
+    this.monitor.hover(hit?.name === "screen" ? hit.uv : null);
+    this.dial.hot = hit?.name === "dial";
+    this.gallery.hover = hit?.name === "card" ? hit.i : -1;
+    if (!hit) return false;
+    return hit.name === "guide" ? row >= 0 : hit.name === "screen" ? hit.channel >= 0 : hit.name === "card" ? !this.gallery.on || hit.i !== this.gallery.picked : true;
+  }
+
+  tune(i, quick, step = 0) {
+    this.monitor.tune(i, quick);
     this.guide.index = i;
     this.guide.draw();
-    this.holo.show(this.tv.channels[i].holo);
+    this.dial.show(i, step);
+    this.holo.show(this.monitor.channels[i].holo);
     this.wantFocus = i === 0 ? 0 : 1;
+    if (!quick) this.look.face(0);
   }
 
   frameTick(dt) {
-    const t = (this.time += dt), { tv, renderer } = this;
-    this.look.lerp(this.lookAt, 1 - Math.exp(-dt * 4.5));
+    const t = (this.time += dt), { monitor, renderer, look } = this, on = this.started ? 1 : 0;
+    look.weight = lerp(1, .62, this.focus) * (this.dive ? 0 : 1) * (this.gallery.on ? .22 : 1);
+    look.update(dt);
+    const k = 1 - Math.exp(-dt * 4.5);
+    this.sx += (look.mx - this.sx) * k;
+    this.sy += (look.my - this.sy) * k;
     this.focus += (this.wantFocus - this.focus) * (1 - Math.exp(-dt * 3.2));
     if (this.diving) this.dive = Math.min(1, this.dive + dt / .95);
 
-    // 霓虹灯管偶尔接触不良
+    // 霓虹灯管偶尔接触不良；点它可以关掉
     const n = Math.sin(t * 1.7) * Math.sin(t * .43 + 2) * Math.sin(t * .29);
-    const want = this.calm ? 1 : n > .80 ? (Math.random() < .5 ? .25 : 1) : .97 + .03 * Math.sin(t * 50);
-    this.neon += (want - this.neon) * Math.min(1, dt * 40);
+    const want = !this.neonOn ? 0 : this.calm ? 1 : n > .80 ? (Math.random() < .5 ? .25 : 1) : .97 + .03 * Math.sin(t * 50);
+    this.neon += (want - this.neon) * Math.min(1, dt * (this.neonOn ? 40 : 14));
 
-    const h = this.frame(), cam = this.camera.position, px = this.px / h * (1 / 1);
-    tv.on = this.started;
-    tv.update(t, dt, this.neon);
-    this.holo.update(t, this.started ? dt : 0, cam, px);
-    this.guide.update(t, this.started ? 1 : .0);
-    this.props.update(t, tv, this.neon, px);
-    this.city.update(renderer, t, dt, cam, tv.light, this.neon, this.calm);
+    this.frame();
+    const cam = this.camera.position, px = this.px / this.h, s = this.shared;
+    ["uA", "uB", "uC"].forEach((key, i) => s[key].value.lerp(new THREE.Vector3(...SCHEMES[this.scheme][i]), 1 - Math.exp(-dt * 4)));
+    const w = .5 + .5 * Math.sin(t * .55), rgb = w < .5 ? s.uA.value.clone().lerp(s.uB.value, w * 2) : s.uB.value.clone().lerp(s.uC.value, w * 2 - 1);
+    monitor.on = this.started;
+    monitor.update(renderer, t, dt, this.neon);
+    this.holo.update(t, on ? dt : 0, cam);
+    this.guide.update(t, dt, on);
+    this.dial.update(dt, on, this.twist || 0);
+    this.gallery.update(t, dt, on, { h: this.h, cy: this.cy, a: innerWidth / innerHeight, px: this.px });
+    this.props.update(t, dt, on, monitor, this.neon, new THREE.Color(rgb.x, rgb.y, rgb.z), px);
+    this.city.update(renderer, t, dt, cam, monitor.light, this.neon, this.calm, monitor.mode === "home" ? 0 : .5);
 
-    const s = this.shared, f = this.city.flash ** 2;
-    s.uTv.value.copy(tv.light).multiplyScalar(1.7 + this.dive * 2);
+    s.uTime.value = t;
+    s.uTv.value.copy(monitor.light).multiplyScalar(1.5 + this.dive * 2);
     s.uNeon.value = this.neon;
-    s.uHolo.value = this.started ? this.holo.level * 1.5 : 0;
-    s.uFlash.value = f;
+    s.uHolo.value = on ? this.holo.level * 1.5 : 0;
+    s.uFlash.value = this.city.flash ** 2;
+    s.uDim.value = this.city.glass.material.uniforms.uDim.value = lerp(1, .27, ease(this.gallery.e));
+    s.uGal.value.copy(this.gallery.light).multiplyScalar(1.5);
+    for (const key of SIDES) { const u = this.meshes[key].material.uniforms.uShow; if (this.meshes[key].userData.ready && u.value < 1) u.value = Math.min(1, u.value + dt * 1.6); }
     this.post.final.u.uWhite.value = Math.max(0, (this.dive - .62) / .38) ** 2;
 
     renderer.setRenderTarget(this.post.main);
@@ -231,9 +333,26 @@ export class Stage {
     return ms;
   }
 
+  /** 镜头扎进显示器 */
   enter() {
+    this.goal = { p: [room.screen.c[0], room.screen.c[1], room.screen.c[2] + .13], yaw: 0, pitch: 0 };
     this.diving = true;
-    return new Promise(done => setTimeout(done, 960));
+    return rest(960);
   }
   leave() { this.diving = false; this.dive = 0; }
+
+  /** 打开投影图库：转向右墙，画面飞出来；收起时转回打开前的方向 */
+  showGallery(i) {
+    this.before = this.look.aim ?? { yaw: this.look.yaw, pitch: this.look.pitch };
+    this.look.face(YAW);
+    this.gallery.open(i);
+  }
+  hideGallery() {
+    this.gallery.close();
+    this.look.face(this.before.yaw, this.before.pitch);
+  }
+  /** 墙上离视线最近的那张 */
+  facing() { return this.gallery.nearest(this.camera.getWorldDirection(new THREE.Vector3())); }
+
+  recolor() { this.scheme = (this.scheme + 1) % SCHEMES.length; }
 }

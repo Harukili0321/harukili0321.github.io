@@ -1,17 +1,62 @@
-// 天线之间的全息图：每个频道投一个，换台时塌成一条线再重新展开
+// 显示器上方的全息图：每个频道投一个，换台时塌成一条线再重新展开
 import * as THREE from "three";
 import room from "./room.json";
-import { ADD, COMMON, world } from "./gl.js";
+import { ADD, OVER, picture, world } from "./gl.js";
 
-const CYAN = new THREE.Color(.16, .82, 1.0), HOT = new THREE.Color(1.0, .30, .12);
+const CYAN = new THREE.Color(.16, .82, 1.0), HOT = new THREE.Color(1.0, .34, .72);
+
+// 立绘：正面和原图一样清楚；背后叠几层轮廓，转起来有厚度，边上透出一圈辉光
+const FIGURE = /* glsl */ `
+uniform sampler2D tMap; uniform float uTime, uLevel, uSlice;
+void main() {
+  vec2 uv = vec2(gl_FrontFacing ? vUv.x : 1. - vUv.x, 1. - vUv.y);
+  float edge = min(min(vUv.x, 1. - vUv.x), vUv.y), keep = smoothstep(.0, .09, edge + (vnoise(vUv * 46. + uTime * .6) - .5) * .06 - .010);
+  float rise = smoothstep(uLevel * 1.15, uLevel * 1.15 - .08, vUv.y + (vnoise(vUv * 30. + uTime * 3.) - .5) * .06);
+  vec3 tint = mix(vec3(.30, .55, 1.), vec3(.95, .42, .90), vUv.y * .55 + .25 + .2 * sin(uTime * .7));
+  if (uSlice > .5) {
+    float soft = textureLod(tMap, uv, 3.6).a, rim = clamp(soft - textureLod(tMap, uv, 1.).a * .55, 0., 1.);
+    o = vec4(tint * rim * keep * rise * (.10 + .05 * sin(uTime * 2.1 + vUv.y * 9.)), 0.);
+    return;
+  }
+  vec4 m = crisp(tMap, uv);
+  float a = m.a * keep * rise;
+  vec3 c = toLinear(m.rgb / max(m.a, .004)) * .90 * (1. - .03 * (.5 + .5 * sin(vUv.y * 420. - uTime * 8.)) * smoothstep(.006, .002, fwidth(vUv.y)));
+  o = vec4(unfilm(c) * a, a);
+}`;
+
+/** 一张抠好的图立在光里。tick(时间, 亮度 0..1) */
+export function standee(url, height, swing = 1) {
+  const g = new THREE.Group(), body = new THREE.Group(), tex = { value: null }, layers = [];
+  g.add(body);
+  body.visible = false;
+  picture(url).then(t => {
+    tex.value = t;
+    const plane = new THREE.PlaneGeometry(height * t.userData.ratio, height);
+    for (let i = 5; i >= 0; i--) {
+      const u = { tMap: tex, uTime: { value: 0 }, uLevel: { value: 0 }, uSlice: { value: i ? 1 : 0 } };
+      const m = new THREE.Mesh(plane, world(FIGURE, u, { ...(i ? ADD : OVER), side: THREE.DoubleSide }));
+      m.position.z = -i * height * .011;
+      m.renderOrder = 10 - i;
+      layers.push(u);
+      body.add(m);
+    }
+    body.visible = true;
+  }).catch(e => console.warn(e));
+  g.userData.tick = (t, level = 1) => {
+    body.rotation.y = Math.sin(t * .62) * .40 * swing;
+    body.position.y = Math.sin(t * 1.1) * height * .015;
+    for (const u of layers) { u.uTime.value = t; u.uLevel.value += (level - u.uLevel.value) * .08; }
+  };
+  return g;
+}
 
 const SOLID = /* glsl */ `
 uniform vec3 uCam, uColor; uniform float uTime, uPower, uMid;
 void main() {
   vec3 v = normalize(uCam - vW), n = normalize(vN);
-  float rim = pow(1. - abs(dot(n, v)), 1.5);
+  float rim = pow(max(0., 1. - abs(dot(n, v))), 1.5);
   float scan = .50 + .50 * sin(vW.y * 1500. - uTime * 11.);
-  float sweep = exp(-pow((fract((vW.y - uMid) * 3.2 - uTime * .33) - .5) * 11., 2.));
+  float sweep = exp(-sq((fract((vW.y - uMid) * 3.2 - uTime * .33) - .5) * 11.));
   float a = (.055 + rim * .62) * (.45 + .75 * scan) + sweep * .34;
   o = vec4(uColor * a * uPower, 0.);
 }`;
@@ -133,6 +178,13 @@ const makers = {
     return g;
   },
 
+  chibi() { // 图库：挥爪的猫娘
+    const g = standee("/holo/cat-selfie.webp", .27), tick = g.userData.tick;
+    g.position.y = .018;
+    g.userData.tick = t => tick(t, 1);
+    return g;
+  },
+
   lost() { // 空频道：一个等着被填上的虚线盒子
     const g = new THREE.Group(), box = new THREE.BoxGeometry(.118, .118, .118);
     const e = new THREE.EdgesGeometry(box), src = e.attributes.position, seg = [];
@@ -152,6 +204,14 @@ const makers = {
   },
 };
 
+/** 没有专属全息图的频道：把预告封面投成一块悬浮的画面 */
+function cover(path) {
+  const g = standee(`/${path}.webp`, .130), tick = g.userData.tick;
+  g.position.y = .012;
+  g.userData.tick = t => tick(t, 1);
+  return g;
+}
+
 const BEAM = /* glsl */ `
 uniform vec3 uColor; uniform float uTime, uPower;
 void main() {
@@ -170,20 +230,15 @@ export class Hologram {
     this.open = 0;
     this.cache = {};
 
-    // 天线尖和底座射出来的光
+    // 投影器射上来的一圈光
     this.beam = world(BEAM, uniforms(CYAN), { ...ADD, side: THREE.DoubleSide });
-    const c = new THREE.Vector3(...room.holo.c), pos = [], uv = [], idx = [];
-    const fan = (from, pts) => {
-      const k = pos.length / 3;
-      pts.forEach((p, i) => { pos.push(...from, ...p); uv.push(i / (pts.length - 1), 0, i / (pts.length - 1), 1); });
-      for (let i = 0; i < pts.length - 1; i++) idx.push(k + i * 2, k + i * 2 + 1, k + i * 2 + 3, k + i * 2, k + i * 2 + 3, k + i * 2 + 2);
-    };
-    for (const tip of room.holo.tips) {
-      const f = new THREE.Vector3(...tip).sub(c), s = Math.sign(f.x);
-      fan(f.toArray(), [...Array(9)].map((_, i) => { const a = (i / 8 - .5) * 2.3; return [s * .070 * Math.cos(a) * .5, .085 * Math.sin(a), .01]; }));
+    const hub = new THREE.Vector3(...room.holo.hub).sub(new THREE.Vector3(...room.holo.c)), pos = [], uv = [], idx = [], N = 40;
+    for (const [r0, r1, top] of [[.012, .098, -.070], [.006, .052, -.082]]) for (let i = 0, k = pos.length / 3; i <= N; i++) {
+      const a = i / N * Math.PI * 2, x = Math.cos(a), z = Math.sin(a);
+      pos.push(hub.x + x * r0, hub.y, hub.z + z * r0, x * r1, top, z * r1);
+      uv.push(i / N, 0, i / N, 1);
+      if (i < N) idx.push(k + i * 2, k + i * 2 + 1, k + i * 2 + 3, k + i * 2, k + i * 2 + 3, k + i * 2 + 2);
     }
-    const hub = new THREE.Vector3(...room.holo.hub).sub(c);
-    fan(hub.toArray(), [...Array(25)].map((_, i) => { const a = i / 24 * Math.PI * 2; return [Math.cos(a) * .088, -.062, Math.sin(a) * .088]; }));
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
@@ -194,13 +249,13 @@ export class Hologram {
 
   show(kind) { this.next = kind; }
 
-  update(t, dt, cam, px) {
+  update(t, dt, cam) {
     if (this.next && this.next !== this.shown) { // 先收起旧的
       this.open -= dt * 7;
       if (this.open <= 0) {
         this.body.clear();
         this.shown = this.next;
-        this.body.add(this.cache[this.shown] ??= makers[this.shown]());
+        this.body.add(this.cache[this.shown] ??= (makers[this.shown] ?? (() => cover(this.shown)))());
         this.open = 0;
       }
     } else this.open = Math.min(1, this.open + dt * 2.6);
@@ -214,8 +269,7 @@ export class Hologram {
       if (!u?.uPower) return;
       u.uTime.value = t;
       u.uCam.value.copy(cam);
-      u.uPower.value = (o.material === this.beam ? .085 : 1.5 + 2.5 * (1 - e)) * flick;
-      if (u.uPx) u.uPx.value = px;
+      u.uPower.value = (o.material === this.beam ? .11 : 1.5 + 2.5 * (1 - e)) * flick;
     });
   }
 }

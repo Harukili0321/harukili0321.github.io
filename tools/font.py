@@ -1,30 +1,50 @@
-"""从缝合像素字体里只留下网站用到的字，生成 public/fonts/pixel.woff2。
+"""生成网站的标题字体（得意黑）。
 
-改了页面文字之后要重新跑一次: python tools/font.py
-字体是 SIL OFL 1.1 授权，「Fusion Pixel」是保留名称，所以裁剪后的版本改名为 HK Pixel。
+用法: python tools/font.py
+输出: public/fonts/display.woff2（页面上用到的字，体积小）、display-full.woff2（全字库）、src/fonts.css
+页面平时只下载小的那份；以后写了新字没重跑，浏览器会自动去全字库里取，不会缺字，只是多下载 1 MB。
+得意黑是 SIL OFL 1.1 授权，「Smiley」和「得意黑」是保留名称，所以裁剪后的版本改名为 HK Display。
 """
 import pathlib
+import re
 import shutil
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PKG = ROOT / "node_modules/@fontsource/fusion-pixel-12px-proportional-sc"
-OUT = ROOT / "public/fonts"
+SRC, OUT = ROOT / "tools/fonts/SmileySans-Oblique.ttf", ROOT / "public/fonts"
 OUT.mkdir(parents=True, exist_ok=True)
 
-text = "".join(p.read_text(encoding="utf-8") for p in [ROOT / "index.html", *(ROOT / "src").glob("*.js*")])
-chars = {c for c in text if c.isprintable()} | {chr(i) for i in range(0x20, 0x7F)}
+pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(ROOT / "src").rglob("*.js"), ROOT / "src/channels.json", ROOT / "src/captions.json"]
+text = "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
+used = {ord(c) for c in text if c.isprintable()} | set(range(0x20, 0x7F))
 
-font = TTFont(PKG / "files/fusion-pixel-12px-proportional-sc-latin-400-normal.woff2")
-opt = subset.Options(flavor="woff2", layout_features=["kern"], name_IDs=["*"], notdef_outline=True)
-s = subset.Subsetter(opt)
-s.populate(unicodes=[ord(c) for c in chars])
-s.subset(font)
-for r in font["name"].names:
-    if r.nameID in (1, 3, 4, 6, 16):
-        r.string = "HKPixel" if r.nameID == 6 else "HK Pixel"
-subset.save_font(font, str(OUT / "pixel.woff2"), opt)
-shutil.copy(PKG / "LICENSE", OUT / "OFL.txt")
-print(len(font.getBestCmap()), "glyphs", (OUT / "pixel.woff2").stat().st_size, "bytes")
+
+def make(name, codes):
+    font = TTFont(SRC)
+    opt = subset.Options(flavor="woff2", layout_features=["kern"], name_IDs=["*"], notdef_outline=True)
+    s = subset.Subsetter(opt)
+    s.populate(unicodes=codes or font.getBestCmap().keys())
+    s.subset(font)
+    for r in font["name"].names:
+        if r.nameID in (1, 3, 4, 6, 16):
+            r.string = "HKDisplay" if r.nameID == 6 else "HK Display"
+    subset.save_font(font, str(OUT / name), opt)
+    print(name, len(font.getBestCmap()), "字", (OUT / name).stat().st_size // 1024, "KB")
+    return sorted(font.getBestCmap())
+
+
+codes, spans = make("display.woff2", used), []
+make("display-full.woff2", None)
+for c in codes:  # 连着的字合成一段
+    if spans and c == spans[-1][1] + 1:
+        spans[-1][1] = c
+    else:
+        spans.append([c, c])
+ranges = ",".join(f"U+{a:X}" if a == b else f"U+{a:X}-{b:X}" for a, b in spans)
+(ROOT / "src/fonts.css").write_text(f'''/* 由 tools/font.py 生成。后声明的优先：小字库里有的字用小的，没有的才去取全字库 */
+@font-face {{ font-family: "HK Display"; src: url("/fonts/display-full.woff2") format("woff2"); font-display: swap; }}
+@font-face {{ font-family: "HK Display"; src: url("/fonts/display.woff2") format("woff2"); font-display: swap; unicode-range: {ranges}; }}
+''', encoding="utf-8", newline="\n")
+shutil.copy(ROOT / "tools/fonts/OFL.txt", OUT / "OFL.txt")

@@ -36,13 +36,13 @@ def reset():
     return s
 
 
-def tan_camera(scene, loc, x0, x1, z0, z1, width_px, name="Cam"):
-    """相机水平看向 +y，画面范围用「正切坐标」给出（离开视轴 1 米处的左右下上）。"""
+def tan_camera(scene, loc, x0, x1, z0, z1, width_px, name="Cam", yaw=0.0, pitch=0.0):
+    """画面范围用「正切坐标」给出（离开视轴 1 米处的左右下上）。yaw=0 看向 +y，正数向右转；pitch 正数抬头（度）。"""
     cam = bpy.data.cameras.new(name)
     ob = bpy.data.objects.new(name, cam)
     scene.collection.objects.link(ob)
     ob.location = loc
-    ob.rotation_euler = (math.pi / 2, 0, 0)
+    ob.rotation_euler = (math.radians(90 + pitch), 0, math.radians(-yaw))
     w, h = x1 - x0, z1 - z0
     cam.sensor_fit = "HORIZONTAL"
     cam.sensor_width = 36
@@ -118,7 +118,9 @@ class Mat:
 
     def noise(self, scale, detail=4.0, rough=0.55, coord="Object", stretch=(1, 1, 1), dist=0.0):
         tc = self.node("ShaderNodeTexCoord")
-        mp = self.node("ShaderNodeMapping", {"Vector": tc.outputs[coord], "Scale": stretch})
+        # 每个物体错开一段，免得同样形状的东西花纹一模一样
+        far = self.node("ShaderNodeVectorMath", {0: self.node("ShaderNodeObjectInfo").outputs["Random"], 1: (37.0, 53.0, 71.0)}, operation="MULTIPLY").outputs[0]
+        mp = self.node("ShaderNodeMapping", {"Vector": tc.outputs[coord], "Location": far, "Scale": stretch})
         n = self.node("ShaderNodeTexNoise", {"Vector": mp.outputs[0], "Scale": scale, "Detail": detail, "Roughness": rough, "Distortion": dist})
         return n.outputs[0]
 

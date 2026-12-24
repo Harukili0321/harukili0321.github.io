@@ -1,10 +1,11 @@
 // 后期：光晕、调色、颗粒
 import * as THREE from "three";
-import { Pass } from "./gl.js";
+import { EXPOSURE, Pass } from "./gl.js";
 
 const DOWN = /* glsl */ `
 uniform sampler2D tSrc; uniform vec2 uPx; uniform float uFirst;
-vec3 s(vec2 d) { vec3 c = texture(tSrc, vUv + d * uPx).rgb; return min(c, vec3(24.)); }
+// 主画面的透明通道是「后期强度」：房间写 1；屏幕和图片写 0，不泛光、不加暗角和颗粒，颜色和原图一致
+vec3 s(vec2 d) { vec4 c = texture(tSrc, vUv + d * uPx); return min(c.rgb, vec3(24.)) * (uFirst > .5 ? c.a : 1.); }
 void main() {
   vec3 a = s(vec2(-1, -1)) + s(vec2(1, -1)) + s(vec2(-1, 1)) + s(vec2(1, 1));
   vec3 b = s(vec2(-2, 0)) + s(vec2(2, 0)) + s(vec2(0, -2)) + s(vec2(0, 2)), c = s(vec2(0));
@@ -35,15 +36,16 @@ vec3 film(vec3 x) {
 }
 void main() {
   vec2 d = vUv - .5;
-  vec2 ca = d * dot(d, d) * .0050;
+  float w = texture(tMain, vUv).a;
+  vec2 ca = d * dot(d, d) * .0050 * w;
   vec3 c = vec3(texture(tMain, vUv + ca).r, texture(tMain, vUv).g, texture(tMain, vUv - ca).b);
-  c += texture(tBloom, vUv).rgb * uBloom;
-  c *= 1. - smoothstep(.35, .95, length(d * vec2(1., .92))) * .42;
+  c += texture(tBloom, vUv).rgb * uBloom * mix(.05, 1., w);
+  c *= 1. - smoothstep(.35, .95, length(d * vec2(1., .92))) * .42 * w;
   c = film(max(c - .0022, 0.));
   c = mix(c, vec3(1.), uWhite);
   c = mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c));
   float n = hash2(vUv * uRes + fract(uTime) * 91.7) - .5;
-  o = vec4(c + n * uGrain * (1. - c * .6), 1.);
+  o = vec4(c + n * uGrain * (1. - c * .6) * mix(.15, 1., w), 1.);
 }`;
 
 export class Post {
@@ -54,7 +56,7 @@ export class Post {
     this.up = new Pass(UP, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uK: { value: 1 } });
     Object.assign(this.up.mat, { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
     this.final = new Pass(FINAL, {
-      tMain: { value: this.main.texture }, tBloom: { value: this.levels[0].texture }, uTime: { value: 0 }, uExposure: { value: 1.06 }, uBloom: { value: .17 },
+      tMain: { value: this.main.texture }, tBloom: { value: this.levels[0].texture }, uTime: { value: 0 }, uExposure: { value: EXPOSURE }, uBloom: { value: .17 },
       uWhite: { value: 0 }, uGrain: { value: .035 }, uRes: { value: new THREE.Vector2() },
     });
   }

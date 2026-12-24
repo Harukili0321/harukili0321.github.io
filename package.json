@@ -11,7 +11,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
-    "@fontsource/fusion-pixel-12px-proportional-sc": "^5.3.1",
+    "sharp": "^0.35.6",
     "vite": "^8.4.5"
   }
 }
