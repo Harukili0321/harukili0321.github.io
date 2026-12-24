@@ -199,7 +199,7 @@ export class Stage {
     const pace = async () => { do await new Promise(requestAnimationFrame); while (this.diving || this.asleep || this.player.playing && this.player.audio.readyState < 4); };
     await pace();
     if (!this.quick) this.measure(); // 刚打开时显卡可能还没提速，再量一次
-    if (!this.quick || this.scaleDown < 1 || (await window.early).ext !== "avif" || renderer.capabilities.maxTextureSize < 8192 || net?.saveData || /2g|3g/.test(net?.effectiveType)) return;
+    if (!this.quick || this.scaleDown < 1 || (await window.early).ext !== "avif" || renderer.capabilities.maxTextureSize < 8192 || net?.saveData || net?.effectiveType?.includes("2g")) return; // 浏览器说的 3g 多半只是延迟高（走代理就会），不算慢
     let spare = /NVIDIA|Radeon (RX|Pro)|Arc|Apple M/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) ? 400 : 110; // 比现在最多再多占多少显存（MB）：核显和认不出的少换几面
     const slot = { light: "tBase", tint: "tTint", lamp: "tLamp" }, how = { light: { format: THREE.RedFormat, mip: true }, tint: { format: THREE.RGFormat } };
     const get = (key, k, opt = how[k]) => loader.big(renderer, `${key}-${k}`, pace, opt);
