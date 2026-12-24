@@ -6,17 +6,18 @@ import { ADD, OVER, picture, world } from "./gl.js";
 import { standee } from "./hologram.js";
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
-const SPOT = room.gallery, WALL = new THREE.Matrix4().fromArray(SPOT.m), EYE = new THREE.Vector3(...room.eye);
+const SPOT = room.gallery, WALL = new THREE.Matrix4().fromArray(SPOT.m), BACK = WALL.clone().invert(), EYE = new THREE.Vector3(...room.eye);
 export const YAW = Math.atan2(-SPOT.m[8], SPOT.m[10]);              // 正对这面墙的方向
 const AHEAD = new THREE.Vector3(Math.sin(YAW), 0, -Math.cos(YAW)), RIGHT = new THREE.Vector3(Math.cos(YAW), 0, Math.sin(YAW)), UP = new THREE.Vector3(0, 1, 0);
 const GAP = .06, GLOW = .03, BELT = .035;                           // 墙上的间隔；画面外一圈辉光的宽度；传送带速度（米/秒）
+const ENDS = [-1.60, 2.55];                                         // 传送带的两头，离投影中心多远（米）：右边是墙角，图从那儿滑进来；左边到六边形灯跟前
 const NEAR = 1.25, FAR = 1.42;                                      // 打开后当前张和两侧离镜头多远
 const N = pictures.length, LOOP = N > 3;
 const mod = (a, n) => ((a % n) + n) % n;
 
 const CARD = /* glsl */ `
 uniform sampler2D tMap; uniform vec2 uSize; uniform vec3 uTint;
-uniform float uTime, uSeed, uReady, uCut, uLevel, uHot, uShow, uAlpha, uX, uReach, uGlitch;
+uniform float uTime, uSeed, uReady, uCut, uLevel, uHot, uShow, uAlpha, uX, uGlitch; uniform vec2 uEnds;
 void main() {
   vec2 p = (vUv - .5) * (uSize + ${(GLOW * 2).toFixed(3)}), q = uSize * .5 - abs(p), f = p / uSize + .5;
   float d = min(q.x, q.y), px = fwidth(p.y) + 1e-6, inside = smoothstep(-px * .5, px * .5, d);
@@ -30,9 +31,10 @@ void main() {
   c *= 1. - .026 * (.5 + .5 * sin(p.y * 1800. - uTime * 7.)) * smoothstep(.0014, .0005, px);
   float a = m.a * inside;
 
-  // 出现：从下往上扫出来；传送带两端溶解
+  // 出现：从下往上扫出来。传送带左头慢慢溶解，右头齐着墙角
   float edge = uReady * 1.16 - .08, rough = (vnoise(f * vec2(42., 9.) + uTime * 2.) - .5) * .06;
-  float shown = smoothstep(edge, edge - .03, f.y + rough * step(uReady, .999)) * smoothstep(uReach, uReach - .16, abs(uX + p.x) + (vnoise(f * 22. + uTime * .5) - .5) * .09) * uAlpha;
+  float along = uX + p.x, melt = (vnoise(f * 22. + uTime * .5) - .5) * .12;
+  float shown = smoothstep(edge, edge - .03, f.y + rough * step(uReady, .999)) * smoothstep(uEnds.x + .06, uEnds.x + .34, along + melt) * smoothstep(uEnds.y, uEnds.y - .01, along) * uAlpha;
   float sweep = exp(-sq((f.y - edge) * 30.)) * smoothstep(1., .9, uReady) * smoothstep(0., .05, uReady) * inside * uAlpha;
 
   vec3 back = vec3(0.);
@@ -78,7 +80,7 @@ class Card {
     const g = new THREE.PlaneGeometry(1, 1);
     this.u = {
       tMap: { value: null }, uSize: { value: new THREE.Vector2() }, uTint: { value: this.glowTint }, uTime: { value: 0 }, uSeed: { value: i * .37 + .11 }, uReady: { value: 0 }, uCut: { value: p.cut ? 1 : 0 },
-      uLevel: { value: 1 }, uHot: { value: 0 }, uShow: { value: 0 }, uAlpha: { value: 1 }, uX: { value: 0 }, uReach: { value: 99 }, uGlitch: { value: 0 },
+      uLevel: { value: 1 }, uHot: { value: 0 }, uShow: { value: 0 }, uAlpha: { value: 1 }, uX: { value: 0 }, uEnds: { value: new THREE.Vector2(-99, 99) }, uGlitch: { value: 0 },
     };
     this.mesh = new THREE.Mesh(g, world(CARD, this.u, OVER));
     this.mesh.name = "card";
@@ -134,7 +136,7 @@ export class Gallery {
     this.belt = this.total > SPOT.w;                         // 一排放不下就像传送带一样慢慢移动
     let x = 0;
     for (const c of this.cards) { c.w0 = SPOT.h * c.ratio; c.x0 = x + c.w0 / 2; x += c.w0 + GAP; }
-    this.loop = x;
+    this.loop = Math.max(x, ENDS[1] - ENDS[0] + 1.5 * Math.max(0, ...this.cards.map(c => c.w0))); // 图少的时候空出一截，免得还在墙上就绕回去了
     this.shift = 0;
     this.e = 0;                                              // 0 挂在墙上，1 全部展开
     this.pos = this.aim = 0; this.speed = 0;                 // 转到第几张；aim 是要停的那张，可以超出范围（首尾相接）
@@ -194,6 +196,9 @@ export class Gallery {
     return best;
   }
 
+  /** 收着的时候，伸进墙角里和已经淡出的那截点不到 */
+  within(p) { const x = p.clone().applyMatrix4(BACK).x; return this.e > .02 || !this.belt || (x > ENDS[0] + .2 && x < ENDS[1]); }
+
   offset(i) { const o = i - this.pos; return LOOP ? mod(o + N / 2, N) - N / 2 : o; }
 
   /** view: 画面高 h、中心 cy（正切坐标）、宽高比 a、画面有多少像素高 px */
@@ -232,14 +237,15 @@ export class Gallery {
     let sum = 0;
     for (const c of this.cards) {
       const far = Math.min(1, Math.abs(c.o)), e = this.calm ? this.e : ease(clamp(this.e * 1.28 - Math.min(.28, Math.abs(c.o) * .09), 0, 1)), inArc = near.includes(c) || this.e === 0;
-      let x = this.belt ? mod(c.x0 - this.shift + c.w0, this.loop) - c.w0 - SPOT.w / 2 : c.x0 - this.total / 2;
-      const onWall = !this.belt || Math.abs(x) < SPOT.w / 2 + c.w0 / 2;
+      const from = ENDS[0] - c.w0, x = this.belt ? mod(c.x0 - SPOT.w / 2 - this.shift - from, this.loop) + from : c.x0 - this.total / 2;
+      const onWall = !this.belt || (x + c.w0 / 2 > ENDS[0] && x - c.w0 / 2 < ENDS[1]), soon = !onWall && x > 0 && x - c.w0 / 2 < ENDS[1] + 1;
       const alpha = lerp(onWall ? 1 : 0, inArc ? smoothstep(reach - Math.abs(c.o), 0, .5) : 0, e) * this.fade;
       c.hot += ((this.hover === c.i ? 1 : 0) - c.hot) * Math.min(1, dt * 10);
       c.glitch = Math.max(0, c.glitch - dt * 3.2);
       const show = alpha > .003 && live > 0;
       c.mesh.visible = show;
       c.beam.visible = show && e < .98;
+      if (soon && live > 0) { c.load(); if (c.u.tMap.value) c.ready = 1; } // 快轮到的先下好，从墙角出来时已经是完整的
       if (!show) { if (c.failed || (c.big && c.big !== "wait")) c.sharpen(false); continue; }
       c.load();
       c.ready = clamp(c.ready + (c.u.tMap.value ? dt / (this.calm ? .3 : .85) : 0), 0, 1);
@@ -265,7 +271,8 @@ export class Gallery {
       u.uShow.value = e;
       u.uAlpha.value = alpha;
       u.uX.value = c.b.uX.value = x * (1 - e);
-      u.uReach.value = c.b.uReach.value = this.belt && e < .02 ? SPOT.w / 2 : 99;
+      if (this.belt && e < .02) u.uEnds.value.set(...ENDS); else u.uEnds.value.set(-99, 99);
+      c.b.uReach.value = this.belt && e < .02 ? SPOT.w / 2 : 99; // 光幕只有台面上那条发光缝那么宽
       u.uGlitch.value = c.glitch;
       c.sharpen(this.on && this.e > .9 && Math.abs(c.o) < .5 || (!!c.big && this.on && Math.abs(c.o) < 1.6));
 

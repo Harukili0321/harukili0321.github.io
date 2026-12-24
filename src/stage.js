@@ -485,7 +485,7 @@ export class Stage {
   pick(px, py) {
     this.ray.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2), this.camera);
     if (this.shelf?.open >= 0) return this.shelf.touch(this.ray) ? { name: "volume" } : null;
-    const all = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).filter(x => x.object.name !== "card" || x.object.visible), h = all.find(x => !x.object.userData.last) ?? all[0]; // 地面、窗户这种大块的，最后才轮到
+    const all = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).filter(x => x.object.name !== "card" || (x.object.visible && this.gallery.within(x.point))), h = all.find(x => !x.object.userData.last) ?? all[0]; // 地面、窗户这种大块的，最后才轮到
     const b = !this.gallery.on && this.shelf?.hit(this.ray.ray);
     if (b && (!h || b[1] < h.distance || h.object.userData.last) && this.clear(b)) return { name: "book", i: b[0] };
     if (!h) return null;
