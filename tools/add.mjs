@@ -186,8 +186,8 @@ async function addSong(p) {
   p.renamed = p.same && (old.title !== p.title || old.artist !== p.artist);
   if (p.renamed) Object.assign(old, { title: p.title, artist: p.artist });
   if (!p.same) songs.push({ file: p.name, title: p.title, artist: p.artist, from: p.from });
-  if (p.renamed || !p.same) { save("src/songs.json", songs); paths.push("src/songs.json"); }
-  return paths;
+  if (p.renamed || !p.same) save("src/songs.json", songs);
+  return [...new Set([...paths, "src/songs.json", ...[p.name, p.id + ".webp"].map(f => `public/music/${f}`).filter(f => fs.existsSync(at(f)))])]; // 上次没传成功的也带上，没改动的 git 自己会略过
 }
 
 // ---- 网页：整个放进 works，录一段预告，加一个频道
@@ -212,7 +212,8 @@ async function planPage(input) {
   }
   const warn = !dir && /(?:src|href)\s*=\s*["'](?!https?:|data:|#|\/\/|mailto:|javascript:|blob:)[^"']+\.(?:js|css|png|jpe?g|webp|mp4|json)/i.test(html) ? "这个网页还引用了旁边的文件，只发它一个可能打不开，最好发整个文件夹。" : "";
   const full = (html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "’").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim() || path.basename(input, dir ? "" : path.extname(input));
-  const id = vacant("public/works", naming(path.basename(input, dir ? "" : path.extname(input)), "page").slug, "");
+  const { slug } = naming(path.basename(input, dir ? "" : path.extname(input)), "page"), left = at("public/works", slug, "index.html"); // 上次放进来却没提交的同一个网页，接着用那个名字
+  const id = fs.existsSync(left) && fs.readFileSync(left, "utf8") === html && !(await git("ls-files", "--", `public/works/${slug}`)).trim() ? slug : vacant("public/works", slug, "");
   return { kind: "page", from, files, index, id, warn, title: full.split(/\s*[|｜·–—:：_]\s*|\s+-\s+/)[0].slice(0, 16), url: `${SITE}/works/${id}/` };
 }
 
@@ -287,7 +288,7 @@ async function addPage(p) {
     fs.copyFileSync(path.join(p.from, f), t);
   }
   await record(p.id);
-  const channels = json("src/channels.json", []), k = channels.findIndex(c => c.screen === "idle");
+  const channels = json("src/channels.json", []).filter(c => c.id !== p.id), k = channels.findIndex(c => c.screen === "idle");
   channels.splice(k < 0 ? channels.length : k, 0, { id: p.id, title: p.title, href: `works/${p.id}/`, action: `打开${p.title}`, screen: "clip", clip: `clips/${p.id}`, holo: `clips/${p.id}` });
   save("src/channels.json", channels);
   return [`public/works/${p.id}`, "src/channels.json", ...["mp4", "webp"].map(x => `public/clips/${p.id}.${x}`).filter(f => fs.existsSync(at(f)))];
@@ -305,11 +306,11 @@ async function publish(plans, tell) {
     tell("正在整理图片");
     fs.mkdirSync(at("public/img"), { recursive: true });
     for (const p of fresh) fs.writeFileSync(at("public/img", p.name), p.buf);
-    for (const p of pics) paths.add(`public/img/${p.name}`); // 上次放进来却没传成功的，这次一起传
+    for (const p of pics) paths.add(`public/img/${p.name}`);
     const old = json("src/captions.json", {}), now = { ...old };
     for (const p of pics) p.renamed = p.same && p.title !== (old[p.name] ?? "");
     for (const p of pics) if (p.title) now[p.name] = p.title; else delete now[p.name];
-    if (JSON.stringify(old) !== JSON.stringify(now)) { save("src/captions.json", now); paths.add("src/captions.json"); }
+    if (JSON.stringify(old) !== JSON.stringify(now)) { save("src/captions.json", now); }
     const was = json("src/plain.json", []), plain = new Set(was);
     for (const p of pics) {
       const f = holo(p), cut = p.cover === p.whole ? null : await art.get(p.cover).full();
@@ -324,8 +325,8 @@ async function publish(plans, tell) {
     if (JSON.stringify(was) !== JSON.stringify([...plain])) {
       for (const p of pics) if (p.same && was.includes(p.name) !== plain.has(p.name)) p.recut = true;
       save("src/plain.json", [...plain]);
-      paths.add("src/plain.json");
     }
+    for (const f of ["src/captions.json", "src/plain.json"]) if (fs.existsSync(at(f))) paths.add(f); // 没改动的 git 自己会略过；上次放进来却没传成功的，这次一起传
   }
   if (!paths.size) return false;
   if (flag("--no-push")) return true;
