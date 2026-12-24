@@ -64,6 +64,24 @@ function readCaptions(captionsPath) {
   }
 }
 
+// 背景里有多大比例离画面内容超过 far 个像素：真正的白底有大片空白，白框和白线没有
+function openShare(bg, tw, th, far) {
+  const d = new Uint16Array(tw * th);
+  let n = 0, open = 0;
+  const near = (i, j) => { if (d[j] + 1 < d[i]) d[i] = d[j] + 1; };
+  for (let i = 0; i < d.length; i++) {
+    d[i] = bg[i] ? 60000 : 0;
+    if (i % tw) near(i, i - 1);
+    if (i >= tw) near(i, i - tw);
+  }
+  for (let i = d.length - 1; i >= 0; i--) {
+    if (i % tw < tw - 1) near(i, i + 1);
+    if (i + tw < d.length) near(i, i + tw);
+    if (bg[i]) { n++; if (d[i] > far) open++; }
+  }
+  return n ? open / n : 0;
+}
+
 // 从顶边及左右上 45% 泛洪抠出白底，柔化 1px 边缘并压暗 2-3px 白边
 async function buildAutoCut(buf) {
   const { data, info } = await sharp(buf)
@@ -115,6 +133,7 @@ async function buildAutoCut(buf) {
 
   const ratio = tail / total;
   if (ratio < 0.08 || ratio > 0.92) return null;
+  if (openShare(bg, tw, th, 40) < 0.05) return null; // 只有一圈白框、几条白线的不是白底图，抠了会伤到画面
 
   // 3x3 高斯柔化（约 1px）
   const alpha = new Float32Array(total);
