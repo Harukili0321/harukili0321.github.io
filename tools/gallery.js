@@ -83,14 +83,10 @@ async function analyzeAndEncode(buf, ext) {
     .toBuffer();
 
   // 取首帧计算平均色与外圈 1% 是否近白（贴纸型白底图）
-  const base = sharp(buf).rotate().flatten({ background: "#ffffff" });
-  const [stats, grid] = await Promise.all([
-    base.clone().stats(),
-    base.clone().resize(100, 100, { fit: "fill" }).removeAlpha().raw().toBuffer(),
-  ]);
-  const color = "#" + stats.channels.slice(0, 3)
-    .map(c => Math.max(0, Math.min(255, Math.round(c.mean))).toString(16).padStart(2, "0"))
-    .join("");
+  const grid = await sharp(buf).rotate().flatten({ background: "#ffffff" }).toColourspace("srgb").resize(100, 100, { fit: "fill" }).removeAlpha().raw().toBuffer();
+  const mean = [0, 0, 0];
+  for (let i = 0; i < grid.length; i++) mean[i % 3] += grid[i] / 10000;
+  const color = "#" + mean.map(v => Math.min(255, Math.round(v)).toString(16).padStart(2, "0")).join("");
 
   let nearWhite = 0;
   let edgeCount = 0;
@@ -185,8 +181,15 @@ export default function gallery() {
       return a.localeCompare(b, "zh-CN");
     });
 
+    // 同名不同后缀的，先来的用不带后缀的名字，新传的不会抢走它的链接和抠好的图
+    const ids = new Map(), used = new Set();
+    for (const file of [...entries].reverse()) {
+      const { name } = path.parse(file);
+      ids.set(file, used.has(name) ? file : name);
+      used.add(name);
+    }
+
     const thumbs = new Map();
-    const seenIds = new Set();
     const items = [];
 
     for (const file of entries) {
@@ -201,12 +204,8 @@ export default function gallery() {
         encodedByDigest.set(digest, info);
       }
 
-      const parsed = path.parse(file);
-      let id = parsed.name;
-      if (seenIds.has(id)) id = `${parsed.name}${parsed.ext}`;
-      seenIds.add(id);
-
-      const slug = toSlug(parsed.name);
+      const id = ids.get(file);
+      const slug = toSlug(path.parse(file).name);
       const thumb = `/img/t/${slug}-${info.hash8}.webp`;
       thumbs.set(thumb, info.thumbBuf);
 
@@ -230,10 +229,11 @@ export default function gallery() {
         if (fs.existsSync(hand)) { cut = fs.readFileSync(hand); item.full = "/holo/" + encodeURIComponent(`${id}.webp`); }
         else if (info.white) {
           if (info.auto === undefined) info.auto = (await cutout(buf)).cut;
-          if ((cut = info.auto)) thumbs.set(item.full = `/img/t/${slug}-${info.hash8}-full.webp`, cut);
+          cut = info.auto;
         }
         if (cut) { // 墙上挂小图，点开才换大的
           const sum = crypto.createHash("sha256").update(cut).digest("hex").slice(0, 8);
+          if (!item.full) thumbs.set(item.full = `/img/t/${slug}-${sum}-full.webp`, cut);
           if (!smallByDigest.has(sum)) smallByDigest.set(sum, await sharp(cut).resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer());
           item.cut = `/img/t/${slug}-${sum}-cut.webp`;
           thumbs.set(item.cut, smallByDigest.get(sum));
