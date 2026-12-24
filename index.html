@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Harukili 的网页</title>
+<meta name="description" content="Harukili 做的网页都在这台电视里，拧旋钮换台。">
+<meta name="theme-color" content="#05070b">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://harukili0321.github.io/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Harukili 的网页">
+<meta property="og:description" content="我做的网页都在这台电视里，拧旋钮换台。">
+<meta property="og:url" content="https://harukili0321.github.io/">
+<meta property="og:image" content="https://harukili0321.github.io/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/fonts/pixel.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body>
+<picture id="poster" aria-hidden="true">
+  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.avif" type="image/avif">
+  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.webp" type="image/webp">
+  <source srcset="/room/poster-wide.avif" type="image/avif">
+  <img src="/room/poster-wide.webp" alt="" fetchpriority="high">
+</picture>
+<canvas id="stage" aria-hidden="true"></canvas>
+<div id="scrim" aria-hidden="true"></div>
+
+<header>
+  <h1>Harukili</h1>
+  <p id="load" role="status">正在开机</p>
+</header>
+
+<nav id="tools" aria-label="工具">
+  <button id="sound" type="button" aria-pressed="false">开声音</button>
+  <button id="list-open" type="button" aria-expanded="false" aria-controls="list">列表</button>
+  <a href="https://github.com/Harukili0321" rel="me">GitHub</a>
+</nav>
+
+<main>
+  <section id="now" aria-live="polite">
+    <h2 id="now-title"></h2>
+    <p id="now-text"></p>
+  </section>
+  <div id="deck">
+    <button id="prev" class="step" type="button" aria-label="上一个频道"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+    <a id="go" class="go" href="#"></a>
+    <button id="next" class="step" type="button" aria-label="下一个频道"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+  </div>
+</main>
+
+<section id="list" aria-labelledby="list-h">
+  <h2 id="list-h">全部网页</h2>
+  <ul><!--works--></ul>
+  <div id="list-foot"><button id="list-close" type="button">回到房间</button><a href="https://github.com/Harukili0321" rel="me">GitHub</a></div>
+</section>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

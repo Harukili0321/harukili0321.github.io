@@ -1,0 +1,17 @@
+{
+  "name": "harukili0321.github.io",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@fontsource/fusion-pixel-12px-proportional-sc": "^5.3.1",
+    "vite": "^8.4.5"
+  }
+}

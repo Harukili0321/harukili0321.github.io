@@ -1,0 +1,138 @@
+@font-face {
+  font-family: "HK Pixel";
+  src: url("/fonts/pixel.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --night: #05070b;
+  --ivory: #ece5d5;
+  --neon: #ff4a33;
+  --edge: clamp(18px, 2.6vw, 40px);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+
+body {
+  background: var(--night);
+  color: var(--ivory);
+  font: 17px/1.6 "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, .go, #tools, #load { font-family: "HK Pixel", "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif; font-weight: 400; }
+a { color: inherit; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--neon); outline-offset: 3px; }
+
+#poster, #stage, #scrim { position: fixed; inset: 0; width: 100%; height: 100%; }
+#poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#stage { opacity: 0; transition: opacity 1.1s ease; touch-action: none; }
+.live #stage { opacity: 1; }
+.live #poster { visibility: hidden; transition: visibility 0s 1.2s; }
+#scrim {
+  pointer-events: none;
+  background:
+    linear-gradient(to top, rgb(5 7 11 / .78), rgb(5 7 11 / 0) 34%),
+    linear-gradient(to bottom, rgb(5 7 11 / .62), rgb(5 7 11 / 0) 20%);
+}
+
+header { position: fixed; top: calc(var(--edge) + env(safe-area-inset-top)); left: calc(var(--edge) + env(safe-area-inset-left)); pointer-events: none; }
+h1 { font-size: 36px; line-height: 1; }
+#load { margin-top: 12px; font-size: 24px; line-height: 1; opacity: 1; transition: opacity .5s; }
+.live #load { opacity: 0; }
+
+#tools {
+  position: fixed; top: calc(var(--edge) + env(safe-area-inset-top)); right: calc(var(--edge) + env(safe-area-inset-right));
+  display: flex; gap: 28px; font-size: 24px; line-height: 1;
+}
+#tools > * { padding: 12px 0; margin: -12px 0; text-decoration: none; transition: color .15s; }
+#tools > *:hover { color: var(--neon); }
+#sound[aria-pressed="true"] { color: var(--neon); }
+
+main {
+  position: fixed; right: calc(var(--edge) + env(safe-area-inset-right)); bottom: calc(var(--edge) + env(safe-area-inset-bottom));
+  width: 328px;
+}
+header, #tools, main, #scrim { transition: opacity .3s; }
+.diving :is(header, #tools, main, #scrim) { opacity: 0; pointer-events: none; }
+#now { transition: opacity .18s, transform .18s; }
+.tuning #now { opacity: 0; transform: translateY(6px); }
+#now-title { font-size: 36px; line-height: 1.1; }
+#now-text { margin-top: 6px; }
+
+#deck { display: flex; gap: 10px; margin-top: 16px; }
+.go {
+  flex: 1; display: grid; place-items: center; height: 56px; padding: 0 20px;
+  background: var(--ivory); color: #0b0d11; font-size: 24px; line-height: 1; text-decoration: none; white-space: nowrap;
+  transition: background .15s, color .15s, transform .1s;
+}
+.go:hover { background: var(--neon); }
+.go:active { transform: scale(.98); }
+.go[aria-disabled="true"] { background: #23272f; color: #aab0ba; pointer-events: none; }
+.step { width: 56px; height: 56px; flex: none; display: grid; place-items: center; background: #1a1e26; transition: background .15s, transform .1s; }
+.step:hover { background: #2d333e; }
+.step:active { transform: scale(.95); }
+.step svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
+
+/* 列表：不想拧旋钮、或者设备跑不动 3D 时用 */
+#list {
+  position: fixed; inset: 0; z-index: 5; overflow: auto; visibility: hidden; opacity: 0;
+  background: rgb(5 7 11 / .94); padding: calc(var(--edge) * 2) var(--edge); transition: opacity .2s, visibility .2s;
+}
+.listing #list { visibility: visible; opacity: 1; }
+#list h2 { font-size: 48px; line-height: 1.1; max-width: 860px; margin: 0 auto 32px; }
+#list ul { list-style: none; padding: 0; max-width: 860px; margin: 0 auto; display: grid; gap: 28px; }
+#list li a { display: grid; grid-template-columns: minmax(0, 340px) 1fr; gap: 28px; align-items: center; text-decoration: none; }
+#list li img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #14181f; }
+#list li strong { display: block; font: 400 36px/1.2 "HK Pixel", sans-serif; }
+#list li a:hover strong { color: var(--neon); }
+#list li span { display: block; margin-top: 8px; }
+#list-foot { max-width: 860px; margin: 40px auto 0; display: flex; align-items: center; gap: 28px; font: 24px/1 "HK Pixel", sans-serif; }
+#list-foot a { padding: 16px 0; text-decoration: none; }
+#list-foot a:hover { color: var(--neon); }
+#list-close { height: 56px; padding: 0 28px; background: var(--ivory); color: #0b0d11; font: 24px/1 "HK Pixel", sans-serif; }
+#list-close:hover { background: var(--neon); }
+.flat #sound, .flat #deck .step { display: none; }
+
+@media (max-aspect-ratio: 1/1) {
+  h1 { font-size: 36px; }
+  #tools { gap: 20px; }
+  #scrim { background: linear-gradient(to top, rgb(5 7 11 / .92) 12%, rgb(5 7 11 / 0) 40%), linear-gradient(to bottom, rgb(5 7 11 / .66), rgb(5 7 11 / 0) 16%); }
+  main { left: calc(var(--edge) + env(safe-area-inset-left)); width: auto; max-width: 560px; margin: 0 auto; }
+  #now-title { font-size: 36px; }
+  #now-text { margin-top: 6px; }
+  #deck { margin-top: 14px; }
+  #list li a { grid-template-columns: 1fr; gap: 12px; }
+}
+
+@media (max-width: 460px) { #tools a { display: none; } }
+
+/* 手机横屏：文字收窄，别压到电视 */
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  :root { --edge: 16px; }
+  h1, #now-title { font-size: 24px; }
+  #tools { gap: 20px; }
+  main { width: 232px; }
+  #now-text { font-size: 14px; line-height: 1.45; margin-top: 4px; }
+  #deck { gap: 6px; margin-top: 10px; }
+  .go, .step { height: 44px; }
+  .go { padding: 0 8px; }
+  .step { width: 44px; }
+}
+
+@media (min-width: 1700px) and (min-height: 940px) {
+  body { font-size: 20px; }
+  h1, #now-title { font-size: 48px; }
+  main { width: 396px; }
+  .go, .step { height: 64px; }
+  .step { width: 64px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: .01s !important; }
+}

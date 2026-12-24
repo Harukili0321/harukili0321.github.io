@@ -1,0 +1,231 @@
+// 窗外：城市底图 + 实时的广告牌、飞车、雨；再透过挂满水珠的玻璃看出去
+import * as THREE from "three";
+import room from "./room.json";
+import { ADD, COMMON, Pass, world } from "./gl.js";
+
+const { x0, x1, z0, z1, board } = room.city;
+const W = x1 - x0, H = z1 - z0;
+const RECT = new THREE.Vector4((board[0] - x0) / W, (board[1] - x0) / W, (board[2] - z0) / H, (board[3] - z0) / H);
+
+const CITY = /* glsl */ `
+uniform sampler2D tCity, tScreen;
+uniform float uTime, uScale, uBoardOn, uFlash;
+uniform vec4 uBoard;
+uniform vec3 uAvg;
+uniform vec2 uRes;
+
+float streaks(vec2 p, float t, float dens, float len) {
+  p.x += p.y * .055;
+  vec2 g = vec2(floor(p.x * dens), 0.);
+  float r = hash1(g.x * 1.37 + dens), y = p.y * len + t * (5. + 4. * r) + r * 31.;
+  float on = step(.62, hash2(vec2(g.x, floor(y))));
+  float fx = abs(fract(p.x * dens) - .5), fy = fract(y);
+  return on * smoothstep(.42, .0, fx) * smoothstep(0., .5, fy) * smoothstep(1., .55, fy) * r;
+}
+
+void main() {
+  vec3 c = dec(texture(tCity, vec2(vUv.x, 1. - vUv.y)).rgb, uScale);
+
+  // 住户开关灯、招牌接触不良
+  vec2 cell = floor(vUv * vec2(330., 285.));
+  float r = hash2(cell), r2 = hash2(cell + 9.1);
+  float off = step(.965, r) * step(.5, fract(uTime * (.02 + .05 * r2) + r2));
+  float buzz = step(.9965, hash2(floor(vUv * vec2(26., 14.)))) * step(.55, vnoise(vec2(uTime * 9., r2 * 3.)));
+  vec2 e = 5. / uRes;
+  vec2 fuv = vec2(vUv.x, 1. - vUv.y);
+  vec3 around = (dec(texture(tCity, fuv + e).rgb, uScale) + dec(texture(tCity, fuv - e).rgb, uScale) + dec(texture(tCity, fuv + vec2(e.x, -e.y)).rgb, uScale) + dec(texture(tCity, fuv + vec2(-e.x, e.y)).rgb, uScale)) * .25;
+  float lamp = smoothstep(.02, .10, dot(c - around, vec3(.33)));  // 只动窗灯，不动天空和雾
+  c = mix(c, around * .7, off * lamp);
+  c *= 1. - buzz * smoothstep(.25, .8, max(c.r, max(c.g, c.b))) * .75;
+
+  // 巨幅广告牌播的就是电视里的画面
+  vec2 b = (vUv - uBoard.xz) / (uBoard.yw - uBoard.xz);
+  vec2 q = abs(b - .5);
+  if (max(q.x, q.y) < .5) {
+    vec2 s = vec2(b.x, .5 + (b.y - .5) * .75);
+    vec3 v = toLinear(texture(tScreen, s).rgb);
+    vec2 px = fract(b * vec2(150., 86.));
+    float led = smoothstep(.05, .3, px.x) * smoothstep(.05, .3, px.y);
+    c = (v * 1.45 + .010) * mix(.45, 1.25, led) * uBoardOn;
+  } else {
+    vec2 d = max(q - .5, 0.) * vec2(1.75, 1.);
+    c += uAvg * (.05 + c * 1.6) * exp(-length(d) * 5.) * uBoardOn;
+  }
+
+  // 雾慢慢飘，远处闪电
+  float sky = smoothstep(.35, 1., vUv.y);
+  float mist = fbm(vec2(vUv.x * 3.2 - uTime * .018, vUv.y * 4.6 + uTime * .010));
+  c = mix(c, vec3(.045, .135, .175) * (1.25 - .7 * vUv.y), smoothstep(.42, .92, mist) * .34);
+  c += vec3(.42, .66, 1.) * uFlash * (.12 + .5 * sky * fbm(vUv * 5. + 3.));
+
+  // 雨
+  vec2 p = vUv * vec2(uRes.x / uRes.y, 1.);
+  float rain = streaks(p, uTime, 74., 2.1) * .55 + streaks(p + 3.7, uTime * 1.25, 42., 1.4) * .85;
+  c += rain * (vec3(.030, .055, .066) + c * .22 + vec3(.3, .4, .5) * uFlash);
+  o = vec4(c, 1.);
+}`;
+
+const CARS = 46;
+function makeCars() {
+  const lanes = [ // 起点 → 终点（正切坐标），距离，速度
+    [-0.34, 0.185, 0.70, 0.150, 900, 0.018], [0.70, 0.205, -0.34, 0.235, 1200, 0.014], [-0.34, 0.045, 0.70, 0.070, 480, 0.026],
+    [0.70, 0.015, -0.34, -0.010, 420, 0.030], [-0.34, 0.33, 0.70, 0.30, 1700, 0.009], [0.115, -0.34, 0.150, 0.52, 760, 0.016], [0.70, -0.09, -0.34, -0.075, 312, 0.036],
+  ];
+  const g = new THREE.BufferGeometry(), a = [], b = [], k = [];
+  for (let i = 0; i < CARS; i++) {
+    const l = lanes[i % lanes.length], w = (Math.random() - .5) * .012;
+    a.push(l[0], l[1] + w, l[2]); b.push(l[3] + w, l[4], l[5] * (.8 + Math.random() * .5));
+    k.push(Math.random(), Math.random());
+  }
+  g.setAttribute("position", new THREE.Float32BufferAttribute(a, 3));
+  g.setAttribute("b", new THREE.Float32BufferAttribute(b, 3));
+  g.setAttribute("k", new THREE.Float32BufferAttribute(k, 2));
+  const m = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3, depthTest: false, ...ADD,
+    uniforms: { uTime: { value: 0 }, tDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uRect: { value: new THREE.Vector4(x0, z0, W, H) } },
+    vertexShader: /* glsl */ `
+precision highp float;
+in vec3 position, b; in vec2 k;
+uniform float uTime; uniform vec4 uRect; uniform vec2 uRes;
+out float vD, vK; out vec2 vDir;
+void main() {
+  float t = fract(k.x + uTime * b.z);
+  vec2 p = mix(position.xy, vec2(position.z, b.x), t);
+  vec2 dir = normalize(vec2(position.z, b.x) - position.xy);
+  p.y += sin(uTime * .7 + k.y * 40.) * .0012;
+  vD = b.y; vK = k.y; vDir = dir;
+  gl_Position = vec4((p - uRect.xy) / uRect.zw * 2. - 1., 0., 1.);
+  gl_PointSize = clamp(uRes.y * 15. / b.y, 7., 44.);
+}`,
+    fragmentShader: COMMON + /* glsl */ `
+in float vD, vK; in vec2 vDir;
+uniform sampler2D tDepth; uniform vec2 uRes; uniform float uTime;
+out vec4 o;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float d = 60. * pow(4000. / 60., texture(tDepth, vec2(uv.x, 1. - uv.y)).r);
+  if (d < vD * .97) discard;
+  vec2 p = (gl_PointCoord - .5) * vec2(1., -1.) * 2.;
+  float u = dot(p, vDir), v = dot(p, vec2(-vDir.y, vDir.x));
+  float nose = exp(-(u - .25) * (u - .25) * 90. - v * v * 90.), tail = exp(-(u + .12) * (u + .12) * 110. - v * v * 130.);
+  float trail = smoothstep(-1., .1, u) * step(u, .2) * exp(-v * v * 260.) * .20;
+  float blink = step(.82, fract(uTime * .9 + vK * 7.)) * exp(-dot(p - vec2(0., .18), p - vec2(0., .18)) * 260.);
+  float haze = exp(-vD / 1500.);
+  vec3 c = vec3(1., .86, .62) * nose * 2.6 + vec3(1., .10, .05) * (tail * 2. + trail) + vec3(.3, .9, 1.) * blink * 3.;
+  o = vec4(c * haze, 0.);
+}`,
+  });
+  const pts = new THREE.Points(g, m);
+  pts.frustumCulled = false;
+  return pts;
+}
+
+const GLASS = /* glsl */ `
+uniform sampler2D tCity;
+uniform vec3 uCam, uAvg, uNeonPos;
+uniform vec4 uRect;
+uniform float uTime, uNeon, uDrops;
+
+// 一层沿玻璃往下爬的水珠：返回 xy=折射偏移，z=被水擦清楚的程度
+vec3 runners(vec2 p, float t, float cw, float ch, float seed) {
+  vec2 g = vec2(p.x / cw, p.y / ch);
+  float col = floor(g.x), rc = hash1(col * 7.13 + seed);
+  g.y += rc * 9. + t * (.10 + .10 * rc);
+  vec2 id = vec2(col, floor(g.y)), f = vec2(fract(g.x) - .5, fract(g.y));
+  vec2 r = hash22(id + seed);
+  float stage = fract(t * (.045 + .05 * r.x) + r.y);
+  float y = .92 - .84 * (stage + .12 * sin(stage * 25.) * (1. - stage));
+  float wob = (r.x - .5) * .5 + sin((f.y + r.y) * 11.) * .055 + sin((f.y + r.x) * 29.) * .018;
+  vec2 d = vec2((f.x - wob) * cw, (f.y - y) * ch);
+  float size = mix(.0042, .0092, r.y * r.y) * step(.34, hash2(id + 3.3 + seed));
+  float drop = smoothstep(size, size * .35, length(d * vec2(1., .74)));
+  float above = smoothstep(0., .06, f.y - y);
+  float w = size * .62 * sqrt(max(0., 1. - (f.y - y) / max(.001, 1. - y)));
+  float wet = above * smoothstep(w, w * .3, abs(d.x)) * step(f.y, .985);
+  // 拖尾上断开的小珠
+  float by = fract(p.y / .0075 + r.x * 8.) - .5;
+  float bead = above * smoothstep(.34, .1, length(vec2(d.x / .0032 * .8, by))) * wet;
+  vec2 n = d / max(size, 1e-4) * drop + vec2(d.x / .0032, by) * bead * .5;
+  return vec3(n, max(max(drop, bead), wet * .85));
+}
+
+vec3 beads(vec2 p, float t, float s, float keep) {
+  vec2 g = p / s, id = floor(g), r = hash22(id);
+  vec2 d = fract(g) - .5 - (r - .5) * .55;
+  float life = fract(t * .03 * (.4 + r.x) + r.y), rad = mix(.08, .30, r.x * r.y) * smoothstep(1., .7, life) * step(keep, hash2(id + 5.));
+  float a = smoothstep(rad, rad * .3, length(d));
+  return vec3(d / max(rad, .01) * a, a);
+}
+
+void main() {
+  vec3 dir = vW - uCam;
+  vec2 t = dir.xy / -dir.z;
+  vec2 uv = (t - uRect.xy) / uRect.zw;
+  vec2 p = vW.xy;
+  vec3 a = runners(p, uTime, .052, .40, 1.7) + runners(p + vec2(.021, .13), uTime * 1.2, .034, .26, 8.2);
+  vec3 b = beads(p, uTime, .0115, .42) + beads(p + 1.3, uTime, .0062, .5) * .7;
+  vec2 n = (a.xy + b.xy) * uDrops;
+  float clear = clamp(a.z, 0., 1.) * uDrops;
+
+  // 玻璃起雾：下沿和边角重，中间轻
+  float fog = .30 + .34 * smoothstep(1.35, .70, p.y) + .30 * fbm(p * vec2(5., 3.) + 2.);
+  float lod = mix(.25 + fog * 1.9, 1., clear);
+  vec3 c = textureLod(tCity, uv - a.xy * uDrops * .040, lod).rgb;
+  // 小水珠像透镜：倒映一大片天光，中心亮、边缘暗
+  float bz = b.z * uDrops * (1. - a.z);
+  vec3 lens = textureLod(tCity, uv - b.xy * .16, 3.2).rgb * (1.15 - .55 * dot(b.xy, b.xy)) + textureLod(tCity, uv + vec2(0., .06), 4.5).rgb * .35;
+  lens = max(lens, c * 1.22) + vec3(.012, .026, .030);
+  c = mix(c, lens, clamp(bz, 0., 1.) * .85);
+  c += textureLod(tCity, uv, 4.6).rgb * .10 * fog;
+  float edge = clamp(dot(n, normalize(vec2(-.4, .9))), 0., 1.);
+  c = max(c, 0.);
+  c += edge * max(clear, bz * .5) * (vec3(.09, .22, .26) + uAvg * .10);
+
+  // 室内在玻璃上的淡淡倒影：左边的霓虹、电视的反光
+  float red = exp(-pow((p.x - uNeonPos.x - .52) * 2.3, 2.) - pow((p.y - uNeonPos.y) * 1.5, 2.));
+  c += vec3(1., .10, .06) * red * .030 * uNeon + uAvg * .008;
+  o = vec4(c, 1.);
+}`;
+
+export class City {
+  constructor(tex, depth, screen, lite) {
+    const w = lite ? 800 : 1152, h = Math.round(w * H / W);
+    this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
+    this.pass = new Pass(CITY, {
+      tCity: { value: tex }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.scale.city }, uBoardOn: { value: 1 }, uFlash: { value: 0 },
+      uBoard: { value: RECT }, uAvg: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(w, h) },
+    });
+    this.cars = makeCars();
+    this.cars.material.uniforms.tDepth.value = depth;
+    this.cars.material.uniforms.uRes.value.set(w, h);
+    this.pass.scene.add(this.cars);
+    this.cars.renderOrder = 1;
+
+    const [a, b] = room.glass;
+    const g = new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]);
+    this.glass = new THREE.Mesh(g, world(GLASS, {
+      tCity: { value: this.rt.texture }, uCam: { value: new THREE.Vector3() }, uAvg: { value: new THREE.Color() }, uNeonPos: { value: new THREE.Vector3(...room.neon) },
+      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 },
+    }));
+    this.glass.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]);
+    this.nextFlash = 14;
+    this.flash = 0;
+  }
+
+  update(renderer, time, dt, cam, avg, neon, calm) {
+    if (!calm && time > this.nextFlash) { // 远处偶尔打一次闪
+      this.flash = 1;
+      this.nextFlash = time + 24 + Math.random() * 40;
+      if (Math.random() < .6) setTimeout(() => { this.flash = .7; }, 140);
+    }
+    this.flash = Math.max(0, this.flash - dt * 3.4);
+    const u = this.pass.u, g = this.glass.material.uniforms;
+    u.uTime.value = g.uTime.value = this.cars.material.uniforms.uTime.value = time;
+    u.uFlash.value = this.flash * this.flash;
+    u.uAvg.value.copy(avg);
+    g.uAvg.value.copy(avg);
+    g.uNeon.value = neon;
+    g.uCam.value.copy(cam);
+    this.pass.render(renderer, this.rt);
+  }
+}

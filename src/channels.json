@@ -1,0 +1,23 @@
+[
+  {
+    "id": "home",
+    "title": "主页",
+    "text": "我做的网页都在这台电视里，拧旋钮换台。",
+    "holo": "cloud"
+  },
+  {
+    "id": "puzzle",
+    "title": "拼图",
+    "text": "23 幅画，和 Claude 比谁拼得快。",
+    "href": "works/puzzle/",
+    "action": "打开拼图",
+    "holo": "jigsaw",
+    "clip": "clips/puzzle"
+  },
+  {
+    "id": "next",
+    "title": "空频道",
+    "text": "下一个网页做好后，会在这里播出。",
+    "holo": "lost"
+  }
+]
