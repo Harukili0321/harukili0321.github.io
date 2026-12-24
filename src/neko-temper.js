@@ -5,7 +5,7 @@
 import { GUEST } from "./neko-spots.js";
 
 const HOUR = 36e5;
-/** 上次来是什么时候、那时有几张图几首歌。只记在主人的浏览器里 */
+/** 上次来是什么时候、见面说了哪句、那时有几张图几首歌。只记在主人的浏览器里 */
 const memo = v => { try { return v ? localStorage.setItem("neko", JSON.stringify(v)) : JSON.parse(localStorage.getItem("neko")); } catch { return null; } };
 
 export class Temper {
@@ -50,14 +50,16 @@ export class Temper {
     const today = !last || new Date(last.at).toDateString() !== now.toDateString(), day = today && w.days[`${now.getMonth() + 1}-${now.getDate()}`];
     line ??= !last ? w.hello.first : day || (gone > 72 ? w.hello.long : h < 5 ? w.hello.late : gone < .5 ? w.hello.soon : h < 9 && today ? w.hello.morning : w.hello.back);
     Object.assign(neko, { hop: 1, ears: 1, joy: 2.2, smile: 6, waving: 3.4 });
-    neko.say(this.pick(neko.spot.asleep ? this.lines : line).replace("{h}", h || 12).replace("{n}", Math.floor(gone / 24)));
+    if (last?.hi) this.said.push(last.hi);                                    // 上次见面说过的，这次换一句
+    this.hi = this.pick(neko.spot.asleep ? this.lines : line);
+    neko.say(this.hi.replace("{h}", h || 12).replace("{n}", Math.floor(gone / 24)));
     const more = last && Object.keys(w.news).find(k => this.have[k] > last[k]);
     if (more) this.next = [4.2, this.pick(w.news[more]).replace("{n}", this.have[more] - last[more])];
     this.told.add(this.at = neko.by);
     this.save();
   }
 
-  save() { this.saved = Date.now(); memo({ at: this.saved, ...this.have }); }
+  save() { this.saved = Date.now(); memo({ at: this.saved, hi: this.hi, ...this.have }); }
 
   /** 被点了一下 */
   poke() {
