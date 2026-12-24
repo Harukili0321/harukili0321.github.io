@@ -558,19 +558,21 @@ const deeds = {
   gallery() { if (free()) show(stage.facing()); },
   /** 按文件名（不带后缀）打开一张图；图已经删掉了就从第一张看起 */
   picture(name) { if (free()) show(Math.max(0, pictures.findIndex(p => p.file.replace(/\.\w+$/, "") === name))); },
-  /** 门锁连着按了五下：停电。get 去取 blackout.js；go 是 false 时只先把代码和图取来 */
+  /** 门锁连着按了五下：锁马上变红，代码和图取来了就停电。get 去取 blackout.js；go 是 false 时只先取，不停电 */
   async blackout(get, go) {
     if (!free() || !stage.shelf) return;
     const load = get();
     if (!go) { load.then(m => m.prepare()).catch(() => {}); return; }
+    const { lock } = stage.toys;
+    lock.alarm = true; lock.draw();
     try {
-      const { Blackout, prepare } = await load;
-      await prepare();                    // 图没取完之前，屋里照常
+      const slow = new Promise((_, no) => setTimeout(no, 4e4, new Error("等了四十秒还没取完"))), { Blackout } = await Promise.race([load.then(m => m.prepare().then(() => m)), slow]); // 图没取完之前，屋里照常
       if (!free()) return;
       game = new Blackout({ stage, sound, player, ask: { read: i => read(i), reading: () => reading, shut: () => shut(), photo: deeds.photo, paper(on) { if (!on) { if (history.state?.paper) history.back(); } else if (!history.state?.paper) history.pushState({ paper: 1 }, "", location.href); }, over() { game = null; paint(); zone(stage.zone); } } });
       if (import.meta.env.DEV) window.__game = game;
+      lock.alarm = false;                 // 往后锁上画什么归它管
       await game.start();
-    } catch (e) { console.warn(e); game?.stop(); game = null; }
+    } catch (e) { console.warn(e); game?.stop(); game = null; } finally { if (lock.alarm) { lock.alarm = false; lock.draw(); } }   // 没停成电，锁变回原样
   },
   photo(shot, title) { // 书架上的相机拍的：一张拍立得从下面滑上来，过一会儿自己收走
     const { year, month, day, hour, minute } = tokyo();

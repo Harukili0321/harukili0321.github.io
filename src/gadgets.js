@@ -148,23 +148,23 @@ export class Tablet extends Panel {
 
 // ---- 门锁
 export class Lock extends Panel {
-  constructor() { super(screens.lock, 270, 450, 1.3); this.open = false; this.draw(); }
+  constructor() { super(screens.lock, 270, 450, 1.3); this.open = this.alarm = false; this.draw(); }   // alarm：整块变红
   toggle() { this.open = !this.open; this.draw(); }
   draw() {
     if (this.guest) { this.paint(this.guest); return; }   // 封锁的时候画什么由 blackout.js 定
-    const col = this.open ? "#ffb0dc" : "#6ef0d6";
+    const { alarm } = this, open = this.open && !alarm, col = alarm ? "#ff2438" : open ? "#ffb0dc" : "#6ef0d6", back = alarm ? "#24030a" : "#080e18";
     this.paint((c, w, h) => {
-      c.fillStyle = "#080e18"; c.fillRect(0, 0, w, h);
-      c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = this.open ? "#ffd6ec" : "#96e2f0"; c.font = `46px ${FONT}`; c.fillText("21F", w / 2, 56);
+      c.fillStyle = back; c.fillRect(0, 0, w, h);
+      c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = alarm ? "#ff4a5a" : open ? "#ffd6ec" : "#96e2f0"; c.font = `46px ${FONT}`; c.fillText("21F", w / 2, 56);
       c.strokeStyle = c.fillStyle = col; c.lineWidth = 13; c.beginPath();
-      if (this.open) {
+      if (open) {
         c.arc(w / 2 + 40, 168, 38, Math.PI, TAU); c.moveTo(w / 2 + 2, 168); c.lineTo(w / 2 + 2, 196);
       } else { c.arc(w / 2, 168, 38, Math.PI, TAU); c.moveTo(w / 2 - 38, 168); c.lineTo(w / 2 - 38, 196); c.moveTo(w / 2 + 38, 168); c.lineTo(w / 2 + 38, 196); }
       c.stroke();
       c.beginPath(); c.roundRect(w / 2 - 60, 190, 120, 88, 16); c.fill();
-      c.fillStyle = "#080e18"; c.beginPath(); c.ellipse(w / 2, 238, 13, 10, 0, 0, TAU); c.fill(); for (const [x, y] of [[-15, 224], [-6, 216], [6, 216], [15, 224]]) { c.beginPath(); c.ellipse(w / 2 + x, y, 4, 5.4, 0, 0, TAU); c.fill(); }
-      c.fillStyle = this.open ? "#ffe4f3" : "#d6f6f6"; c.font = `58px ${FONT}`; c.fillText(this.open ? "已开锁" : "已上锁", w / 2, 332);
-      c.fillStyle = col; for (const i of range(3)) { c.globalAlpha = this.open ? 1 : .35; c.beginPath(); c.arc(w / 2 + (i - 1) * 32, 398, 7, 0, TAU); c.fill(); } c.globalAlpha = 1;
+      c.fillStyle = back; c.beginPath(); c.ellipse(w / 2, 238, 13, 10, 0, 0, TAU); c.fill(); for (const [x, y] of [[-15, 224], [-6, 216], [6, 216], [15, 224]]) { c.beginPath(); c.ellipse(w / 2 + x, y, 4, 5.4, 0, 0, TAU); c.fill(); }
+      c.fillStyle = alarm ? "#ff4a5a" : open ? "#ffe4f3" : "#d6f6f6"; c.font = `58px ${FONT}`; c.fillText(open ? "已开锁" : "已上锁", w / 2, 332);
+      c.fillStyle = col; for (const i of range(3)) { c.globalAlpha = open ? 1 : .35; c.beginPath(); c.arc(w / 2 + (i - 1) * 32, 398, 7, 0, TAU); c.fill(); } c.globalAlpha = 1;
     });
   }
 }

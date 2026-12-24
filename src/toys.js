@@ -375,6 +375,7 @@ export class Toys {
   }
   /** 门锁连着按五下，它当成有人在撬：封锁，停电（blackout.js）。第三下就先把那边的代码取来，到时候不用等 */
   pry(k) {
+    if (k === "lock" && this.lock.alarm) { this.sound.buzz(); return true; }   // 已经红了，正等着停电
     const now = performance.now();
     this.pries = k === "lock" && now - this.pried < 1500 ? this.pries + 1 : +(k === "lock");
     this.pried = now;
