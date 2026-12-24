@@ -180,7 +180,7 @@ export class Shelf {
     }
     this.atlas = await stream(this.stage.renderer, c, THREE.RGBAFormat, true, () => new Promise(requestAnimationFrame), false, lite ? 4 : 8);
     this.mesh = this.build(W, H);
-    this.group.add(this.mesh, this.leaves());
+    this.group.add(this.mesh);
     fetch("song", SLOTS.map(s => s.book.note).join("")).catch(() => {}); // 封底上的字：书架画完了再下，不等它
   }
 
@@ -210,18 +210,6 @@ export class Shelf {
     }));
     m.frustumCulled = false;
     m.renderOrder = -1;            // 先于别的半透明东西
-    return m;
-  }
-
-  /** 绿萝垂在书前面：叶子单独画一层，颜色还是从底图取 */
-  leaves() {
-    const { lo, hi, v, f } = data.leaves, g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Uint16Array(bytes(v).buffer), 3, true));
-    g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(f).buffer), 1));
-    const m = this.vine = new THREE.Mesh(g, this.stage.movable("left"));
-    m.position.set(...lo);
-    m.scale.set(...hi.map((h, i) => h - lo[i]));
-    m.frustumCulled = false;
     return m;
   }
 

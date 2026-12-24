@@ -1,7 +1,7 @@
 """把渲染结果打包成网页要的文件。
 
 用法: python room/pack.py [quick] [only=left,fg]     quick 只写体积小的 lo 套图，调试时用；only 只处理这几面
-输出: public/room/{max,hi,lo}/*.avif|webp、public/room/room.bin、src/room.json
+输出: public/room/{max,hi,lo}/*.avif|webp、public/room/vine-*、public/room/room.bin、src/room.json
 
 三套图来自同一次渲染：lo 给手机；hi 是电脑上先看到的；max 是渲染原尺寸，进屋以后空下来才换上（只有 avif）。
 """
@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
+from scipy.ndimage import binary_erosion, binary_opening, distance_transform_edt
 
 from imglib import BUILD, HERE, grab, image_size, read_exr
 
@@ -91,6 +92,29 @@ jobs = []
 meta = json.load(open(ROOM / "marks.json"))
 LUM = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
+
+
+def toned(g):
+    """六组光 → 网页用的四张：底色、显示器的光、三种单色光、图库投影的光。"""
+    # 三种单色光合成一张：红 = 霓虹，绿 = 全息，蓝 = 机箱 RGB（白光渲染，颜色由网页给）
+    lamp = np.stack([g["neon"][..., 0], g["holo"][..., 1:3].mean(-1), g["pc"] @ LUM], -1)
+    return dict(base=curve(g["city"]), tv=curve(g["tv"]), lamp=curve(lamp), gal=curve(g["gal"] @ LUM))
+
+
+def lift(name, px, g):
+    """把一件东西从底图里拿掉，换上它背后的样子（render_room.py 的 clean）；返回它自己的那几组光。"""
+    at = np.s_[px[2]:px[3], px[0]:px[1]]
+    mine = {k: v[at].copy() for k, v in g.items()}
+    for k in g:
+        g[k][at] = grab(read_exr(ROOM / f"clean_{name}_{k}_0001.exr"), "")
+    a, b = sum(mine.values()), sum(v[at] for v in g.values())
+    on = binary_opening(np.abs(a - b).sum(-1) > 0.3 * np.maximum(a, b).sum(-1) + 0.004, iterations=2)
+    # 边上一两个像素混着背景，不要；它以外的地方用最近的颜色填满，动起来边缘才干净
+    i, j = distance_transform_edt(~binary_erosion(on, iterations=1), return_distances=False, return_indices=True)
+    return {k: v[i, j] for k, v in mine.items()}
+
+
+LAYERS = {f.stem[6:]: json.load(open(f)) for f in ROOM.glob("clean_*.json")}  # 网页里单独画一层的东西
 fine = {}  # 每一面换成 max 要多占多少 MB 显存、换哪几层灯光，网页按这个算着换
 
 for face in (*AXES, "fg"):
@@ -110,21 +134,24 @@ for face in (*AXES, "fg"):
     if ONLY and face not in ONLY:
         continue
     g = {k: grab(read_exr(ROOM / f"face_{face}_{k}_0001.exr"), "") for k in ("city", "neon", "tv", "holo", "pc", "gal")}
-    base, tv, gal = curve(g["city"]), curve(g["tv"]), curve(g["gal"] @ LUM)
-    # 三种单色光合成一张：红 = 霓虹，绿 = 全息，蓝 = 机箱 RGB（白光渲染，颜色由网页给）
-    lamp = curve(np.stack([g["neon"][..., 0], g["holo"][..., 1:3].mean(-1), g["pc"] @ LUM], -1))
+    for name, c in LAYERS.items():
+        if c["face"] == face:
+            for k, x in toned(lift(name, c["px"], g)).items():
+                s = dict(base=1, gal=4).get(k, 2)
+                save("", f"{name}-{k}", dither(fit(x, x.shape[1] // s, x.shape[0] // s)), 76, 88)
+    t = toned(g)
     del g
     if not QUICK:
-        save_max(face, base)
+        save_max(face, t["base"])
         for k in big:
-            save("max", f"{face}-{k}", dither(fit(dict(lamp=lamp, tv=tv, gal=gal)[k], *big[k])), 84)
+            save("max", f"{face}-{k}", dither(fit(t[k], *big[k])), 84)
     for folder in (("lo",) if QUICK else ("hi", "lo")):
         if folder == "lo":
             w, h = w // 2, h // 2
-        save(folder, f"{face}-base", dither(fit(base, w, h)), 78, 88)
-        save(folder, f"{face}-tv", dither(fit(tv, w // 2, h // 2)), 72, 84)
-        save(folder, f"{face}-lamp", dither(fit(lamp, w // soft, h // soft)), 76, 88)
-        save(folder, f"{face}-gal", dither(fit(gal, w // 4, h // 4)), 74, 86)  # 图库投影照到屋里的光，很柔，四分之一大小就够
+        save(folder, f"{face}-base", dither(fit(t["base"], w, h)), 78, 88)
+        save(folder, f"{face}-tv", dither(fit(t["tv"], w // 2, h // 2)), 72, 84)
+        save(folder, f"{face}-lamp", dither(fit(t["lamp"], w // soft, h // soft)), 76, 88)
+        save(folder, f"{face}-gal", dither(fit(t["gal"], w // 4, h // 4)), 74, 86)  # 图库投影照到屋里的光，很柔，四分之一大小就够
 
 # 城市底图 + 深度（给飞车做遮挡）
 if not (QUICK or ONLY) or (ONLY and "city" in ONLY):
@@ -244,7 +271,15 @@ def web(v):
 
 
 rect = {k: v for k, v in meta["faces"].items()}
-out = dict(eye=conv(meta["eye"]), gamma=GAMMA, knee=KNEE, cityScale=CITY, geo=geo, max=fine,
+
+
+def crop(face, px):
+    """底图上的像素范围 → 正切坐标。"""
+    (x0, x1, z0, z1), (W, H) = rect[face], image_size(ROOM / f"face_{face}_city_0001.exr")
+    return [round(v, 6) for v in (x0 + (x1 - x0) * px[0] / W, x0 + (x1 - x0) * px[1] / W, z1 - (z1 - z0) * px[3] / H, z1 - (z1 - z0) * px[2] / H)]
+
+
+out = dict(eye=conv(meta["eye"]), gamma=GAMMA, knee=KNEE, cityScale=CITY, geo=geo, max=fine, layers={k: dict(face=c["face"], rect=crop(c["face"], c["px"])) for k, c in LAYERS.items()},
            faces={k: dict(f=AXES[k][0], r=AXES[k][1], u=AXES[k][2], rect=rect[k]) for k in AXES},
            city={k: meta["city"][k] for k in ("x0", "x1", "z0", "z1", "board")}, **web(meta["marks"]))
 out["faces"]["fg"] = dict(out["faces"]["front"], rect=rect["fg"])

@@ -192,8 +192,11 @@ export class Stage {
 
   /** 会自己动的那一层：不跟着底图一起掰弯，每件东西各有一个矩阵 */
   loose() { return { ...vectors("uBendA", BENDS), uHotB: { value: new THREE.Vector4(0, 0, 0, 0) }, uMove: { value: [...Array(MOVES)].map(() => new THREE.Matrix4()) }, uHotId: { value: -1 } }; }
-  /** 和某一面底图同样的材质，但是能动（垂在书前面的叶子） */
-  movable(key) { return world(ROOM, { ...this.meshes[key].material.uniforms, ...this.loose() }, { side: THREE.DoubleSide, vertexShader: MOVING }); }
+  /** 从某一面底图里单独拿出来的一层：光照和那面墙一样，形状、贴图和动法是自己的 */
+  layer(name, vertexShader, more) {
+    const { face, rect } = room.layers[name], [tBase, tTv, tLamp, tGal] = this.layers[name].map(value => ({ value }));
+    return world(ROOM, { ...this.meshes[face].material.uniforms, ...this.loose(), tBase, tTv, tLamp, tGal, uSplit: { value: 0 }, uRect: { value: new THREE.Vector4(...rect) }, ...more }, { side: THREE.DoubleSide, vertexShader });
+  }
 
   /** 一块补丁，shape 是 [宽, 高]（米）或者现成的形状。shift 去多远的地方借，least 最多借到哪儿为止；flat 哪几个方向固定从 from 那里借；depth 为 false 时盖在模型上面 */
   patch(key, shape, { shift = new THREE.Vector3(), least = new THREE.Vector3(-9, -9, -9), from = new THREE.Vector3(), flat = new THREE.Vector3(), depth = true, soft = .2 } = {}) {
@@ -218,6 +221,16 @@ export class Stage {
     m.userData.ready = true;
   }
 
+  /** 吊兰不在左墙的底图里，得和那面墙一起露面 */
+  async loadVine() {
+    const [{ Vine }, ...tex] = await Promise.all([import("./vine.js"), ...["base", "tv", "lamp", "gal"].map(k => this.loader.texture(`vine-${k}`, { red: k === "gal", mip: k === "base" }))]);
+    this.layers = { vine: tex };
+    const vine = new Vine(this);
+    await this.compile(vine.mesh);
+    this.scene.add(vine.mesh);
+    this.vine = vine;
+  }
+
   /** 开场后再取其余几个方向，先取离视线最近的；一张张传给显卡，不卡画面 */
   async loadRest() {
     this.loader.tell = null;
@@ -225,8 +238,9 @@ export class Stage {
     while (left.length) {
       const key = this.nearest(left);
       try {
-        const tex = await this.fetchFace(key);
+        const vine = key === "left" ? this.loadVine().catch(e => console.warn(e)) : null, tex = await this.fetchFace(key);
         for (const [i, t] of tex.entries()) tex[i] = await stream(this.renderer, t.image, t.format, false, () => new Promise(requestAnimationFrame));
+        await vine;
         this.showFace(key, tex);
       } catch (e) { console.warn(e); }
     }
@@ -356,6 +370,7 @@ export class Stage {
     }
     for (const k of SIDES) this.meshes[k].visible = !!this.meshes[k].userData.ready && seen.has(k);
     this.meshes.fg.visible = seen.has("front");
+    if (this.vine) this.vine.mesh.visible = this.meshes.left.visible;
     this.city.glass.visible = seen.has("front");
 
     const deg = Math.abs(yaw) * 57.3, level = Math.abs(pitch) < .6;
@@ -456,6 +471,7 @@ export class Stage {
     this.gallery.update(t, dt, on, { ...this.base, a: innerWidth / innerHeight, px: this.px });
     this.shelf?.update(t, dt, { ...this.base, a: innerWidth / innerHeight });
     this.toys?.update(t, dt, px);
+    this.vine?.update(dt);
     this.props.update(t, dt, on, monitor, this.neon, new THREE.Color(rgb.x, rgb.y, rgb.z), px);
     this.city.update(renderer, t, dt, cam, monitor.light, this.neon, this.calm, monitor.mode === "home" ? 0 : .5);
 

@@ -3,7 +3,8 @@
 用法: python room/spots.py        要先跑过 wall_textures.py（用到书脊图集），public/room/hi 里要有底图
 要装: pip install numpy scipy pillow mathutils
 输出: src/spots.json  房间里能碰的东西：点击范围、小屏幕的位置、灯泡
-      src/shelf.json  每本书的位置、尺寸、底色、受到的光，和垂在书前面的叶子
+      src/shelf.json  每本书的位置、尺寸、底色、受到的光
+      src/vine.json   吊兰的叶子和藤：网页里单独一层，会晃
 
 做法：拿一个什么都不做的假 bpy 顶上，把建模脚本照常跑一遍，记下每个零件的顶点和矩阵。
 改了模型或者重新渲染以后，再跑一次就对得上了。
@@ -20,7 +21,7 @@ from unittest.mock import MagicMock
 import mathutils
 import numpy as np
 from mathutils import Matrix, Vector
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image
 from scipy.ndimage import gaussian_filter, map_coordinates
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -245,26 +246,32 @@ def project(face, p):
     return np.stack([(d @ np.array(f["r"], float) / z - r[0]) / (r[1] - r[0]), 1 - (d @ np.array(f["u"], float) / z - r[2]) / (r[3] - r[2])], -1), z
 
 
-# 绿萝的叶子和藤，用精细版重新长一遍
 def grow():
+    """吊兰用精细版重新长一遍。返回三角形、每个三角形属于第几根藤（0 是盆里的叶子）、盆沿有多高。"""
     K.LOW = False
-    n, z = len(LOG), left.ROWS[3][5]
+    n, z, vines = len(LOG), left.ROWS[3][5], [(-90, 0.055, 0.62), (-62, 0.060, 0.44), (-118, 0.058, 0.80), (-100, 0.050, 0.34), (-75, 0.048, 0.52)]
     with K.wall("left"):
-        left.pothos(left.XS[4] - left.T / 2 - 0.156, -0.190, z, [(-90, 0.055, 0.62), (-62, 0.060, 0.44), (-118, 0.058, 0.80), (-100, 0.050, 0.34), (-75, 0.048, 0.52)])
+        left.pothos(left.XS[4] - left.T / 2 - 0.156, -0.190, z, vines)
     K.LOW = True
-    tris = []
+    tris, ids, k, top = [], [], 0, 0
+    owner = [0] * 30 + [i + 1 for i, (_, _, drop) in enumerate(vines) for _ in range(int(drop / 0.030))]  # 和 left.py 里 pothos() 长叶子的顺序一样
     for p in LOG[n:]:
         m = np.array(C @ p.matrix_world)
         v = np.array(p.v) @ m[:3, :3].T + m[:3, 3]
         if p.name == "pothos":
-            tris += [v[[f[0], f[i], f[i + 1]]] for f in p.f for i in range(1, len(f) - 1)]
+            assert len(p.f) == len(owner) * len(left.LEAF_F), "叶子的片数对不上，pothos() 改过了"
+            for j, f in enumerate(p.f):
+                for i in range(1, len(f) - 1):
+                    tris.append(v[[f[0], f[i], f[i + 1]]])
+                    ids.append(owner[j // len(left.LEAF_F)])
         elif p.name == "vine":
-            v = spline(v)
+            k, top, v = k + 1, float(v[0][1]), spline(v)
             for a, b in zip(v, v[1:]):
                 s = np.cross(b - a, (a + b) / 2 - eye)
                 s = s / np.linalg.norm(s) * 0.0017
                 tris += [np.array([a - s, a + s, b + s]), np.array([a - s, b + s, b - s])]
-    return tris
+                ids += [k, k]
+    return np.array(tris), np.array(ids), top
 
 
 def spline(P, n=24, k=3):
@@ -279,8 +286,14 @@ def spline(P, n=24, k=3):
     return np.array(out)
 
 
-leaves = grow()
-plates, HID = {}, 4096
+b64 = lambda a: base64.b64encode(a.tobytes()).decode()  # noqa: E731
+tris, ids, top = grow()
+P = tris.reshape(-1, 3)
+lo, hi = P.min(0), P.max(0)
+uq, inv = np.unique(np.concatenate([np.round((P - lo) / (hi - lo) * 65535), np.repeat(ids, 3)[:, None]], 1).astype(np.uint16), axis=0, return_inverse=True)
+(ROOT / "src/vine.json").write_text(json.dumps(dict(lo=nums(lo, 5), hi=nums(hi, 5), top=round(top, 4), v=b64(uq[:, :3]), id=b64(uq[:, 3].astype(np.uint8)), f=b64(inv.reshape(-1).astype(np.uint16))), separators=(",", ":")), encoding="utf-8")
+print("吊兰三角形", len(tris), "顶点", len(uq))
+plates = {}
 
 
 def plate(face):
@@ -288,13 +301,7 @@ def plate(face):
         def hdr(k):
             x = (np.asarray(Image.open(ROOT / f"public/room/hi/{face}-{k}.webp").convert("RGB")).astype(np.float32) / 255) ** room["gamma"]
             return room["knee"] * x / (1.0005 - x)
-        im = Image.new("L", (HID, HID))
-        d = ImageDraw.Draw(im)
-        for t in leaves:  # 叶子挡住的地方不能拿来算书的光
-            q, z = project(face, t)
-            if (z > 0.1).all() and (abs(q) < 3).all():
-                d.polygon([tuple(a * HID) for a in q], fill=255)
-        plates[face] = {k: hdr(k) for k in ("base", "tv", "lamp", "gal")}, np.asarray(im.filter(ImageFilter.MaxFilter(7))) > 0
+        plates[face] = {k: hdr(k) for k in ("base", "tv", "lamp", "gal")}
     return plates[face]
 
 
@@ -324,13 +331,13 @@ rows = []
 for b in BOOKS:
     d = b["p"] + b["u"] * b["h"] / 2 - eye
     face = max((k for k in FACES if k != "fg"), key=lambda k: d @ np.array(FACES[k]["f"], float))
-    pl, mask = plate(face)
+    pl = plate(face)
     n = max(7, int(b["t"] * 700))
     s, v = (a.ravel() for a in np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(40) + 0.5) / 40))
     P = b["p"] + np.outer((s - 0.5) * b["t"], b["x"]) + np.outer(v * b["h"], b["u"])
     q, z = project(face, P)
     ok = (q > 0.001).all(1) & (q < 0.999).all(1) & (z > 0.1) & (s > 0.14) & (s < 0.86) & (v > 0.015) & (v < 0.985)
-    ok &= ~mask[np.clip((q[:, 1] * HID).astype(int), 0, HID - 1), np.clip((q[:, 0] * HID).astype(int), 0, HID - 1)] & visible(b, P)
+    ok &= visible(b, P)
     x0, y0, w, h = b["at"]
     px = np.linalg.norm(d) / (1500 if face == "front" else 1100)   # 底图一个像素在书上有多大
     im = np.stack([gaussian_filter(albedo[y0:y0 + h, x0:x0 + w, k], [px / b["h"] * h / 2, px / b["t"] * w / 2], mode="nearest") for k in range(3)], -1)
@@ -375,28 +382,11 @@ E, S, info = fit((E0, S0))
 light = np.maximum(np.concatenate([E.transpose(0, 2, 1).reshape(len(BOOKS), -1), S[:, :3]], 1), 0)
 
 
-def before_book(tri):
-    """这个三角形是不是挡在哪条书脊前面。"""
-    d = np.mean(tri, 0) - eye
-    for b in BOOKS:
-        dn = d @ -b["i"]
-        t = (b["p"] - eye) @ -b["i"] / dn if dn < 0 else 0
-        r = eye + d * t - b["p"]
-        if t > 1 and abs(r @ b["x"]) < b["t"] / 2 + 0.035 and -0.03 < r @ b["u"] < b["h"] + 0.03:
-            return True
-    return False
-
-
-b64 = lambda a: base64.b64encode(a.tobytes()).decode()  # noqa: E731
-P = np.array([t for t in leaves if before_book(t)]).reshape(-1, 3)
-lo, hi = P.min(0), P.max(0)
-uq, inv = np.unique(np.round((P - lo) / (hi - lo) * 65535).astype(np.uint16), axis=0, return_inverse=True)
 zones, colors, out = list(dict.fromkeys(b["zone"] for b in BOOKS)), sorted({b["bg"] for b in BOOKS}), []
 for b in BOOKS:
     q = Matrix((b["x"], b["u"], -b["i"])).transposed().to_quaternion()
     out.append([zones.index(b["zone"]), *nums(b["p"]), *nums((q.x, q.y, q.z, q.w)), *nums((b[k] * 1000 for k in "tdh"), 1), colors.index(b["bg"]), sets.get(tuple(b["cell"]), -1), int(b["hard"])])
 (ROOT / "src/shelf.json").write_text(json.dumps(dict(
     zones=zones, colors=colors, books=out, light=b64(np.clip((light / (light + 2)) ** (1 / 2.2) * 255 + 0.5, 0, 255).astype(np.uint8)),
-    leaves=dict(lo=nums(lo, 5), hi=nums(hi, 5), v=b64(uq), f=b64(inv.reshape(-1).astype(np.uint16))),
 ), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-print("书", len(BOOKS), "叶子三角形", len(P) // 3)
+print("书", len(BOOKS))

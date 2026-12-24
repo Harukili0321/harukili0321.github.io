@@ -2,6 +2,7 @@
 
 blender -b -P room/render_room.py -- preview 采样 名字:宽:yaw,pitch:x0,x1,z0,z1 ... [only=front,back]    合成预览
 blender -b -P room/render_room.py -- face front|fg|right|back|left|up|down 采样 [缩放]                    网页用的分光源底图
+blender -b -P room/render_room.py -- clean vine 采样                                                     吊兰背后的样子（见 CLEAN）
 blender -b -P room/render_room.py -- proxy                                                              投影用的简模 + 位置表
 
 镜头原地转一圈看到的东西存成六个方向的方形底图（像骰子的六个面）；桌上的东西另存一张 fg。
@@ -35,6 +36,10 @@ FACES = {
     "down": (0, -90, (-E, E, -E, E), 1500),
 }
 
+# 会晃的吊兰单独画一层，底图里就不能有它：这里补渲染它挡住的那一块。叶子不进镜头，影子照样落在柜子和相机上。
+# 在哪一面，那一面底图上的像素范围（左右上下），藏起哪些物件
+CLEAN = {"vine": ("left", (3600, 4168, 1608, 3650), ("pothos", "vine"))}
+
 only = next((a[5:].split(",") for a in ARGS if a.startswith("only=")), None)
 ARGS = [a for a in ARGS if not a.startswith("only=")]
 scene = reset()
@@ -58,11 +63,21 @@ if MODE == "preview":
         bpy.ops.render.render(write_still=True)
         print(f"PREVIEW {name} {time.time() - t:.1f}s")
 
-if MODE == "face":
+if MODE in ("face", "clean"):
     # 每组光源单独一层，各自降噪；网页里按实时亮度和颜色叠加
     name = ARGS[1]
-    yaw, pitch, rect, ppu = FACES[name]
-    scale = float(ARGS[3]) if len(ARGS) > 3 else 1.0
+    if MODE == "clean":
+        face, (px0, px1, py0, py1), hide = CLEAN[name]
+        yaw, pitch, rect, ppu = FACES[face]
+        rect, scale = (rect[0] + px0 / ppu, rect[0] + px1 / ppu, rect[3] - py1 / ppu, rect[3] - py0 / ppu), 1.0
+        gone = [ob for ob in bpy.data.objects if ob.name.split(".")[0] in hide]
+        for ob in gone:
+            ob.visible_camera = False
+        print("藏起", len(gone), "件")
+        json.dump(dict(face=face, px=[px0, px1, py0, py1]), open(OUT / f"clean_{name}.json", "w"))
+    else:
+        yaw, pitch, rect, ppu = FACES[name]
+        scale = float(ARGS[3]) if len(ARGS) > 3 else 1.0
     tan_camera(scene, room.EYE, *rect, round((rect[1] - rect[0]) * ppu * scale), yaw=yaw, pitch=pitch)
     if name != "fg":
         for ob in kit.FG.objects:
@@ -88,11 +103,11 @@ if MODE == "face":
         nt.links.new(rl.outputs[f"Combined_{g}"], dn.inputs["Image"])
         nt.links.new(rl.outputs["Denoising Normal"], dn.inputs["Normal"])
         nt.links.new(rl.outputs["Denoising Albedo"], dn.inputs["Albedo"])
-        fo.file_slots.new(f"face_{name}_{g}_")
+        fo.file_slots.new(f"{MODE}_{name}_{g}_")
         nt.links.new(dn.outputs[0], fo.inputs[-1])
     t = time.time()
     bpy.ops.render.render(write_still=False)
-    print(f"FACE {name} {scene.render.resolution_x}x{scene.render.resolution_y} {time.time() - t:.0f}s")
+    print(f"{MODE.upper()} {name} {scene.render.resolution_x}x{scene.render.resolution_y} {time.time() - t:.0f}s")
 
 if MODE == "proxy":
     # 前景、背景各合成一个只有顶点的简模；坐标换成网页用的 y 朝上

@@ -77,7 +77,7 @@ npm run dev
 | `city.py` | 窗外的城市 |
 | `render_room.py` `pack.py` | 出图、打包成网页要的文件 |
 | `cutouts.py` | 把白底角色图抠成透明底，给桌上的灯牌和全息图用 |
-| `spots.py` | 把建模脚本再走一遍，记下每本书和能点的东西在哪儿，再从底图里反推书脊上的光 |
+| `spots.py` | 把建模脚本再走一遍，记下每本书和能点的东西在哪儿、吊兰每片叶子的形状，再从底图里反推书脊上的光 |
 
 重新渲染要有 Blender 4.5 和一张 NVIDIA 显卡：
 
@@ -88,6 +88,7 @@ blender -b --factory-startup -P room/city.py -- final
 for f in front fg right back left up down; do
   blender -b --factory-startup -P room/render_room.py -- face $f 320
 done
+blender -b --factory-startup -P room/render_room.py -- clean vine 320   # 书架上那盆吊兰背后的样子：它单独一层，晃起来不带着后面的东西
 blender -b --factory-startup -P room/render_room.py -- proxy
 python room/pack.py
 python room/spots.py        # 不用显卡，要先 pip install numpy scipy pillow mathutils

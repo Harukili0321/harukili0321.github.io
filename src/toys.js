@@ -25,7 +25,7 @@ const rattle = (a, T = .7) => t => (t > T ? {} : { turn: a * Math.sin(t * 58) * 
 // 名字: [动作, 几秒, 支点（中心往上多少个半高；-1 是底，1 是顶）, 只动支点哪一边（1 上面，-1 下面，0 整个）]
 const MOVES = {
   paw: [swing(.36, 2.1, 1.7), 2, -1, 1], paw2: [swing(.36, 2.1, 1.7), 2, -.74, 1], star: [swing(.15, 1.5, 2), 1.8, -1, 1], block: [swing(.10, 2.4, 2.8), 1.4, -1, 1], camera: [hop(.007, 2, .13), .5, -1, 0],
-  succulent0: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent1: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent2: [sway(.20, 2.4, 3), 1.2, -.1, 1], planter: [sway(.13, .8, 1), 3, -.5, 1], plant: [sway(.13, .8, 1), 3, -.5, 1], // 吊兰先不晃：它挡在相机和书前面，掰底图会把后面的东西一起拉歪
+  succulent0: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent1: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent2: [sway(.20, 2.4, 3), 1.2, -.1, 1], planter: [sway(.13, .8, 1), 3, -.5, 1], plant: [sway(.13, .8, 1), 3, -.5, 1], // 窗边那盆吊兰不晃：它还在底图里，掰它会把后面的东西一起拉歪。书架上那盆在 vine.js
   speaker1: [squash(.09), 1, -1, 1], speaker2: [squash(.09), 1, -1, 1], ...Object.fromEntries([...Array(8)].map((_, i) => ["bin" + i, [rattle(.028), .8, -1, 0]])),
   plush: [squash(.24), 1.6, -1, 1], pillow0: [squash(.17), 1.3, -1, 1], pillow1: [squash(.22), 1.3, -1, 1], cushion: [squash(.17), 1.3, -1, 1], starcushion: [squash(.20), 1.3, -1, 1], duvet: [squash(.07), 1.2, -1, 1], mug: [swing(.12, 2.6, 3), 1.1, -1, 1],
   photo0: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo1: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo2: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo3: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], umbrella: [sway(.10, 1.2, 1.4), 2.4, -.2, 1], headphones: [swing(.07, 2.8, 2.6), 1.4, -1, 1], gift: [rattle(.055, .9), 1, -1, 1], exit: [swing(.05, 2, 2.4), 1.2, 1, 0],
@@ -41,7 +41,7 @@ const LAMPS = {
   nook: [[-.44, 1.035, 4.52], [1.05, .64, .62], [.10, .10, .15]], moonlight: [[-1.13, 1.25, 4.965], .25, [9, 8.4, 5.4]], sign: [[1.735, 1.868, .4], .15, [.05, .05, .05]],
   bulbs: [[-.44, 1.445, 5.02], [.86, .075, .06], [0, 0, 0], 3],
 };
-const IDLE = ["paw", "paw2", "plush", "gift", "ramen", "cat", "dragon", "planter", "plant", "slippers", "photo1", "figure", "headphones", "star", "succulent0", "succulent1"];
+const IDLE = ["paw", "paw2", "plush", "gift", "ramen", "cat", "dragon", "planter", "plant", "slippers", "photo1", "figure", "headphones", "star", "succulent0", "succulent1", "vine0"];
 
 // 玩偶睁开的眼睛
 const EYES = shared => world(LIT + /* glsl */ `
@@ -262,6 +262,7 @@ export class Toys {
       return;
     }
     if (k === "figure") { this.twirl = 0; return; }
+    if (k === "vine0") { this.stage.vine?.push(); return; }
     if (MOVES[k]) this.bend(k, boxes[k], MOVES[k]);
   }
   bend(k, [x, y, z, a, b, c], [pose, dur, pivot, side]) {
@@ -281,7 +282,6 @@ export class Toys {
       B.value[s.i].set(1 / (s.w * s.room + .012), 1 / (s.h * s.room * .92 + .012), s.pivot, -up);
       C.value[s.i].set(c / sx - 1, -n / sy, n / sx + lean * q, c / sy - 1);
       D.value[s.i] = s.side;
-      if (k === "vine0") this.stage.shelf?.vine.material.uniforms.uMove.value[0].set(1, 0, 0, 0, 0, 1, 0, 0, 0, lean * q, 1, -lean * q * (boxes.vine0[1] + s.pivot), 0, 0, 0, 1); // 书前面那层叶子跟着一起摆
       if (end) { A.value[s.i].w = 0; this.acts.delete(k); }
     }
     this.desk.visible = this.jumps.has("piece0");
@@ -380,7 +380,8 @@ export class Toys {
     s.uRoom.value = lerp(1, .11, this.dark);
 
     // 指着的东西亮一点
-    const prop = this.hot ? PROPS.indexOf(this.hot) : -1, want = this.hot && prop < 0 ? 1 : 0;
+    const prop = this.hot ? PROPS.indexOf(this.hot) : -1, own = this.hot === "vine0" && !!stage.vine, want = this.hot && prop < 0 && !own ? 1 : 0;
+    if (stage.vine) stage.vine.hot = own;
     this.hotId.value = prop > 0 ? prop : -1;
     if (want && this.lastHot !== this.hot) {
       this.lastHot = this.hot; this.warm = 0;

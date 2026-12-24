@@ -229,13 +229,13 @@ export class Loader {
   }
 
   /** folders 按顺序试，前一个没有就用后一个 */
-  async texture(name, { folders = [""], guess = 200000, red = false } = {}) {
+  async texture(name, { folders = [""], guess = 200000, red = false, mip = false } = {}) {
     const { ext } = await early;
     let raw;
     for (const [i, f] of folders.entries()) {
       try { raw = await this.bytes(`${f}${name}.${ext}`, guess); break; } catch (e) { if (i === folders.length - 1) throw e; }
     }
-    const t = bitmapTexture(await bitmap(new Blob([raw], { type: `image/${ext}` }), RAW));
+    const t = bitmapTexture(await bitmap(new Blob([raw], { type: `image/${ext}` }), RAW), mip);
     if (red) t.format = THREE.RedFormat; // 灰度图只占四分之一显存
     return t;
   }
