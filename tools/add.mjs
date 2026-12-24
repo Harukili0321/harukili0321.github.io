@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { find } from "./covers.js";
+import { cutout } from "./cutout.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), SITE = "https://harukili0321.github.io";
 const args = process.argv.slice(2), flag = n => args.includes(n), windows = process.platform === "win32", quiet = flag("--yes") || flag("--no-push");
@@ -103,9 +104,23 @@ async function planImage(file) {
   const raw = path.extname(file).toLowerCase(), ext = raw === ".jpeg" ? ".jpg" : raw, buf = await clean(fs.readFileSync(file), ext), dir = at("public/img"), cover = await keep(buf);
   if (buf.length > 90e6) stop(`${path.basename(file)} 太大了（${(buf.length / 1e6).toFixed(0)} MB），GitHub 单个文件最多 100 MB。`);
   const twin = fs.existsSync(dir) && fs.readdirSync(dir).find(f => { const s = fs.statSync(path.join(dir, f)); return s.isFile() && s.size === buf.length && fs.readFileSync(path.join(dir, f)).equals(buf); });
-  if (twin) return { kind: "image", same: true, name: twin, title: json("src/captions.json", {})[twin] ?? "", cover, url: `${SITE}/img/${encodeURIComponent(twin)}` }; // 传过的图不重复传，但可以改名
+  if (twin) return { kind: "image", same: true, name: twin, title: json("src/captions.json", {})[twin] ?? "", buf, whole: cover, cover, url: `${SITE}/img/${encodeURIComponent(twin)}` }; // 传过的图不重复传，但可以改名、重新选要不要抠
   const { slug, title } = naming(path.basename(file, path.extname(file)), "pic"), name = vacant("public/img", slug, ext);
-  return { kind: "image", name, title, buf, cover, url: `${SITE}/img/${name}` };
+  return { kind: "image", name, title, buf, whole: cover, cover, url: `${SITE}/img/${name}` };
+}
+
+// ---- 白底图抠成透明底，投影时人物直接浮在空中。抠好的存进 public/holo；选了用原图的记在 src/plain.json
+const holo = p => `public/holo/${path.parse(p.name).name}.webp`;
+let line = Promise.resolve();
+/** 一张张来，算过的不重算。返回几种选择，第一种是推荐的 */
+function trim(p) {
+  return p.trimmed ??= line = line.then(async () => {
+    const r = await cutout(p.buf).catch(() => ({ cut: null })), whole = { key: p.whole, label: "用原图" }, list = [], old = p.same && fs.existsSync(at(holo(p))) ? fs.readFileSync(at(holo(p))) : null;
+    p.white = r.white || !!old;
+    if (old) list.push({ key: await keep(old), label: "现在用的" });
+    if (r.cut && !old?.equals(r.cut)) list.push({ key: await keep(r.cut), label: "抠掉白底" });
+    return list.length ? (p.same && json("src/plain.json", []).includes(p.name) ? [whole, ...list] : [...list, whole]) : [whole];
+  });
 }
 
 // ---- 歌：清掉附加信息，过大的或浏览器放不了的转成 AAC，封面单独存
@@ -287,6 +302,21 @@ async function publish(plans, tell) {
     for (const p of pics) p.renamed = p.same && p.title !== (old[p.name] ?? "");
     for (const p of pics) if (p.title) now[p.name] = p.title; else delete now[p.name];
     if (JSON.stringify(old) !== JSON.stringify(now)) { save("src/captions.json", now); paths.add("src/captions.json"); }
+    const was = json("src/plain.json", []), plain = new Set(was);
+    for (const p of pics) {
+      const f = holo(p), cut = p.cover === p.whole ? null : await art.get(p.cover).full();
+      if (cut) plain.delete(p.name); else if (p.white) plain.add(p.name);
+      if (!cut || (fs.existsSync(at(f)) && fs.readFileSync(at(f)).equals(cut))) continue;
+      fs.mkdirSync(at("public/holo"), { recursive: true });
+      fs.writeFileSync(at(f), cut);
+      paths.add(f);
+      p.recut = p.same;
+    }
+    if (JSON.stringify(was) !== JSON.stringify([...plain])) {
+      for (const p of pics) if (p.same && was.includes(p.name) !== plain.has(p.name)) p.recut = true;
+      save("src/plain.json", [...plain]);
+      paths.add("src/plain.json");
+    }
   }
   for (const p of songs) { tell(`正在处理《${p.title}》`); for (const f of await addSong(p)) paths.add(f); }
   for (const p of pages) { tell(`正在给《${p.title}》录预告`); for (const f of await addPage(p)) paths.add(f); }
@@ -294,8 +324,8 @@ async function publish(plans, tell) {
   if (flag("--no-push")) return true;
   tell("正在上传");
   await git("add", "--", ...paths);
-  const added = songs.filter(p => !p.same), renamed = [...pics, ...songs].filter(p => p.renamed), dressed = songs.filter(p => p.same && p.cover !== p.had);
-  const what = [fresh.length && `图库加 ${fresh.length} 张图`, added.length && `加 ${added.length} 首歌`, renamed.length && `改 ${renamed.length} 个名字`, dressed.length && `换 ${dressed.length} 张封面`, ...pages.map(p => `加网页《${p.title}》`)].filter(Boolean).join("，");
+  const added = songs.filter(p => !p.same), renamed = [...pics, ...songs].filter(p => p.renamed), dressed = songs.filter(p => p.same && p.cover !== p.had), recut = pics.filter(p => p.recut);
+  const what = [fresh.length && `图库加 ${fresh.length} 张图`, added.length && `加 ${added.length} 首歌`, renamed.length && `改 ${renamed.length} 个名字`, dressed.length && `换 ${dressed.length} 张封面`, recut.length && `重新抠 ${recut.length} 张图`, ...pages.map(p => `加网页《${p.title}》`)].filter(Boolean).join("，");
   await git("commit", "-m", `feat: ${what}`, "--", ...paths);
   for (let i = 0; ; i++) {
     try {
@@ -381,7 +411,7 @@ main { display: grid; gap: 34px; max-width: 980px; }
 .seek > * { animation: seek .8s ease-in-out infinite alternate; }
 @keyframes seek { to { opacity: .4; } }
 .strip { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
-.pick { width: 60px; height: 60px; padding: 0; border: 0; display: grid; place-items: center; background: #221a4a; color: #b9a8ff; cursor: pointer; opacity: .6; transition: opacity .15s; }
+.pick { width: 60px; height: 60px; padding: 0; border: 0; display: grid; grid-template: 100% / 100%; place-items: center; background: #221a4a; color: #b9a8ff; cursor: pointer; opacity: .6; transition: opacity .15s; }
 .pick img, .pick b { width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; }
 .pick b { background: linear-gradient(135deg, #2a1c5e, #8d6cf0); color: #f6f1ff; font: 32px/1 "HK Display", sans-serif; }
 .pick svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
@@ -417,9 +447,20 @@ const rows = items.map((p, i) => {
   const me = { name, by, cover: p.cover }, art = el("div", { className: "art" }), strip = el("div", { className: "strip" });
   const face = key => key ? el("img", { src: "pic/" + key, alt: "" }) : el("b", { textContent: [...(name.value.trim() || "♪")][0] });
   const paint = () => { art.replaceChildren(face(me.cover)); for (const b of strip.children) if (b.dataset.key !== undefined) b.setAttribute("aria-pressed", b.dataset.key === me.cover); };
-  me.row = el("div", { className: "item" }, art, el("div", {}, name, ...(song ? [by, strip] : []), warn), x);
+  me.row = el("div", { className: "item" }, art, el("div", {}, name, ...(song ? [by] : []), strip, warn), x);
   x.onclick = () => { me.row.remove(); me.gone = true; if (rows.every(r => r.gone)) window.close(); };
   main.append(me.row);
+  if (p.kind === "image") { // 白底图：抠好的和原图，点哪张用哪张
+    let chosen = false;
+    paint();
+    me.busy = fetch("trim/" + i, { method: "POST" }).then(r => r.json()).then(list => {
+      if (list.length < 2) return;
+      if (!chosen) me.cover = list[0].key;
+      strip.replaceChildren(...list.map(c => { const b = el("button", { type: "button", className: "pick", title: c.label, ariaLabel: c.label, onclick() { me.cover = c.key; chosen = true; paint(); } }, face(c.key)); b.dataset.key = c.key; return b; }));
+      paint();
+    }).catch(() => {}).finally(() => { me.busy = null; });
+    me.settle = () => me.busy;
+  }
   if (!song) { paint(); return me; }
 
   // 封面：歌里带的、曲库里找到的、按歌名画的、自己选的，点哪张用哪张
@@ -471,10 +512,10 @@ main.addEventListener("keydown", e => { if (e.key !== "Enter" || e.isComposing |
 go.onclick = async () => {
   if (!boxes().every(b => b.reportValidity())) return;
   const waiting = rows.filter(r => !r.gone && r.settle).map(r => r.settle()).filter(Boolean);
-  if (waiting.length) { // 封面还没找完就点了发布，等它一下
+  if (waiting.length) { // 封面还没找完、图还没抠完就点了发布，等它一下
     root.className = "busy";
-    say.textContent = "正在找封面";
-    await Promise.race([Promise.all(waiting), new Promise(r => setTimeout(r, 9000))]);
+    say.textContent = rows.some(r => !r.gone && r.by && r.busy) ? "正在找封面" : "正在抠图";
+    await Promise.race([Promise.all(waiting), new Promise(r => setTimeout(r, 9000 + 2500 * waiting.length))]);
   }
   fetch("go", { method: "POST", body: JSON.stringify(rows.map((r, i) => r.gone ? null : { i, title: r.name.value.trim(), artist: r.by ? r.by.value.trim() : "", cover: r.cover }).filter(Boolean)) });
 };
@@ -515,6 +556,8 @@ async function form(plans, trouble) {
       body(q).then(b => { s.writeHead(204).end(); if (state.phase === "form") decided(JSON.parse(b)); });
     } else if (what === "find" && q.method === "POST" && plans[+i]?.kind === "song") {
       body(q).then(b => { const { title, artist } = JSON.parse(b); return lookup(plans[+i], title, artist); }).then(r => give("application/json", JSON.stringify(r)), () => s.writeHead(500).end());
+    } else if (what === "trim" && q.method === "POST" && plans[+i]?.kind === "image") {
+      trim(plans[+i]).then(r => give("application/json", JSON.stringify(r)), () => s.writeHead(500).end());
     } else if (what === "own" && q.method === "POST") {
       body(q).then(keep).then(k => give("text/plain", k), () => s.writeHead(415).end());
     } else if (what === "pic") { const a = art.get(i); if (a) give("image/webp", a.small); else s.writeHead(404).end(); }
@@ -562,8 +605,8 @@ async function main() {
   if (!quiet) {
     ui = await form(plans, skipped.length ? "跳过：" + skipped.join("；") : "");
     if (!ui.picked?.length) { console.log("没有发布。"); await ui.close(); return; }
-    plans = ui.picked.map(({ i, title, artist, cover }) => Object.assign(plans[i], { title: title || (plans[i].kind === "image" ? "" : plans[i].title) }, plans[i].kind === "song" ? { artist, cover: art.has(cover) ? cover : "" } : {}));
-  } else for (const p of plans.filter(p => p.kind === "song" && !p.cover)) { // 没人看着的时候，有把握才用
+    plans = ui.picked.map(({ i, title, artist, cover }) => Object.assign(plans[i], { title: title || (plans[i].kind === "image" ? "" : plans[i].title) }, plans[i].kind === "song" ? { artist } : {}, plans[i].kind === "page" ? {} : { cover: art.has(cover) ? cover : plans[i].whole ?? "" }));
+  } else for (const p of plans) if (p.kind === "image") p.cover = (await trim(p))[0].key; else if (p.kind === "song" && !p.cover) { // 没人看着的时候，有把握才用
     const r = await lookup(p, p.title, p.artist), top = r.list[0];
     p.title ||= r.title;
     p.artist ||= (top?.sure && top.artist) || r.artist || "";

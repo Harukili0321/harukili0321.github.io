@@ -115,7 +115,7 @@ async function handleCopy(btn, text, label) {
 }
 
 function viewerSrc(item) {
-  return item.cut || item.url;
+  return item.full || item.url;
 }
 
 function preload(index) {
@@ -170,7 +170,7 @@ function showItem(index) {
   resetCopyButton(vCopyMd);
 
   if (isCut) {
-    vThumb.src = item.cut;
+    vThumb.src = item.full;
     vThumb.alt = alt;
     vFull.hidden = true;
     vFull.removeAttribute("src");

@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
+import { cutout } from "./cutout.js";
 
 const VIRTUAL_ID = "virtual:gallery";
 const RESOLVED_ID = "\0" + VIRTUAL_ID;
@@ -64,148 +65,6 @@ function readCaptions(captionsPath) {
   }
 }
 
-// 背景里有多大比例离画面内容超过 far 个像素：真正的白底有大片空白，白框和白线没有
-function openShare(bg, tw, th, far) {
-  const d = new Uint16Array(tw * th);
-  let n = 0, open = 0;
-  const near = (i, j) => { if (d[j] + 1 < d[i]) d[i] = d[j] + 1; };
-  for (let i = 0; i < d.length; i++) {
-    d[i] = bg[i] ? 60000 : 0;
-    if (i % tw) near(i, i - 1);
-    if (i >= tw) near(i, i - tw);
-  }
-  for (let i = d.length - 1; i >= 0; i--) {
-    if (i % tw < tw - 1) near(i, i + 1);
-    if (i + tw < d.length) near(i, i + tw);
-    if (bg[i]) { n++; if (d[i] > far) open++; }
-  }
-  return n ? open / n : 0;
-}
-
-// 从顶边及左右上 45% 泛洪抠出白底，柔化 1px 边缘并压暗 2-3px 白边
-async function buildAutoCut(buf) {
-  const { data, info } = await sharp(buf)
-    .rotate()
-    .resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true })
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-
-  const tw = info.width;
-  const th = info.height;
-  const total = tw * th;
-  const bg = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-
-  const isNearWhite = idx => {
-    const p = idx * 4;
-    if (data[p + 3] < 16) return true;
-    const r = data[p], g = data[p + 1], b = data[p + 2];
-    const min = r < g ? (r < b ? r : b) : (g < b ? g : b);
-    const max = r > g ? (r > b ? r : b) : (g > b ? g : b);
-    return min >= 238 && max - min < 12;
-  };
-
-  const seed = idx => {
-    if (bg[idx] || !isNearWhite(idx)) return;
-    bg[idx] = 1;
-    queue[tail++] = idx;
-  };
-
-  for (let x = 0; x < tw; x++) seed(x);
-  const sideLimit = Math.min(th, Math.ceil(th * 0.45));
-  for (let y = 1; y < sideLimit; y++) {
-    seed(y * tw);
-    seed(y * tw + tw - 1);
-  }
-
-  while (head < tail) {
-    const idx = queue[head++];
-    const x = idx % tw;
-    const y = (idx - x) / tw;
-    if (x > 0) seed(idx - 1);
-    if (x + 1 < tw) seed(idx + 1);
-    if (y > 0) seed(idx - tw);
-    if (y + 1 < th) seed(idx + tw);
-  }
-
-  const ratio = tail / total;
-  if (ratio < 0.08 || ratio > 0.92) return null;
-  if (openShare(bg, tw, th, 40) < 0.05) return null; // 只有一圈白框、几条白线的不是白底图，抠了会伤到画面
-
-  // 3x3 高斯柔化（约 1px）
-  const alpha = new Float32Array(total);
-  for (let y = 0; y < th; y++) {
-    const y0 = y > 0 ? y - 1 : 0;
-    const y2 = y + 1 < th ? y + 1 : th - 1;
-    for (let x = 0; x < tw; x++) {
-      const x0 = x > 0 ? x - 1 : 0;
-      const x2 = x + 1 < tw ? x + 1 : tw - 1;
-      const fg = (px, py) => (bg[py * tw + px] ? 0 : 1);
-      alpha[y * tw + x] = (
-        fg(x0, y0) + 2 * fg(x, y0) + fg(x2, y0) +
-        2 * fg(x0, y) + 4 * fg(x, y) + 2 * fg(x2, y) +
-        fg(x0, y2) + 2 * fg(x, y2) + fg(x2, y2)
-      ) / 16;
-    }
-  }
-
-  // 计算前景到背景的 1-3px 边界距离，压暗残留白边防止暗底出现白晕
-  const dist = new Uint8Array(total);
-  dist.fill(4);
-  for (let i = 0; i < total; i++) {
-    if (bg[i]) dist[i] = 0;
-  }
-  for (let ring = 1; ring <= 3; ring++) {
-    const prev = ring - 1;
-    for (let y = 0; y < th; y++) {
-      for (let x = 0; x < tw; x++) {
-        const i = y * tw + x;
-        if (dist[i] !== 4) continue;
-        if (
-          (x > 0 && dist[i - 1] === prev) ||
-          (x + 1 < tw && dist[i + 1] === prev) ||
-          (y > 0 && dist[i - tw] === prev) ||
-          (y + 1 < th && dist[i + tw] === prev)
-        ) {
-          dist[i] = ring;
-        }
-      }
-    }
-  }
-
-  const out = Buffer.from(data);
-  const fringeScale = [0, 0.42, 0.68, 0.86];
-  for (let i = 0; i < total; i++) {
-    const p = i * 4;
-    const a = alpha[i];
-    if (a <= 0) {
-      out[p] = 0;
-      out[p + 1] = 0;
-      out[p + 2] = 0;
-      out[p + 3] = 0;
-      continue;
-    }
-    const d = dist[i];
-    if (d >= 1 && d <= 3) {
-      const r = out[p], g = out[p + 1], b = out[p + 2];
-      const min = r < g ? (r < b ? r : b) : (g < b ? g : b);
-      const whiteness = (min / 255) * (min / 255);
-      const factor = 1 - (1 - fringeScale[d]) * (0.45 + 0.55 * whiteness);
-      out[p] = Math.round(r * factor);
-      out[p + 1] = Math.round(g * factor);
-      out[p + 2] = Math.round(b * factor);
-    }
-    out[p + 3] = Math.round(out[p + 3] * a);
-  }
-
-  return sharp(out, { raw: { width: tw, height: th, channels: 4 } })
-    .webp({ quality: 85 })
-    .toBuffer();
-}
-
 async function analyzeAndEncode(buf, ext) {
   const hash8 = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 8);
   const maybeAnim = ANIM_EXT.has(ext);
@@ -246,7 +105,7 @@ async function analyzeAndEncode(buf, ext) {
   }
   const white = nearWhite / edgeCount >= 0.5;
 
-  return { hash8, w, h, bytes: buf.length, color, white, thumbBuf, autoCutChecked: false, autoCutBuf: null };
+  return { hash8, w, h, bytes: buf.length, color, white, thumbBuf };
 }
 
 function hexToRgbTriplet(hex) {
@@ -290,7 +149,7 @@ function renderStaticList(items) {
 export default function gallery() {
   let root = process.cwd();
   // 按内容哈希缓存转码结果，进程生命周期内每张图只编码一次
-  const encodedByDigest = new Map();
+  const encodedByDigest = new Map(), smallByDigest = new Map();
   let cachePromise = null;
 
   function dropCache() {
@@ -302,6 +161,8 @@ export default function gallery() {
     const holoDir = path.join(root, "public", "holo");
     const captionsPath = path.join(root, "src", "captions.json");
     const captions = readCaptions(captionsPath);
+    let plain = new Set(); // 发布时选了用原图的
+    try { plain = new Set(JSON.parse(fs.readFileSync(path.join(root, "src", "plain.json"), "utf8"))); } catch { /* 还没有 */ }
     const captionOrder = new Map(Object.keys(captions).map((k, i) => [k, i]));
     const gitTimes = readGitAddedTimes(root);
 
@@ -362,20 +223,20 @@ export default function gallery() {
         white: info.white,
       };
 
-      if (info.white) {
-        const handCutFile = `${id}.webp`;
-        if (fs.existsSync(path.join(holoDir, handCutFile))) {
-          item.cut = "/holo/" + encodeURIComponent(handCutFile);
-        } else {
-          if (!info.autoCutChecked) {
-            info.autoCutBuf = await buildAutoCut(buf);
-            info.autoCutChecked = true;
-          }
-          if (info.autoCutBuf) {
-            const cutPath = `/img/t/${slug}-${info.hash8}-cut.webp`;
-            thumbs.set(cutPath, info.autoCutBuf);
-            item.cut = cutPath;
-          }
+      // 投影用的透明底：发布时抠好的在 public/holo；没经过发布工具的（比如直接在 GitHub 上传）现在按颜色抠
+      if (!plain.has(file)) {
+        const hand = path.join(holoDir, `${id}.webp`);
+        let cut = null;
+        if (fs.existsSync(hand)) { cut = fs.readFileSync(hand); item.full = "/holo/" + encodeURIComponent(`${id}.webp`); }
+        else if (info.white) {
+          if (info.auto === undefined) info.auto = (await cutout(buf)).cut;
+          if ((cut = info.auto)) thumbs.set(item.full = `/img/t/${slug}-${info.hash8}-full.webp`, cut);
+        }
+        if (cut) { // 墙上挂小图，点开才换大的
+          const sum = crypto.createHash("sha256").update(cut).digest("hex").slice(0, 8);
+          if (!smallByDigest.has(sum)) smallByDigest.set(sum, await sharp(cut).resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer());
+          item.cut = `/img/t/${slug}-${sum}-cut.webp`;
+          thumbs.set(item.cut, smallByDigest.get(sum));
         }
       }
 
@@ -413,13 +274,14 @@ export default function gallery() {
       const holoDir = path.resolve(root, "public", "holo");
       const captionsPath = path.resolve(root, "src", "captions.json");
 
-      server.watcher.add([imgDir, holoDir, captionsPath]);
+      const plainPath = path.resolve(root, "src", "plain.json");
+      server.watcher.add([imgDir, holoDir, captionsPath, plainPath]);
 
       const onWatchChange = changed => {
         const resolved = path.resolve(changed);
         const inImg = resolved === imgDir || resolved.startsWith(imgDir + path.sep);
         const inHolo = resolved === holoDir || resolved.startsWith(holoDir + path.sep);
-        if (!inImg && !inHolo && resolved !== captionsPath) return;
+        if (!inImg && !inHolo && resolved !== captionsPath && resolved !== plainPath) return;
         dropCache();
         const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
         if (mod) server.moduleGraph.invalidateModule(mod);

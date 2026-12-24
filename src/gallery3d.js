@@ -105,12 +105,12 @@ class Card {
     try { this.small = await picture(this.p.cut ?? this.p.thumb); this.u.tMap.value ??= this.small; } catch (e) { console.warn(e); }
   }
 
-  /** 当前张换成原图；抠图版本身就是大图 */
+  /** 当前张换成大图 */
   async sharpen(on) {
-    if (on && !this.big && !this.p.cut) {
+    if (on && !this.big) {
       this.big = "wait";
       try {
-        const t = await picture(this.p.url);
+        const t = await picture(this.p.cut ? this.p.full : this.p.url);
         if (this.big !== "wait") { t.dispose(); return; }
         this.big = t;
         this.u.tMap.value = t;
