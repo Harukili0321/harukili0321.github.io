@@ -455,11 +455,11 @@ function wire(canvas) {
         stage.hover(null);
         canvas.style.cursor = "grabbing";
       }
-      if (hold.mode === "pet") { // 来回蹭是摸头；从她头上一直往外划，是想转身
+      if (hold.mode === "pet") { // 手还在她头上就是摸头；一直划到头外面，是想转身
         const far = Math.hypot(dx, dy);
         hold.far = Math.max(hold.far ?? 0, far);
         if (hold.far - far > 12) hold.rub = true;
-        if (hold.rub || far < (e.pointerType === "touch" ? 56 : 120)) {
+        if (hold.rub || far < (e.pointerType === "touch" ? 56 : 120) || stage.pick(e.clientX, e.clientY)?.part === "head") {
           if (hold.moved) stage.neko.stroke(Math.hypot(e.clientX - hold.px, e.clientY - hold.py));
           hold.px = e.clientX; hold.py = e.clientY;
           return;
@@ -629,8 +629,8 @@ addEventListener("hashchange", route);
       if (!quiet) return;
       const p = neko.mesh.visible && !shown && neko.above(stage.camera);
       if (!p || performance.now() > quiet) { quiet = 0; meow.classList.remove("on"); return; }
-      const w = meow.offsetWidth / 2 + 10;
-      meow.style.transform = `translate(${Math.round(Math.min(innerWidth - w, Math.max(w, p[0])))}px, ${Math.round(Math.max(96, p[1]))}px)`;
+      const w = meow.offsetWidth / 2 + 10, top = $("tools").getBoundingClientRect().bottom + meow.firstElementChild.offsetHeight + 6; // 别盖住右上角的歌名和按钮
+      meow.style.transform = `translate(${Math.round(Math.min(innerWidth - w, Math.max(w, p[0])))}px, ${Math.round(Math.max(top, p[1]))}px)`;
     };
     follow();
     stage.run();

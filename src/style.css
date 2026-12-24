@@ -194,6 +194,8 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 
 /* 手机横屏：文字压成一行，别压到显示器 */
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  #meow { font-size: 19px; }
+  #meow span { padding: 7px 16px 15px; }
   :root { --edge: 14px; --lean: 8px; }
   h1, main h2 { font-size: 26px; }
   #tools { gap: 20px; font-size: 22px; }

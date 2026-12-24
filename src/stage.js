@@ -108,6 +108,7 @@ export class Stage {
     this.tag = tag;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false, depth: false });
     this.renderer.setClearColor(0x05070b, 1);
+    canvas.addEventListener("webglcontextrestored", () => location.reload()); // 显卡重启、手机切走太久，画面会被清空；图传上去就没留底，重新进屋最省事
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // 查错要等显卡把手头的活干完，正式版里不查，画面不停顿
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera();
@@ -481,7 +482,7 @@ export class Stage {
   pick(px, py) {
     this.ray.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2), this.camera);
     if (this.shelf?.open >= 0) return this.shelf.touch(this.ray) ? { name: "volume" } : null;
-    const all = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).filter(({ object: o, point, uv }) => (o.name === "card" ? o.visible && this.gallery.within(point) : o.name !== "neko" || (o.visible && this.neko.touch(uv))));
+    const all = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).filter(({ object: o, point, uv }) => (o.name === "card" ? o.visible && this.gallery.within(point) : o.name === "neko" ? o.visible && this.neko.touch(uv) : o.userData.k !== "figure" || this.gallery.hush < .5)); // 小投影熄着的时候点不到
     const h = all.find(x => x.object.name === "neko" && this.neko.onArm(x.uv)) ?? all.find(x => !x.object.userData.last) ?? all[0]; // 她搭在机箱上的手臂画在最前面；地面、窗户这种大块的，最后才轮到
     const b = !this.gallery.on && this.shelf?.hit(this.ray.ray);
     if (b && (!h || b[1] < h.distance || h.object.userData.last) && this.clear(b)) return { name: "book", i: b[0] };
@@ -557,7 +558,7 @@ export class Stage {
     this.holo.update(t, on ? dt : 0, cam);
     this.guide.update(t, dt, on);
     this.dial.update(dt, on, this.twist || 0);
-    this.gallery.hush = this.neko.by === "corner" ? this.neko.k : 0;
+    this.gallery.hush = this.neko.name === "corner" ? this.neko.k : 0;
     this.gallery.update(t, dt, on, { ...this.base, a: innerWidth / innerHeight, px: this.px });
     this.shelf?.update(t, dt, { ...this.base, a: innerWidth / innerHeight });
     this.toys?.update(t, dt, px);
