@@ -3,7 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { City } from "./city.js";
 import { Gallery, YAW } from "./gallery3d.js";
-import { FONT, Loader, stream, world } from "./gl.js";
+import { canvas, FONT, LIT, Loader, MIX, stream, world } from "./gl.js";
 import { Hologram } from "./hologram.js";
 import { Look } from "./look.js";
 import { Post } from "./post.js";
@@ -12,30 +12,58 @@ import { Monitor } from "./screen.js";
 
 // 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
 // 把底图按原来的机位投回去：原地转身时严丝合缝，小幅平移时有真实的前后遮挡
-const ROOM = /* glsl */ `
+const BENDS = 4, LAMPS = 8;
+const ROOM = LIT + /* glsl */ `
 uniform sampler2D tBase, tTint, tTv, tLamp, tGal;   // uSplit 为 1 时底图拆成两张：tBase 只有亮度，tTint 是颜色
-uniform vec3 uEye, uF, uR, uU, uTv, uGal, uPc, uA, uB, uC; uniform vec4 uRect;
-uniform float uTime, uNeon, uHolo, uFlash, uSky, uShow, uDim, uBeat, uFine, uSplit;
-// 机箱和键盘的灯光：颜色沿着机箱流动，离得越远越均匀，墙上不会出现彩虹条纹
-vec3 rgbAt(vec3 p) {
-  vec3 d = p - uPc;
-  float r = length(d), s = .5 + .5 * sin(uTime * .55 + dot(d, vec3(3.4, 6.2, 1.8)) / (1. + r * 1.6));
-  return s < .5 ? mix(uA, uB, s * 2.) : mix(uB, uC, s * 2. - 1.);
+uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uBendA[${BENDS}], uBendB[${BENDS}], uBendC[${BENDS}], uHotA, uHotB, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit, uBendD[${BENDS}];
+/** 视线 d 落在一张正对镜头的平面上的哪儿。a：平面中心的方向，和离镜头多远 */
+vec3 onto(vec3 d, vec4 a, out vec3 R, out vec3 U) {
+  R = normalize(vec3(-a.z, 0., a.x)); U = cross(R, a.xyz);
+  float k = dot(d, a.xyz);
+  vec3 h = d * (a.w / max(k, 1e-4));
+  return vec3(dot(h, R), dot(h, U), step(0., k));
 }
 void main() {
-  vec3 d = vW - uEye;
+  vec3 d = vW - uEye, R, U;
+  float hot = vUv.y;                              // 指着的东西亮一点
+  if (uHotB.z > 0.) { vec3 q = onto(d, uHotA, R, U); hot = max(hot, q.z * uHotB.z * (1. - smoothstep(.45, 1.05, length(q.xy * uHotB.xy)))); }
+  for (int i = 0; i < ${BENDS}; i++) {            // 底图里的东西被碰到了：把取样的方向掰一掰，看上去就是它自己在晃
+    if (uBendA[i].w <= 0.) continue;
+    vec3 q = onto(d, uBendA[i], R, U);
+    float m = q.z * (1. - smoothstep(.62, 1., length(q.xy * uBendB[i].xy)));
+    if (abs(uBendD[i]) > .5) m *= smoothstep(0., .03, (q.y - uBendB[i].z) * uBendD[i]);   // 花盆不动，只有叶子动
+    q.xy += m * (mat2(uBendC[i]) * vec2(q.x, q.y - uBendB[i].z) + vec2(0., uBendB[i].w));
+    if (m > 0.) d = uBendA[i].xyz * uBendA[i].w + R * q.x + U * q.y;
+  }
   vec2 uv = (vec2(dot(d, uR), dot(d, uU)) / dot(d, uF) - uRect.xz) / (uRect.yw - uRect.xz);
   uv.y = 1. - uv.y;
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   vec3 e = uFine > .5 ? fine(tBase, uv, dx, dy) : texture(tBase, uv).rgb;
   if (uSplit > .5) e = join(e.r, texture(tTint, uv).rg);
-  vec3 c = hdr(e), k = hdr(uFine > .5 ? fine(tLamp, uv, dx, dy) : texture(tLamp, uv).rgb);
-  c *= 1. + uFlash * uSky * vec3(.9, 1.5, 2.1);
-  c += hdr(texture(tTv, uv).rgb) * uTv;
-  k.r *= .75 / (1. + k.r * .13);   // 灯管本身很亮，压一压，牌子的底板才不会一片通红
-  c += vec3(1., .012, .008) * k.r * uNeon + vec3(.10, .78, 1.) * k.g * uHolo + rgbAt(vW) * k.b * uBeat;   // 放歌时机箱灯跟着鼓点
-  c = c * uDim + hdr(texture(tGal, uv).rrr) * uGal;   // 打开图库时屋里的灯压暗，只剩投影的光
-  o = vec4(c * uShow, 1.);
+  vec3 dark = vec3(1.), base = hdr(e);   // 单独关掉的灯。w：1 圆的一团，2 方的一块，3 方的一块里只灭灯泡、不动墙
+  for (int i = 0; i < ${LAMPS}; i++) if (uLampAt[i].w > 0.) {
+    vec3 r = abs(vW - uLampAt[i].xyz) * uLampR[i];
+    float m = uLampAt[i].w > 1.5 ? smoothstep(1.05, .93, max(r.x, max(r.y, r.z))) : exp(-dot(r, r));
+    if (uLampAt[i].w > 2.5) base = mix(base, min(base, vec3(.26, .15, .30)), m * (1. - uLampK[i].x)); else dark *= mix(vec3(1.), uLampK[i], m);
+  }
+  vec3 c = lit(dimmed(base, min(dark, 1.)), hdr(texture(tTv, uv).rgb), hdr(uFine > .5 ? fine(tLamp, uv, dx, dy) : texture(tLamp, uv).rgb), hdr(texture(tGal, uv).rrr).r, vW, uSky);
+  o = vec4(c * (1. + .42 * hot) * uShow, 1.);
+}`;
+// 从底图别处借一小块盖住原来的东西：取样时挪开 uShift，边上化开
+const PATCH = "uniform vec3 uShift, uLeast, uFrom, uFlat; uniform float uAlpha, uSoft;" + ROOM.replace("vec3 d = vW - uEye", "vec3 d = max(mix(vW, uFrom, uFlat) + uShift, uLeast) - uEye").replace("float hot = vUv.y;", "float hot = 0.;")
+  .replace("o = vec4(c * (1. + .42 * hot) * uShow, 1.);", "vec2 rim = min(vUv, 1. - vUv); float a = smoothstep(0., uSoft, rim.x) * smoothstep(0., uSoft, rim.y) * uAlpha; o = vec4(c * uShow * a, a);");
+// 桌上的东西有自己的模型，能真的挪动：id 是第几件，贴图还按原来的位置取
+const MOVES = 12;
+const MOVING = /* glsl */ `
+precision highp float;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix, uMove[${MOVES}]; uniform float uHotId;
+in vec3 position; in float id;
+out vec3 vW; out vec2 vUv; out vec3 vN;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.);
+  int i = int(id + .5);
+  vW = w.xyz; vN = vec3(0.); vUv = vec2(0., i > 0 && abs(id - uHotId) < .5 ? 1. : 0.);
+  gl_Position = projectionMatrix * viewMatrix * (uMove[i] * w);
 }`;
 
 // 机箱灯的几套配色，点机箱会换
@@ -48,6 +76,8 @@ const SCHEMES = [
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const SIDES = ["front", "right", "back", "left", "up", "down"];
+const vectors = (name, n) => ({ [name]: { value: [...Array(n)].map(() => new THREE.Vector4(0, 0, 0, 0)) } }); // 全 0 表示没用上
+const ones = n => [...Array(n)].map(() => new THREE.Vector3(1, 1, 1));
 const rest = ms => new Promise(r => setTimeout(r, ms));
 const file = path => `/room/${path}${__ROOM__}`; // 房间文件的网址都从这儿出（开场那几张在 index.html 里就开始下了）
 
@@ -59,10 +89,11 @@ function unpack(buf, at, n, step) {
 }
 
 export class Stage {
-  constructor(canvas, channels, { calm, lite, player }) {
+  constructor(canvas, channels, { calm, lite, player, tag }) {
     this.calm = calm;
     this.player = player;
     this.lite = lite;
+    this.tag = tag;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false, depth: false });
     this.renderer.setClearColor(0x05070b, 1);
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // 查错要等显卡把手头的活干完，正式版里不查，画面不停顿
@@ -93,6 +124,10 @@ export class Stage {
     this.zone = "front";
     this.shared = {
       uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
+      uRoom: { value: 1 },                   // 屋里的灯开着多少。下面几组由 toys.js 来填：掰弯哪几处、哪几盏灯关了、指着哪儿
+      ...vectors("uBendA", BENDS), ...vectors("uBendB", BENDS), ...vectors("uBendC", BENDS), uBendD: { value: Array(BENDS).fill(0) },
+      ...vectors("uLampAt", LAMPS), uLampK: { value: ones(LAMPS) }, uLampR: { value: ones(LAMPS) },
+      uHotA: { value: new THREE.Vector4(0, 0, 0, 0) }, uHotB: { value: new THREE.Vector4(0, 0, 0, 0) },
       uPc: { value: new THREE.Vector3(room.pc.m[12], room.pc.m[13], room.pc.m[14]) },
       ...Object.fromEntries(["uA", "uB", "uC"].map((k, i) => [k, { value: new THREE.Vector3(...SCHEMES[0][i]) }])),
     };
@@ -123,9 +158,9 @@ export class Stage {
       g.setAttribute("position", new THREE.BufferAttribute(unpack(buf, m.at, m.verts * 3, 3), 3, true));
       g.setIndex(new THREE.BufferAttribute(unpack(buf, m.at + m.verts * 6, m.tris * 3, 1), 1));
       const mat = world(ROOM, {
-        ...this.shared, uSplit: { value: 0 }, tTint: { value: null }, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
+        ...this.shared, ...(key === "fg" ? this.loose() : {}), uSplit: { value: 0 }, tTint: { value: null }, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
         uF: { value: new THREE.Vector3(...f.f) }, uR: { value: new THREE.Vector3(...f.r) }, uU: { value: new THREE.Vector3(...f.u) }, uRect: { value: new THREE.Vector4(...f.rect) },
-      }, { side: THREE.DoubleSide });
+      }, { side: THREE.DoubleSide, ...(key === "fg" ? { vertexShader: MOVING } : {}) });
       const mesh = new THREE.Mesh(g, mat);
       mesh.position.set(...m.lo);
       mesh.scale.set(...m.hi.map((h, i) => h - m.lo[i]));
@@ -155,6 +190,22 @@ export class Stage {
     return Promise.race([this.renderer.compileAsync(what, this.camera, this.scene), rest(2500)]);
   }
 
+  /** 会自己动的那一层：不跟着底图一起掰弯，每件东西各有一个矩阵 */
+  loose() { return { ...vectors("uBendA", BENDS), uHotB: { value: new THREE.Vector4(0, 0, 0, 0) }, uMove: { value: [...Array(MOVES)].map(() => new THREE.Matrix4()) }, uHotId: { value: -1 } }; }
+  /** 和某一面底图同样的材质，但是能动（垂在书前面的叶子） */
+  movable(key) { return world(ROOM, { ...this.meshes[key].material.uniforms, ...this.loose() }, { side: THREE.DoubleSide, vertexShader: MOVING }); }
+
+  /** 一块补丁，shape 是 [宽, 高]（米）或者现成的形状。shift 去多远的地方借，least 最多借到哪儿为止；flat 哪几个方向固定从 from 那里借；depth 为 false 时盖在模型上面 */
+  patch(key, shape, { shift = new THREE.Vector3(), least = new THREE.Vector3(-9, -9, -9), from = new THREE.Vector3(), flat = new THREE.Vector3(), depth = true, soft = .2 } = {}) {
+    const m = new THREE.Mesh(shape.isBufferGeometry ? shape : new THREE.PlaneGeometry(...shape), world(PATCH, {
+      ...this.meshes[key].material.uniforms, uShift: { value: shift }, uLeast: { value: least }, uFrom: { value: from }, uFlat: { value: flat }, uAlpha: { value: 1 }, uSoft: { value: soft },
+    }, {
+      ...MIX, depthTest: depth, side: THREE.DoubleSide,
+    }));
+    m.renderOrder = -2;
+    return m;
+  }
+
   fetchFace(key) {
     const folders = this.lite ? ["lo/"] : ["hi/", "lo/"];
     return Promise.all(["base", "tv", "lamp", "gal"].map(k => this.loader.texture(`${key}-${k}`, { folders, red: k === "gal" })));
@@ -181,6 +232,7 @@ export class Stage {
     }
     this.monitor.buildReel();
     await this.holo.prepare(this.monitor.channels.map(c => c.holo), g => this.compile(g));
+    await this.loadShelf();
     await this.refine().catch(e => console.warn(e));
     this.loader.worker?.stop();
   }
@@ -215,6 +267,29 @@ export class Stage {
       } catch (e) { fresh.forEach(([, t]) => t.dispose()); console.warn(e); } // 没下全就还用先前那套
     }
     if (spare > 40) this.city.sharpen(await get("city", "light", { format: THREE.RedFormat }), await get("city", "tint"));
+  }
+
+  /** 书架上的书名现场排，字体和书单也到这时才下 */
+  async loadShelf() {
+    try {
+      const { Shelf } = await import("./shelf.js"), shelf = new Shelf(this, this.tag);
+      await shelf.load(this.lite);
+      await this.compile(shelf.group);
+      this.scene.add(shelf.group);
+      this.shelf = shelf;
+      this.onshelf?.();
+    } catch (e) { console.warn(e); }
+  }
+
+  /** 摆设的互动：开场以后再加载，不拖慢首屏 */
+  async loadToys(sound, deeds) {
+    try {
+      const { Toys } = await import("./toys.js");
+      const toys = new Toys(this, sound, deeds);
+      await this.compile(toys.group);
+      this.scene.add(toys.group);
+      this.toys = toys;
+    } catch (e) { console.warn(e); }
   }
 
   resize() {
@@ -283,8 +358,8 @@ export class Stage {
     this.meshes.fg.visible = seen.has("front");
     this.city.glass.visible = seen.has("front");
 
-    const deg = Math.abs(yaw) * 57.3, wall = yaw > 0 && deg > 52 && deg < 128 && Math.abs(pitch) < .6;
-    const zone = wall ? "wall" : Math.abs(yaw) > (this.zone === "front" ? .66 : .56) || Math.abs(pitch) > .60 ? "away" : "front";
+    const deg = Math.abs(yaw) * 57.3, level = Math.abs(pitch) < .6;
+    const zone = level && yaw > 0 && deg > 52 && deg < 128 ? "wall" : level && yaw < 0 && deg > 50 && deg < 152 ? "shelf" : Math.abs(yaw) > (this.zone === "front" ? .66 : .56) || Math.abs(pitch) > .60 ? "away" : "front";
     if (zone !== this.zone) { this.zone = zone; this.onzone?.(zone); }
   }
 
@@ -307,22 +382,36 @@ export class Stage {
 
   pick(px, py) {
     this.ray.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2), this.camera);
-    const h = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).find(x => x.object.name !== "card" || x.object.visible);
+    if (this.shelf?.open >= 0) return this.shelf.touch(this.ray) ? { name: "volume" } : null;
+    const all = this.ray.intersectObjects(this.gallery.on ? this.gallery.targets : this.targets, false).filter(x => x.object.name !== "card" || x.object.visible), h = all.find(x => !x.object.userData.last) ?? all[0]; // 地面、窗户这种大块的，最后才轮到
+    const b = !this.gallery.on && this.shelf?.hit(this.ray.ray);
+    if (b && (!h || b[1] < h.distance || h.object.userData.last) && this.clear(b)) return { name: "book", i: b[0] };
     if (!h) return null;
     const name = h.object.name;
     if (name === "guide") return { name, row: this.guide.rowAt(h.uv) };
     if (name === "screen") return { name, uv: h.uv, channel: this.monitor.at(h.uv) };
     if (name === "card") return { name, i: h.object.userData.i };
+    if (name === "window" || name === "toy") return { name: "toy", k: h.object.userData.k ?? name, uv: h.uv, point: h.point, far: h.distance };
     return { name };
+  }
+
+  /** 这本书有没有被柜子的立板之类挡住。算起来费一点，换了一本才算 */
+  clear([i, far]) { return this.shelf.hovered === i || !this.blocked(far, ["left", "front", "back"]); }
+  blocked(far, sides = [...SIDES, "fg"]) {
+    const h = this.ray.intersectObjects(sides.map(k => this.meshes[k]).filter(m => m.visible), false)[0];
+    return !!h && h.distance < far - .03;
   }
 
   /** 鼠标停在哪儿就提亮哪儿；返回这里能不能点 */
   hover(hit) {
+    this.shelf?.hover(hit?.name === "book" ? hit.i : -1);
     const row = hit?.name === "guide" ? hit.row : -1;
     if (row !== this.guide.hover) { this.guide.hover = row; this.guide.draw(); }
     this.monitor.hover(hit?.name === "screen" ? hit.uv : null);
     this.dial.hot = hit?.name === "dial";
     this.gallery.hover = hit?.name === "card" ? hit.i : -1;
+    const toy = this.toys?.hover(hit?.name === "toy" ? hit : null);
+    if (hit?.name === "toy") return toy;
     if (!hit) return false;
     return hit.name === "guide" ? row >= 0 : hit.name === "screen" ? hit.channel >= 0 : hit.name === "card" ? !this.gallery.on || hit.i !== this.gallery.picked : true;
   }
@@ -340,7 +429,7 @@ export class Stage {
 
   frameTick(dt) {
     const t = (this.time += dt), { monitor, renderer, look } = this, on = this.started ? 1 : 0;
-    look.weight = lerp(1, .62, this.focus) * (this.dive ? 0 : 1) * (this.gallery.on ? .22 : 1) / this.zoom;
+    look.weight = lerp(1, .62, this.focus) * (this.dive ? 0 : 1) * (this.gallery.on || this.shelf?.now ? .22 : 1) / this.zoom;
     look.update(dt);
     const k = 1 - Math.exp(-dt * 4.5);
     this.sx += (look.mx - this.sx) * k;
@@ -365,6 +454,8 @@ export class Stage {
     this.guide.update(t, dt, on);
     this.dial.update(dt, on, this.twist || 0);
     this.gallery.update(t, dt, on, { ...this.base, a: innerWidth / innerHeight, px: this.px });
+    this.shelf?.update(t, dt, { ...this.base, a: innerWidth / innerHeight });
+    this.toys?.update(t, dt, px);
     this.props.update(t, dt, on, monitor, this.neon, new THREE.Color(rgb.x, rgb.y, rgb.z), px);
     this.city.update(renderer, t, dt, cam, monitor.light, this.neon, this.calm, monitor.mode === "home" ? 0 : .5);
 
@@ -374,15 +465,46 @@ export class Stage {
     s.uBeat.value += ((this.player.playing ? .68 + 1.15 * this.player.beat : 1) - s.uBeat.value) * (1 - Math.exp(-dt * 26));
     s.uHolo.value = on ? this.holo.level * 1.5 : 0;
     s.uFlash.value = this.city.flash ** 2;
-    s.uDim.value = this.city.glass.material.uniforms.uDim.value = lerp(1, .27, ease(this.gallery.e));
+    s.uDim.value = this.city.glass.material.uniforms.uDim.value = lerp(1, .27, ease(Math.max(this.gallery.e, this.shelf?.e ?? 0)));
     s.uGal.value.copy(this.gallery.light).multiplyScalar(1.5);
     for (const key of SIDES) { const u = this.meshes[key].material.uniforms.uShow; if (this.meshes[key].userData.ready && u.value < 1) u.value = Math.min(1, u.value + dt * 1.6); }
-    this.post.final.u.uWhite.value = Math.max(0, (this.dive - .62) / .38) ** 2;
+    this.flash = Math.max(0, (this.flash ?? 0) - dt * 2.6);
+    this.post.final.u.uWhite.value = Math.max(Math.max(0, (this.dive - .62) / .38) ** 2, this.flash ** 2 * .9);
+    this.draw();
+  }
 
+  draw() {
+    const { renderer } = this;
     renderer.setRenderTarget(this.post.main);
     renderer.clear();
     renderer.render(this.scene, this.camera);
-    this.post.render(renderer, t);
+    this.post.render(renderer, this.time);
+  }
+
+  /** 从屋子中间朝某个方向拍一张：转过去画一帧，存下来再转回来，中间不会被看到 */
+  snapshot(yaw, pitch) {
+    const L = this.look, look = { yaw: L.yaw, pitch: L.pitch, fx: L.fx, fy: L.fy }, me = {}, { onzone } = this;
+    for (const k of ["focus", "zoom", "wantZoom", "sx", "sy", "panX", "panY", "zone"]) me[k] = this[k];
+    Object.assign(L, { yaw, pitch, fx: 0, fy: 0 });
+    Object.assign(this, { focus: 0, zoom: 1, wantZoom: 1, sx: 0, sy: 0, panX: 0, panY: 0, onzone: null });
+    this.post.final.u.uWhite.value = 0;
+    this.frame();
+    this.draw();
+    const s = this.renderer.domElement, w = Math.min(s.width, s.height * 4 / 3), h = w * 3 / 4, c = canvas(1200, 900);
+    c.getContext("2d").drawImage(s, (s.width - w) / 2, (s.height - h) / 2, w, h, 0, 0, 1200, 900);
+    Object.assign(L, look);
+    Object.assign(this, me, { onzone });
+    this.frame();
+    this.draw();
+    return c;
+  }
+
+  /** 凑近看一样东西 */
+  lean([x, y, z], zoom) {
+    const d = new THREE.Vector3(x, y, z).sub(this.camera.position);
+    this.look.face(Math.atan2(d.x, -d.z), Math.atan2(d.y, Math.hypot(d.x, d.z)) - Math.atan(this.base.cy));
+    this.pin = [0, 0];
+    this.wantZoom = zoom;
   }
 
   run() {
@@ -454,6 +576,19 @@ export class Stage {
     this.unzoom();
     this.look.face(this.before.yaw, this.before.pitch);
   }
+  /** 抽一本书：转过去，书飞到面前 */
+  takeBook(i) {
+    this.unzoom();
+    this.look.face(...this.shelf.facing(i));
+    this.shelf.take(i);
+  }
+  putBook() { this.unzoom(); this.shelf.put(); }
+  /** 随便一本，尽量挑画面里看得到的 */
+  anyBook() {
+    const d = this.camera.getWorldDirection(new THREE.Vector3()), all = [...Array(this.shelf.count).keys()], seen = all.filter(i => this.shelf.toward(i, d) > .93), from = seen.length > 5 ? seen : all;
+    return from[Math.floor(Math.random() * from.length)];
+  }
+
   /** 墙上离视线最近的那张 */
   facing() { return this.gallery.nearest(this.camera.getWorldDirection(new THREE.Vector3())); }
 

@@ -1,17 +1,17 @@
 // 窗外：城市底图 + 实时的广告牌、飞车、雨；再透过挂满水珠的玻璃看出去
 import * as THREE from "three";
 import room from "./room.json";
-import { ADD, COMMON, Pass, world } from "./gl.js";
+import { ADD, canvas, COMMON, Pass, texOf, world } from "./gl.js";
 import { W as SW, H as SH } from "./screen.js";
 
-const { x0, x1, z0, z1, board } = room.city;
+const { clamp } = THREE.MathUtils, { x0, x1, z0, z1, board } = room.city;
 const W = x1 - x0, H = z1 - z0;
 const FIT = (board[1] - board[0]) / (board[3] - board[2]) / (SW / SH);   // 广告牌没有显示器那么宽，左右要裁掉一些
 const RECT = new THREE.Vector4((board[0] - x0) / W, (board[1] - x0) / W, (board[2] - z0) / H, (board[3] - z0) / H);
 
 const CITY = /* glsl */ `
 uniform sampler2D tCity, tTint, tScreen;
-uniform float uTime, uScale, uBoardOn, uFlash, uPan, uSplit;
+uniform float uTime, uScale, uBoardOn, uFlash, uPan, uSplit, uRain;
 uniform vec4 uBoard;
 uniform vec3 uAvg;
 uniform vec2 uRes;
@@ -64,7 +64,7 @@ void main() {
   // 雨
   vec2 p = vUv * vec2(uRes.x / uRes.y, 1.);
   float rain = streaks(p, uTime, 74., 2.1) * .55 + streaks(p + 3.7, uTime * 1.25, 42., 1.4) * .85;
-  c += rain * (vec3(.030, .055, .066) + c * .22 + vec3(.3, .4, .5) * uFlash);
+  c += uRain * rain * (vec3(.030, .055, .066) + c * .22 + vec3(.3, .4, .5) * uFlash);
   o = vec4(c, 1.);
 }`;
 
@@ -124,7 +124,7 @@ void main() {
 }
 
 const GLASS = /* glsl */ `
-uniform sampler2D tCity;
+uniform sampler2D tCity, tWipe;
 uniform vec3 uCam, uAvg, uNeonPos;
 uniform vec4 uRect;
 uniform float uTime, uNeon, uDrops, uDim, uLod;   // uLod：城市画布比 1152 宽时，模糊的级数跟着加
@@ -167,15 +167,17 @@ void main() {
   vec2 p = vW.xy;
   vec3 a = runners(p, uTime, .052, .40, 1.7) + runners(p + vec2(.021, .13), uTime * 1.2, .034, .26, 8.2);
   vec3 b = beads(p, uTime, .0115, .42) + beads(p + 1.3, uTime, .0062, .5) * .7;
-  vec2 n = (a.xy + b.xy) * uDrops;
-  float clear = clamp(a.z, 0., 1.) * uDrops;
+  float w = smoothstep(.10, .75, texture(tWipe, vUv).r), wet = uDrops * (1. - w);   // 用手擦过的地方没有水珠也没有雾
+  vec2 n = (a.xy + b.xy) * wet;
+  float clear = clamp(a.z, 0., 1.) * wet;
 
   // 玻璃起雾：下沿和边角重，中间轻
   float fog = .30 + .34 * smoothstep(1.35, .70, p.y) + .30 * fbm(p * vec2(5., 3.) + 2.);
-  float lod = mix(max(0., fog * 2.5 - .95), .7, clear) + uLod * .5;   // 雾薄的地方看得清，只有下沿和水汽重的地方才糊
-  vec3 c = textureLod(tCity, uv - a.xy * uDrops * .040, lod).rgb;
+  fog *= mix(.55, 1., uDrops) * (1. - w * .92);
+  float lod = mix(max(0., fog * 2.5 - .95), .7, clear) * (1. - w) + uLod * .5;   // 雾薄的地方看得清，只有下沿和水汽重的地方才糊
+  vec3 c = textureLod(tCity, uv - a.xy * wet * .040, lod).rgb;
   // 小水珠像透镜：倒映一大片天光，中心亮、边缘暗
-  float bz = b.z * uDrops * (1. - a.z);
+  float bz = b.z * wet * (1. - a.z);
   vec3 lens = textureLod(tCity, uv - b.xy * .16, 3.2 + uLod).rgb * (1.15 - .55 * dot(b.xy, b.xy)) + textureLod(tCity, uv + vec2(0., .06), 4.5 + uLod).rgb * .35;
   lens = max(lens, c * 1.22) + vec3(.012, .026, .030);
   c = mix(c, lens, clamp(bz, 0., 1.) * .85);
@@ -183,6 +185,7 @@ void main() {
   float edge = clamp(dot(n, normalize(vec2(-.4, .9))), 0., 1.);
   c = max(c, 0.);
   c += edge * max(clear, bz * .5) * (vec3(.09, .22, .26) + uAvg * .10);
+  c += w * (1. - w) * 4. * vec3(.020, .045, .055) * uDrops;   // 擦痕边上堆着一点水
 
   // 室内在玻璃上的淡淡倒影：左边的霓虹、屏幕的反光
   float red = exp(-sq((p.x - uNeonPos.x - .52) * 2.3) - sq((p.y - uNeonPos.y) * 1.5));
@@ -195,7 +198,7 @@ export class City {
     const w = lite ? 800 : 1152, h = Math.round(w * H / W);
     this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
     this.pass = new Pass(CITY, {
-      tCity: { value: tex }, tTint: { value: null }, uSplit: { value: 0 }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.cityScale }, uBoardOn: { value: 1 }, uFlash: { value: 0 }, uPan: { value: .5 },
+      tCity: { value: tex }, tTint: { value: null }, uSplit: { value: 0 }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.cityScale }, uBoardOn: { value: 1 }, uFlash: { value: 0 }, uPan: { value: .5 }, uRain: { value: 1 },
       uBoard: { value: RECT }, uAvg: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(w, h) },
     });
     this.cars = makeCars();
@@ -204,11 +207,14 @@ export class City {
     this.pass.scene.add(this.cars);
     this.cars.renderOrder = 1;
 
+    this.pane = canvas(256, 217);
+    this.paneTex = texOf(this.pane);
+    this.rain = this.wantRain = 1;
     const [a, b] = room.glass;
     const g = new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]);
     this.glass = new THREE.Mesh(g, world(GLASS, {
       tCity: { value: this.rt.texture }, uCam: { value: new THREE.Vector3() }, uAvg: { value: new THREE.Color() }, uNeonPos: { value: new THREE.Vector3(...room.neon) },
-      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 }, uLod: { value: 0 },
+      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 }, uLod: { value: 0 }, tWipe: { value: this.paneTex },
     }));
     this.glass.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]);
     this.nextFlash = 14;
@@ -228,8 +234,26 @@ export class City {
     this.glass.material.uniforms.uLod.value = Math.log2(w / 1152);
   }
 
+  /** 鼠标在玻璃上划过，雾就被擦掉一道，过一会儿再蒙上 */
+  wipe({ x, y }) {
+    const c = this.pane.getContext("2d"), p = [x * 256, (1 - y) * 217], now = performance.now(), q = now - (this.wipedAt ?? 0) < 220 ? this.last : p;
+    c.strokeStyle = "rgb(255 255 255 / .85)"; c.lineWidth = 11; c.lineCap = "round"; c.shadowColor = "#fff"; c.shadowBlur = 5;
+    c.beginPath(); c.moveTo(...q); c.lineTo(p[0] + .01, p[1]); c.stroke();
+    this.last = p; this.wipedAt = now; this.wiped = 26;
+    this.paneTex.needsUpdate = true;
+  }
+  /** 打一次闪 */
+  strike() { this.flash = 1; setTimeout(() => { this.flash = .8; }, 130); }
+
   update(renderer, time, dt, cam, avg, neon, calm, pan) {
-    if (!calm && time > this.nextFlash) { // 远处偶尔打一次闪
+    this.rain += clamp(this.wantRain - this.rain, -dt / 2.6, dt / 1.8);
+    if (this.wiped > 0 && (this.dry = (this.dry ?? 0) + dt) > .12) { // 擦痕慢慢蒙回去
+      const c = this.pane.getContext("2d");
+      this.wiped -= this.dry; this.dry = 0;
+      c.shadowBlur = 0; c.fillStyle = `rgb(0 0 0 / ${this.wiped > 0 ? .014 : 1})`; c.fillRect(0, 0, 256, 217);
+      this.paneTex.needsUpdate = true;
+    }
+    if (!calm && time > this.nextFlash && this.wantRain) { // 远处偶尔打一次闪
       this.flash = 1;
       this.nextFlash = time + 24 + Math.random() * 40;
       if (Math.random() < .6) setTimeout(() => { this.flash = .7; }, 140);
@@ -242,6 +266,8 @@ export class City {
     u.uAvg.value.copy(avg);
     g.uAvg.value.copy(avg);
     g.uNeon.value = neon;
+    u.uRain.value = this.rain;
+    g.uDrops.value = this.rain ** 2;
     g.uCam.value.copy(cam);
     this.pass.render(renderer, this.rt);
   }

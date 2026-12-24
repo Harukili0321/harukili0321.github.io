@@ -5,6 +5,7 @@ import all from "./channels.json";
 import { ICON } from "./icons.js";
 import { MODES, Player } from "./player.js";
 import { Sound } from "./sound.js";
+import { tokyo } from "./tokyo.js";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
@@ -14,10 +15,10 @@ const sound = new Sound(), player = new Player(lite);
 const channels = all.filter(c => c.screen !== "music" || player.songs.length), MUSIC = channels.findIndex(c => c.screen === "music"); // 一首歌都没有时不显示音乐频道
 const GALLERY = channels.findIndex(c => c.id === "gallery"), ORIGIN = "https://harukili0321.github.io";
 
-/** 地址栏：#频道；#gallery/图片 表示投影图库正停在这张，#music/歌 表示选中这首 */
+/** 地址栏：#频道；#gallery/图片 表示投影图库正停在这张，#music/歌 表示选中这首，#shelf/书名 表示正拿着这本书 */
 function where() {
   const [id, pic] = decodeURIComponent(location.hash.slice(1)).split(/\/(.*)/s);
-  return { channel: Math.max(0, channels.findIndex(c => c.id === id)), pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1, song: id === "music" && pic ? player.songs.findIndex(s => s.id === pic) : -1 };
+  return { book: id === "shelf" && pic, channel: Math.max(0, channels.findIndex(c => c.id === id)), pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1, song: id === "music" && pic ? player.songs.findIndex(s => s.id === pic) : -1 };
 }
 let stage, now = where().channel;
 let held = null; // 在网页里按过刷新再回来的，接着放刚才那首
@@ -147,7 +148,7 @@ player.onchange = () => {
     b.setAttribute("aria-label", player.playing ? "暂停" : "播放");
     b.lastElementChild.textContent = player.song.title;
   }
-  if (now === MUSIC && !root.classList.contains("tuning")) { paint(); if (!shown && !page) history.replaceState(null, "", address()); }
+  if (now === MUSIC && !root.classList.contains("tuning")) { paint(); if (!shown && !reading && !page) history.replaceState(null, "", address()); }
   if (stage) stage.monitor.dirty = true;
   dispatchEvent(new Event("music"));
 };
@@ -259,16 +260,60 @@ async function copy(text, button) {
 $("copy-link").addEventListener("click", e => copy(link(pictures[shot]), e.currentTarget));
 $("copy-md").addEventListener("click", e => copy(`![${pictures[shot].title}](${link(pictures[shot])})`, e.currentTarget));
 
-/** 操作条占了画面多高，投影要让开 */
+/** 操作条占了画面多高，投影和书要让开 */
 function measure() {
   if (stage) stage.gallery.bar = (innerHeight - $("show").getBoundingClientRect().top) / innerHeight;
+  if (stage?.shelf) stage.shelf.bar = (innerHeight - $("read").getBoundingClientRect().top) / innerHeight;
 }
-addEventListener("resize", () => { if (shown) measure(); });
+addEventListener("resize", () => { if (shown || reading) measure(); });
+
+// ---- 书架：抽一本出来看，后退键也能放回去
+let reading = false, pulled = false, which = -1; // which：手里是第几本。pulled：抽书的时候加了一条历史
+
+function read(i, push = true) {
+  if (!stage?.shelf || i < 0) return;
+  const { book, vol } = stage.shelf.book(which = i), spot = "#shelf/" + encodeURIComponent(book.title);
+  if (reading) history.replaceState(history.state, "", spot);
+  else {
+    reading = true;
+    pulled = push;
+    if (push) history.pushState({ read: true }, "", spot);
+    root.classList.add("reading");
+    $("read").inert = false;
+    $("front").inert = $("aside").inert = true;
+    $("read-close").focus({ preventScroll: true, focusVisible: false });
+  }
+  $("read-title").textContent = book.title + (book.volumes ? ` ${vol + 1}` : "");
+  measure();
+  sound.slide();
+  stage.takeBook(i);
+}
+
+function shut(sync = true) {
+  if (!reading) return;
+  reading = false;
+  root.classList.remove("reading");
+  $("read").inert = true;
+  zone(stage.zone);
+  stage.putBook();
+  if (!sync) return;
+  if (pulled) history.back(); else history.replaceState(null, "", address());
+}
+
+const flip = () => { stage.shelf.now?.flip(); sound.page(); };
+const turn = d => read((which + d + stage.shelf.count) % stage.shelf.count);
+$("pull").addEventListener("click", () => read(stage.anyBook()));
+$("read-prev").addEventListener("click", () => turn(-1));
+$("read-next").addEventListener("click", () => turn(1));
+$("read-flip").addEventListener("click", flip);
+$("read-close").addEventListener("click", () => shut());
 
 function route() { // 前进、后退、手改地址
   if (!/^\/(index\.html)?$/.test(location.pathname)) { open(location.pathname + location.search, false); return; }
   leave(false);
   const w = where();
+  if (w.book) { if (shown) hide(false); if (!reading || stage.shelf?.book(which).book.title !== w.book) read(stage.shelf?.find(w.book) ?? -1, false); return; }
+  if (reading) shut(false);
   if (stage && w.pic >= 0) { if (w.pic !== shot || !shown) show(w.pic, false); return; }
   if (shown) hide(false);
   if (w.song >= 0 && w.song !== player.i) player.pick(w.song, player.playing);
@@ -280,10 +325,18 @@ addEventListener("keydown", e => {
   if (page || (e.target.matches?.("input") && e.key !== "Escape")) return;
   if (root.classList.contains("listing")) { if (e.key === "Escape") list(false); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  stage?.toys?.key(e.code);
   if (shown) {
     if (e.key === "Escape") { if (stage.zoomed) stage.unzoom(); else hide(); }
     else if (e.key === "ArrowRight") step(1);
     else if (e.key === "ArrowLeft") step(-1);
+    return;
+  }
+  if (reading) {
+    if (e.key === "Escape") { if (stage.zoomed) stage.unzoom(); else shut(); }
+    else if (e.key === "ArrowRight") turn(1);
+    else if (e.key === "ArrowLeft") turn(-1);
+    else if (["ArrowUp", "ArrowDown"].includes(e.key) || (e.key === " " && !document.activeElement?.closest("button"))) flip();
     return;
   }
   const t = TURN[e.key.toLowerCase()];
@@ -327,7 +380,7 @@ $("sound").addEventListener("click", () => {
   player.onchange();
 });
 
-// ---- 直接操作画面：拖动转身，滚轮和双指缩放，点屏幕、玻璃屏、墙上的投影，拧旋钮；图库打开时拖动改成换图，放大后拖动是挪着看
+// ---- 直接操作画面：拖动转身，滚轮和双指缩放，点屏幕、玻璃屏、墙上的投影、书架上的书，拧旋钮；图库打开时拖动改成换图，放大后拖动是挪着看；拿着书时拖动是转书
 function wire(canvas) {
   const NOTCH = 46;                     // 拧旋钮时每拖这么多像素换一个台
   let hold = null, pinch = null, settle;
@@ -345,13 +398,15 @@ function wire(canvas) {
     } else if (hit.name === "dial") tune(now + 1);
     else if (hit.name === "guide" && hit.row >= 0) tune(hit.row);
     else if (hit.name === "card") show(hit.i);
+    else if (hit.name === "book") read(hit.i);
+    else if (hit.name === "toy") { if (hit.k !== "floor" || !stage.blocked(hit.far)) stage.toys?.tap(hit); }
     else if (hit.name === "speaker") { stage.look.face(0); if (now !== MUSIC) tune(MUSIC); player.toggle(); }
     else if (hit.name === "pc") { stage.recolor(); sound.click(); }
     else if (hit.name === "neon") { stage.neonOn = !stage.neonOn; sound.click(); }
   };
   const point = e => {
-    const can = stage.hover(stage.pick(e.clientX, e.clientY));
-    canvas.style.cursor = can ? "pointer" : "";
+    const hit = stage.pick(e.clientX, e.clientY), can = stage.hover(hit);
+    canvas.style.cursor = reading ? (hit ? "grab" : "default") : can ? "pointer" : "";
   };
 
   /** 按在进度条或音量条上，返回是哪一条 */
@@ -373,7 +428,7 @@ function wire(canvas) {
     if (pinch) {
       const p = spread();
       stage.zoomBy(p.d / pinch.d, p.x, p.y, true);
-      if (shown) stage.panBy(p.x - pinch.x, p.y - pinch.y); else stage.look.drag(p.x - pinch.x, p.y - pinch.y, stage.angle, performance.now());
+      if (shown || reading) stage.panBy(p.x - pinch.x, p.y - pinch.y); else stage.look.drag(p.x - pinch.x, p.y - pinch.y, stage.angle, performance.now());
       pinch = p;
       return;
     }
@@ -386,7 +441,8 @@ function wire(canvas) {
         stage.hover(null);
         canvas.style.cursor = "grabbing";
       }
-      if (hold.moved && hold.mode === "show" && stage.zoomed) stage.panBy(e.clientX - hold.px, e.clientY - hold.py);
+      if (hold.moved && hold.mode === "book") stage.shelf.drag(e.clientX - hold.px, e.clientY - hold.py);
+      else if (hold.moved && hold.mode === "show" && stage.zoomed) stage.panBy(e.clientX - hold.px, e.clientY - hold.py);
       else if (hold.moved && hold.mode === "show") { // 拖过大约半张图的宽度换一张
         const wide = Math.min(innerWidth * .5, innerHeight * .8), d = (e.clientX - hold.px) / wide, t = performance.now();
         stage.gallery.drag(d);
@@ -408,7 +464,7 @@ function wire(canvas) {
     if (e.pointerType === "touch") {
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (fingers.size === 2) { // 第二根手指放下来：改成双指缩放
-        if (!shown) stage.look.hold();
+        if (reading) stage.shelf.release(); else if (!shown) stage.look.hold();
         hold = null;
         pinch = spread();
         canvas.setPointerCapture(e.pointerId);
@@ -418,21 +474,22 @@ function wire(canvas) {
     }
     if (e.button || hold) return;
     const hit = stage.pick(e.clientX, e.clientY), touch = e.pointerType === "touch";
-    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), mode: shown ? "show" : hit?.name === "dial" ? "dial" : touch && hit?.name === "screen" ? "swipe" : "look" };
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), mode: reading ? "book" : shown ? "show" : hit?.name === "dial" ? "dial" : touch && hit?.name === "screen" ? "swipe" : "look" };
     canvas.setPointerCapture(e.pointerId);
     hold.bar = bar(hit);
     if (hold.bar) slide(hold.bar, hit);
   });
   const end = (e, click) => {
     fingers.delete(e.pointerId);
-    if (pinch) { if (fingers.size < 2) { pinch = null; if (!shown) stage.look.release(performance.now()); } return; }
+    if (pinch) { if (fingers.size < 2) { pinch = null; if (!shown && !reading) stage.look.release(performance.now()); } return; }
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold, dx = e.clientX - h.x, dy = e.clientY - h.y;
     hold = null;
     if (h.bar) { if (h.bar === "seek") { if (click) player.seek(player.scrub ?? 0); player.scrub = undefined; } return; }
     stage.twist = 0;
     const hit = stage.pick(e.clientX, e.clientY);
-    if (shown) {
+    if (reading) { if (h.moved) stage.shelf.release(); else if (click) { if (hit) flip(); else shut(); } }
+    else if (shown) {
       if (h.moved) { if (h.mode === "show" && stage.gallery.dragging) stage.gallery.release(performance.now() - h.at < 90 ? h.speed : 0); }
       else if (click && !hit) hide();
       else if (click && hit.i !== stage.gallery.picked) { stage.gallery.go(hit.i); sound.click(); }
@@ -446,7 +503,7 @@ function wire(canvas) {
   canvas.addEventListener("wheel", e => {
     e.preventDefault();                 // 触控板捏合时别把整个网页放大
     const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1;
-    if (!shown && !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { // 触控板左右划：转身
+    if (!shown && !reading && !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { // 触控板左右划：转身
       stage.look.push(e.deltaX * k * .0018 / stage.zoom);
       clearTimeout(settle);
       settle = setTimeout(() => stage.look.settle(), 180);
@@ -454,10 +511,33 @@ function wire(canvas) {
   }, { passive: false });
 }
 
+// ---- 摆设点了以后要网页做的事
+let fading;
+const deeds = {
+  music() { if (player.songs.length) player.toggle(); },
+  channel(id) { const i = channels.findIndex(c => c.id === id); if (i >= 0) tune(i); },
+  gallery() { show(stage.facing()); },
+  /** 按文件名（不带后缀）打开一张图；图已经删掉了就从第一张看起 */
+  picture(name) { if (!reading) show(Math.max(0, pictures.findIndex(p => p.file.replace(/\.\w+$/, "") === name))); },
+  photo(shot) { // 书架上的相机拍的：一张拍立得从下面滑上来，过一会儿自己收走
+    const { year, month, day, hour, minute } = tokyo();
+    shot.toBlob(b => {
+      URL.revokeObjectURL($("photo-img").src);
+      $("photo-img").src = $("photo").href = URL.createObjectURL(b);
+      $("photo").download = `harukili-${year}${month}${day}-${hour}${minute}.jpg`;
+      $("photo-day").textContent = `${year}.${month}.${day}`;
+      $("photo").classList.add("on");
+      clearTimeout(fading);
+      fading = setTimeout(() => $("photo").classList.remove("on"), 9000);
+    }, "image/jpeg", .92);
+  },
+};
+$("photo").addEventListener("click", () => setTimeout(() => $("photo").classList.remove("on"), 400));
+
 function zone(z) {
   root.classList.toggle("away", z !== "front");
-  root.classList.toggle("wall", z === "wall");
-  if (shown) return;
+  if (z !== "front") for (const k of ["wall", "shelf"]) root.classList.toggle(k, z === k); // 转回桌前时先留着，等那一栏淡出去
+  if (shown || reading) return;
   $("front").inert = z !== "front";
   $("aside").inert = z === "front";
 }
@@ -482,7 +562,7 @@ addEventListener("hashchange", route);
 (async () => {
   try {
     const { Stage } = await import("./stage.js");
-    stage = new Stage($("stage"), channels, { calm, lite, player });
+    stage = new Stage($("stage"), channels, { calm, lite, player, tag: matchMedia("(hover: hover)").matches ? $("tag") : null });
     if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __player: player }); // 本地截封面图用，正式构建里没有
     await stage.load(p => { $("load").textContent = `正在开机 ${Math.round(p * 100)}%`; });
     stage.tune(now, true);
@@ -490,6 +570,11 @@ addEventListener("hashchange", route);
     const ms = stage.probe();
     if (ms > 160) throw new Error(`3D 太慢（每帧 ${Math.round(ms)} 毫秒），改用静态画面`);
     stage.onzone = zone;
+    stage.onshelf = () => {
+      $("pull").disabled = false;
+      stage.shelf.onback = () => sound.thud();
+      if (where().book) read(stage.shelf.find(where().book), false);
+    };
     stage.run();
     wire($("stage"));
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -497,6 +582,7 @@ addEventListener("hashchange", route);
       setTimeout(() => {
         stage.started = true;
         stage.loadRest();
+        stage.loadToys(sound, deeds);
         const { pic } = where();
         if (pic >= 0) show(pic, false);
         greet();

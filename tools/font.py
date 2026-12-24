@@ -1,51 +1,109 @@
-"""生成网站的标题字体（得意黑）。
+"""生成网站的字体。
 
-用法: python tools/font.py
-输出: public/fonts/display.woff2（页面上用到的字，体积小）、display-full.woff2（全字库）、src/fonts.css
-页面平时只下载小的那份；以后写了新字没重跑，浏览器会自动去全字库里取，不会缺字，只是多下载 1 MB。
-得意黑是 SIL OFL 1.1 授权，「Smiley」和「得意黑」是保留名称，所以裁剪后的版本改名为 HK Display。
+用法: python tools/font.py          改了页面文字或 src/books.json 以后跑一次；第一次会下载几款开源字体，存在 tools/fonts/.cache
+输出: src/fonts.css，和 public/fonts/ 里的
+    display.woff2         得意黑：页面上用到的字。一打开就下载，所以要小
+    display-books.woff2   得意黑：书名和作者。鼠标指到书架才会下
+    display-full.woff2    得意黑全字库：写了新字又没重跑时，浏览器自动来这里取，不会缺字，只是多下载 1 MB
+    song.woff2            思源宋体：书脊和封面上的字
+    song-notes.woff2      思源宋体：封底介绍里其余的字，书架画完以后才下
+    slim.woff2 brush.woff2    站酷小薇体、马善政毛笔楷书：books.json 里 face 指定用它们的书名
+    OFL.txt OFL-books.txt     许可证
+都是 SIL OFL 1.1 授权。「Smiley」「得意黑」「Source」是保留名称，所以裁剪后的版本改名为 HK 开头。
 """
+import io
+import json
 import pathlib
 import re
 import shutil
+import tarfile
+import urllib.request
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SRC, OUT = ROOT / "tools/fonts/SmileySans-Oblique.ttf", ROOT / "public/fonts"
+SRC, OUT, CACHE = ROOT / "tools/fonts", ROOT / "public/fonts", ROOT / "tools/fonts/.cache"
 OUT.mkdir(parents=True, exist_ok=True)
+MORE = {  # npm 上打包好的 Google Fonts
+    "song": ("noto-serif-sc", "0.4.4", "700Bold/NotoSerifSC_700Bold.ttf"),
+    "slim": ("zcool-xiaowei", "0.4.1", "400Regular/ZCOOLXiaoWei_400Regular.ttf"),
+    "brush": ("ma-shan-zheng", "0.4.3", "400Regular/MaShanZheng_400Regular.ttf"),
+}
 
-pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(ROOT / "src").rglob("*.js"), *(ROOT / f"src/{n}.json" for n in ("channels", "captions", "songs"))]
-text = "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
-used = {ord(c) for c in text if c.isprintable()} | set(range(0x20, 0x7F))
+
+def source(name):
+    if name == "display":
+        return SRC / "SmileySans-Oblique.ttf"
+    pkg, ver, file = MORE[name]
+    p = CACHE / f"{name}.ttf"
+    if not p.exists():
+        print("下载", pkg)
+        CACHE.mkdir(exist_ok=True)
+        with urllib.request.urlopen(f"https://registry.npmjs.org/@expo-google-fonts/{pkg}/-/{pkg}-{ver}.tgz") as r, tarfile.open(fileobj=io.BytesIO(r.read())) as t:
+            p.write_bytes(t.extractfile(f"package/{file}").read())
+    return p
 
 
-def make(name, codes):
-    font = TTFont(SRC, recalcTimestamp=False)
+def make(name, family, out, codes):
+    font = TTFont(source(name), recalcTimestamp=False)
     opt = subset.Options(flavor="woff2", layout_features=["kern"], name_IDs=["*"], notdef_outline=True)
     s = subset.Subsetter(opt)
     s.populate(unicodes=codes or font.getBestCmap().keys())
     s.subset(font)
     for r in font["name"].names:
         if r.nameID in (1, 3, 4, 6, 16):
-            r.string = "HKDisplay" if r.nameID == 6 else "HK Display"
-    subset.save_font(font, str(OUT / name), opt)
-    print(name, len(font.getBestCmap()), "字", (OUT / name).stat().st_size // 1024, "KB")
-    return sorted(font.getBestCmap())
+            r.string = family.replace(" ", "") if r.nameID == 6 else family
+    subset.save_font(font, str(OUT / out), opt)
+    print(out, len(font.getBestCmap()), "字", (OUT / out).stat().st_size // 1024, "KB")
+    return set(font.getBestCmap())
 
 
-codes, spans = make("display.woff2", used), []
-make("display-full.woff2", None)
-for c in codes:  # 连着的字合成一段
-    if spans and c == spans[-1][1] + 1:
-        spans[-1][1] = c
-    else:
-        spans.append([c, c])
-gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *spans], [*spans, [0x110000, 0]]) if b - a > 1]
-css = lambda r: ",".join(f"U+{a:X}" if a == b else f"U+{a:X}-{b:X}" for a, b in r)  # noqa: E731
-(ROOT / "src/fonts.css").write_text(f'''/* 由 tools/font.py 生成。用到的字在小字库里，遇到别的字才去取全字库；两边的范围不能重叠，否则全字库会被提前下载 */
-@font-face {{ font-family: "HK Display"; src: url("/fonts/display.woff2") format("woff2"); font-display: swap; unicode-range: {css(spans)}; }}
-@font-face {{ font-family: "HK Display"; src: url("/fonts/display-full.woff2") format("woff2"); font-display: swap; unicode-range: {css(gaps)}; }}
-''', encoding="utf-8", newline="\n")
-shutil.copy(ROOT / "tools/fonts/OFL.txt", OUT / "OFL.txt")
+def spans(codes):  # 连着的字合成一段
+    r = []
+    for c in sorted(codes):
+        if r and c == r[-1][1] + 1:
+            r[-1][1] = c
+        else:
+            r.append([c, c])
+    return r
+
+
+def css(family, out, r):
+    span = ",".join(f"U+{a:X}" if a == b else f"U+{a:X}-{b:X}" for a, b in r)
+    return f'@font-face {{ font-family: "{family}"; src: url("/fonts/{out}") format("woff2"); font-display: swap; unicode-range: {span}; }}'
+
+
+pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(ROOT / "src").rglob("*.js"), *(ROOT / f"src/{n}.json" for n in ("channels", "captions", "songs"))]
+text = "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
+used = {ord(c) for c in text if c.isprintable()} | set(range(0x20, 0x7F))
+
+need = {"song": "", "slim": "", "brush": "", "clean": ""}  # 每种字体要画哪些书名，和 src/shelf.js 里一致；作者都用宋体
+notes = "0123456789 年首次出版约，。、：；！？“”《》"
+for shelf in json.loads((ROOT / "src/books.json").read_text(encoding="utf-8")):
+    for b in shelf["books"]:
+        need[b.get("face") or shelf.get("face") or "song"] += b["title"]
+        need["song"] += b["author"]
+        notes += b.get("note", "")
+code = lambda s: {ord(c) for c in s}  # noqa: E731
+names = code("".join(need.values()))
+
+rules = []
+page = make("display", "HK Display", "display.woff2", used)
+books = make("display", "HK Display", "display-books.woff2", names - page)
+books -= page
+make("display", "HK Display", "display-full.woff2", None)
+gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *spans(page | books)], [*spans(page | books), [0x110000, 0]]) if b - a > 1]
+rules += [css("HK Display", "display.woff2", spans(page)), css("HK Display", "display-books.woff2", spans(books)), css("HK Display", "display-full.woff2", gaps)]
+song = make("song", "HK Song", "song.woff2", code(need["song"]) | set(range(0x20, 0x7F)))
+more = make("song", "HK Song", "song-notes.woff2", code(notes) - song) - song
+rules += [css("HK Song", "song.woff2", spans(song)), css("HK Song", "song-notes.woff2", spans(more))]
+for k in ("slim", "brush"):
+    rules.append(css(f"HK {k.capitalize()}", f"{k}.woff2", spans(make(k, f"HK {k.capitalize()}", f"{k}.woff2", code(need[k])))))
+(ROOT / "src/fonts.css").write_text("/* 由 tools/font.py 生成。同一个字体名分成几份，用到哪份里的字才下载哪份；范围不能重叠，否则全字库会被提前下载 */\n" + "\n".join(rules) + "\n", encoding="utf-8", newline="\n")
+
+shutil.copy(SRC / "OFL.txt", OUT / "OFL.txt")
+credit = [f"HK {k.capitalize()} ({k}*.woff2) is a subset of {n.getDebugName(1)}.\n{n.getDebugName(0)}" for k in MORE for n in [TTFont(source(k))["name"]]]
+credit[0] = credit[0].rstrip(".") + ", with Reserved Font Name 'Source'."
+licence = (SRC / "OFL.txt").read_text(encoding="utf-8")
+(OUT / "OFL-books.txt").write_text("\n\n".join(credit) + "\n\n" + licence[licence.index("This Font Software"):], encoding="utf-8", newline="\n")
