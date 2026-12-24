@@ -28,12 +28,12 @@ vec3 dec(vec3 e, float s) { return pow(e, vec3(2.2)) * s; }
 vec3 hdr(vec3 e) { vec3 x = pow(e, vec3(${room.gamma.toFixed(3)})); return ${room.knee.toFixed(3)} * x / (1.0005 - x); } // 和 pack.py 的 curve 互逆
 // 细底图拆成两张存（pack.py 的 split_tone）：y 是亮度，t 是红、绿各占多少。压缩有误差，负数要夹掉，不然取幂会出坏点
 vec3 join(float y, vec2 t) { return clamp(3. * y * vec3(t, 1. - t.x - t.y), 0., 1.); }
-// 后期 film() 的逆运算：图片着色器先定好屏幕上要的颜色，过完后期正好还原成原图
+// 后期 film() 的逆运算：图片着色器先定好屏幕上要的颜色，过完后期正好还原成原图。
+// film() 里「过曝变白」那一步没法还原（亮橙色会变粉），所以图片要把透明通道写成 0，跳过它
 vec3 unfilm(vec3 y) {
   y = clamp(y, 0., .93);
-  vec3 a = 2.51 - 2.43 * y, b = .03 - .59 * y, x = (sqrt(b * b + .56 * a * y) - b) / (2. * a);
-  float p = max(x.r, max(x.g, x.b)), k = clamp((p - .9) / 7., 0., .75);
-  return max((x - p * k) / (1. - k), 0.) / ${EXPOSURE.toFixed(3)} + .0022;
+  vec3 a = 2.51 - 2.43 * y, b = .03 - .59 * y;
+  return (sqrt(b * b + .56 * a * y) - b) / (2. * a) / ${EXPOSURE.toFixed(3)} + .0022;
 }
 // 缩小时取四个错开的点再平均：清楚，又不会闪
 vec4 crisp(sampler2D t, vec2 uv) {

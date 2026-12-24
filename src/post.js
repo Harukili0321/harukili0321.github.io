@@ -28,10 +28,10 @@ void main() {
 
 const FINAL = /* glsl */ `
 uniform sampler2D tMain, tBloom; uniform float uTime, uExposure, uBloom, uWhite, uGrain, uSharp; uniform vec2 uRes;
-vec3 film(vec3 x) {
+vec3 film(vec3 x, float w) { // 特别亮的灯会往白里过渡；w 是后期强度，图片和屏幕不做这一步，颜色才和原图一致
   x = max(x * uExposure, 0.);
   float p = max(x.r, max(x.g, x.b));
-  x = mix(x, vec3(p), clamp((p - .9) / 7., 0., .75));
+  x = mix(x, vec3(p), clamp((p - .9) / 7., 0., .75) * w);
   return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.);
 }
 void main() {
@@ -45,7 +45,7 @@ void main() {
   }
   c += texture(tBloom, vUv).rgb * uBloom * mix(.05, 1., w);
   c *= 1. - smoothstep(.35, .95, length(d * vec2(1., .92))) * .42 * w;
-  c = film(max(c - .0022, 0.));
+  c = film(max(c - .0022, 0.), w);
   c = mix(c, vec3(1.), uWhite);
   c = mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c));
   float n = hash2(vUv * uRes + fract(uTime) * 91.7) - .5;

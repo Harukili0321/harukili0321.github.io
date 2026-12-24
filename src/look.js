@@ -92,7 +92,7 @@ export class Look {
     if (this.aim) {
       damp(this, "yaw", this.aim.yaw, "vy", .34, dt, 5);
       damp(this, "pitch", this.aim.pitch, "vp", .34, dt, 3);
-      if (Math.abs(this.yaw - this.aim.yaw) < 4e-4 && Math.abs(this.vy) < .002) { this.yaw = wrap(this.aim.yaw); this.aim = null; this.vy = this.vp = 0; }
+      if (Math.max(Math.abs(this.yaw - this.aim.yaw), Math.abs(this.pitch - this.aim.pitch)) < 4e-4 && Math.max(Math.abs(this.vy), Math.abs(this.vp)) < .002) { this.yaw = wrap(this.aim.yaw); this.pitch = this.aim.pitch; this.aim = null; this.vy = this.vp = 0; }
       return;
     }
     const e = this.kx || this.ky ? 1 : Math.exp(-dt * DRAG_DECAY);
