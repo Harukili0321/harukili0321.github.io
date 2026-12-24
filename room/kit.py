@@ -23,7 +23,7 @@ WALLS = {
     "back": Matrix.Translation((0, Y0, 0)) @ rot(rz=180),
     "left": Matrix.Translation((X0, EYE[1], 0)) @ rot(rz=90),
 }
-LOW = False          # 导出投影用的简模时为 True：倒角和圆柱少分几段
+LOW = False          # 导出投影用的简模时为 True：圆的东西按看上去的大小分段（steps），细碎零件不要
 MARKS = {}           # 网页要用的位置：屏幕、旋钮、相框、指示灯……
 FG = BG = None       # 桌上的东西（FG）和背景（BG）分开渲染，镜头平移时才有真实的遮挡
 BASE = Matrix()      # 当前局部坐标系
@@ -76,12 +76,20 @@ def mark_m(m=None):
 
 
 # ------------------------------------------------------------------ 建模
+def steps(n, r, at=(0, 0, 0), least=8, turn=math.tau, fine=3000):
+    """半径 r 的圆弧分几段。出图用 n；简模看它离镜头多远：弦和弧最多差 1/fine（每单位正切值），放大三倍也看不出折线，小东西反而更省。"""
+    if not LOW:
+        return n
+    far = max(0.35, (BASE @ Vector(at) - Vector(EYE)).length)
+    return min(n, max(least, math.ceil(turn / (2 * math.acos(1 - min(0.9, far / (fine * max(r, 1e-5))))))))
+
+
 def finish(ob, bevel=0.0, seg=3, angle=35):
     me = ob.data
     me.shade_smooth()
     if bevel:
         b = ob.modifiers.new("bevel", "BEVEL")
-        b.width, b.segments, b.limit_method, b.angle_limit = bevel, 1 if LOW else seg, "ANGLE", math.radians(angle)
+        b.width, b.segments, b.limit_method, b.angle_limit = bevel, steps(seg, bevel, BASE.inverted() @ ob.matrix_world.translation, 1, math.pi / 2, 1000), "ANGLE", math.radians(angle)
         b.harden_normals = True
     else:
         me.set_sharp_from_angle(angle=math.radians(angle))
@@ -109,7 +117,7 @@ def bbox(name, size, at, mat, bevel=0.003, seg=3, m=None, col=None, taper=1.0):
 def slab(name, size, r, at, mat, bevel=0.002, seg=3, m=None, col=None, n=8, taper=1.0):
     """圆角矩形的板或块：俯视是圆角矩形（圆角半径 r），高 size[2]。底座、键盘、坐垫都用它。"""
     w, d, h = size
-    n = 3 if LOW else n
+    n = steps(n, r, at, 2, math.pi / 2)
     ring = [(x, y) for x, _, y in rr(w, d, min(r, w / 2 - 1e-4, d / 2 - 1e-4), 0, 0, 0, n)]
     k, v = len(ring), []
     v = [(x, y, 0) for x, y in ring] + [(x * taper, y * taper, h) for x, y in ring]
@@ -121,8 +129,8 @@ def slab(name, size, r, at, mat, bevel=0.002, seg=3, m=None, col=None, n=8, tape
 
 def cyl(name, r, h, at, mat, axis=(0, 0, 1), r2=None, n=48, bevel=0.0015, seg=2, col=None, cap=True):
     """圆柱/圆台，从 at 沿 axis 伸出 h。"""
-    n = max(10, n // 3) if LOW else n
     r2 = r if r2 is None else r2
+    n = steps(n, max(r, r2), at)
     v = [(r * math.cos(t), r * math.sin(t), 0) for t in (math.tau * i / n for i in range(n))]
     v += [(r2 * math.cos(t), r2 * math.sin(t), h) for t in (math.tau * i / n for i in range(n))]
     f = [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
@@ -140,7 +148,7 @@ def rod(name, a, b, r, mat, col=None, n=20, r2=None, bevel=0.0):
 
 def ring(name, R, r, at, mat, axis=(0, 0, 1), n=64, k=10, col=None, arc=360):
     """圆环（灯圈、把手）。R 是大半径，r 是管半径；arc 小于 360 时是一段弧，从局部 +x 开始。"""
-    n, k = (max(12, n // 3), 5) if LOW else (n, k)
+    n, k = steps(n, R + r, at, 6, math.radians(arc)), steps(k, r, at, 5)
     full = arc >= 360
     m = n if full else n + 1
     v = []
@@ -159,7 +167,7 @@ def ring(name, R, r, at, mat, axis=(0, 0, 1), n=64, k=10, col=None, arc=360):
 
 def lathe(name, prof, at, mat, col=None, n=64, smooth=40, face_mats=None):
     """车削：prof 是 (半径, 高度) 列表，从下往上、从外往里。杯子、花盆、灯罩。"""
-    n = max(12, n // 3) if LOW else n
+    n = steps(n, max(r for r, _ in prof), at)
     v = [(r * math.cos(math.tau * i / n), r * math.sin(math.tau * i / n), h) for r, h in prof for i in range(n)]
     f = [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for k in range(len(prof) - 1) for i in range(n)]
     fm = [face_mats[k] for k in range(len(prof) - 1) for _ in range(n)] if face_mats else None
@@ -170,7 +178,7 @@ def lathe(name, prof, at, mat, col=None, n=64, smooth=40, face_mats=None):
 def tube(name, pts, r, mat, col=None, res=6, smooth=True, radii=None):
     """沿点列的线缆。"""
     cu = bpy.data.curves.new(name, "CURVE")
-    cu.dimensions, cu.bevel_depth, cu.bevel_resolution, cu.resolution_u = "3D", r, 1 if LOW else 4, 3 if LOW else res
+    cu.dimensions, cu.bevel_depth, cu.bevel_resolution, cu.resolution_u = "3D", r, max(1, steps(12, r, pts[0], 6) // 2 - 2), 4 if LOW else res
     cu.use_fill_caps = True
     sp = cu.splines.new("NURBS" if smooth else "POLY")
     sp.points.add(len(pts) - 1)

@@ -19,6 +19,12 @@ def read_exr(path):
     return out
 
 
+def image_size(path):
+    """只读文件头里的宽高。"""
+    a, b = OpenEXR.File(str(path), header_only=True).header()["dataWindow"]
+    return int(b[0] - a[0] + 1), int(b[1] - a[1] + 1)
+
+
 def grab(ch, key):
     """按关键字取一组通道；兼容合并存放和逐通道存放两种写法。"""
     for name, px in ch.items():

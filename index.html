@@ -26,17 +26,17 @@ window.early = new Promise(done => {
   i.src = "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=";
 }).then(ext => {
   const plates = ["front", "fg"].flatMap(f => ["base", "tv", "lamp", "gal"].map(k => `${lite ? "lo" : "hi"}/${f}-${k}.${ext}`));
-  return { ext, get: Object.fromEntries(["room.bin", `city.${ext}`, `city-depth.${ext}`, ...plates].map(f => [f, fetch("/room/" + f)])) };
+  return { ext, get: Object.fromEntries(["room.bin", `city.${ext}`, `city-depth.${ext}`, ...plates].map(f => [f, fetch("/room/" + f + "__ROOM__")])) };
 });
 </script>
 <noscript><style>html, body { height: auto; overflow: auto; } #list { position: static; visibility: visible; opacity: 1; } main, #poster, #tools, #load, #list-close { display: none; }</style></noscript>
 </head>
 <body>
 <picture id="poster" aria-hidden="true">
-  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.avif" type="image/avif">
-  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.webp" type="image/webp">
-  <source srcset="/room/poster-wide.avif" type="image/avif">
-  <img src="/room/poster-wide.webp" alt="" fetchpriority="high">
+  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.avif__ROOM__" type="image/avif">
+  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.webp__ROOM__" type="image/webp">
+  <source srcset="/room/poster-wide.avif__ROOM__" type="image/avif">
+  <img src="/room/poster-wide.webp__ROOM__" alt="" fetchpriority="high">
 </picture>
 <canvas id="stage" aria-hidden="true"></canvas>
 <div id="scrim" aria-hidden="true"></div>

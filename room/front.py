@@ -376,7 +376,7 @@ def keyboard():
 
 def mouse():
     with at(0.196, -0.362, DESK + 0.0036, rz=-8):
-        nx, ny = (10, 14) if K.LOW else (30, 44)
+        nx, ny = (16, 24) if K.LOW else (30, 44)
         L, W, H = 0.0620, 0.0318, 0.0385
         v = []
         for j in range(ny + 1):
@@ -404,7 +404,7 @@ def dial():
     with at(0.345, -0.350, DESK + 0.0036):
         slab("dial_foot", (0.092, 0.092, 0.010), 0.030, (0, 0, 0), M["shell"], 0.003, 3, col=K.FG)
         with at(0, 0, 0.0062, rx=13):
-            n, r = (32, 0.0345) if K.LOW else (216, 0.0345)
+            n, r = (48, 0.0345) if K.LOW else (216, 0.0345)
             pts = [((r - 0.0009 * (0.5 + 0.5 * math.cos(math.tau * i / n * 72)) * (not K.LOW)) * math.cos(math.tau * i / n), (r - 0.0009 * (0.5 + 0.5 * math.cos(math.tau * i / n * 72)) * (not K.LOW)) * math.sin(math.tau * i / n)) for i in range(n)]
             group(cyl("dial_glow", 0.0372, 0.0026, (0, 0, 0.0050), glow("dial_glow", K.PC, 11), n=72, bevel=0, col=K.FG), "pc")
             v = [(a, b, 0.0076) for a, b in pts] + [(a, b, 0.0330) for a, b in pts]
@@ -422,7 +422,7 @@ def acrylic(name, w, h, base=True, tint="#a08cff"):
         group(bbox("ac_slot", (w + 0.002, 0.0074, 0.0010), (0, 0, 0.0218), glow("ac_slot", tint, 2.4), 0, col=F), "city")
     else:
         slab("ac_foot", (w * 0.62, 0.030, 0.004), 0.006, (0, 0, 0), M["shell"], 0.001, 2, col=F)
-    loop = [(x, 0, zz) for x, _, zz in K.rr(w, h, 0.012, 0, z + h / 2, 0, 3 if K.LOW else 8)]
+    loop = [(x, 0, zz) for x, _, zz in K.rr(w, h, 0.012, 0, z + h / 2, 0, 5 if K.LOW else 8)]
     k = len(loop)
     g = mesh("ac_plate", [(x, -0.0028, zz) for x, _, zz in loop] + [(x, 0.0028, zz) for x, _, zz in loop],
              [tuple(range(k)), tuple(range(2 * k - 1, k - 1, -1))] + [(i, k + i, k + (i + 1) % k, (i + 1) % k) for i in range(k)], M["glass"], F, angle=40)
@@ -458,7 +458,7 @@ def stands():
 
 # ------------------------------------------------------------------ 桌上别的东西
 def ramen():
-    x, y, z, n = -0.905, -0.195, 0.7505, 24 if K.LOW else 72
+    x, y, z, n = -0.905, -0.195, 0.7505, 48 if K.LOW else 72
     prof = [(0.0, 0.0), (0.044, 0.0), (0.0455, 0.004), (0.0615, 0.098), (0.0650, 0.0995), (0.0655, 0.1025), (0.0635, 0.1045), (0.0600, 0.1025), (0.0580, 0.086), (0.0, 0.084)]
     v, f, fm = [], [], []
     for r, h in prof:

@@ -27,7 +27,7 @@ void main() {
 }`;
 
 const FINAL = /* glsl */ `
-uniform sampler2D tMain, tBloom; uniform float uTime, uExposure, uBloom, uWhite, uGrain; uniform vec2 uRes;
+uniform sampler2D tMain, tBloom; uniform float uTime, uExposure, uBloom, uWhite, uGrain, uSharp; uniform vec2 uRes;
 vec3 film(vec3 x) {
   x = max(x * uExposure, 0.);
   float p = max(x.r, max(x.g, x.b));
@@ -37,8 +37,12 @@ vec3 film(vec3 x) {
 void main() {
   vec2 d = vUv - .5;
   float w = texture(tMain, vUv).a;
-  vec2 ca = d * dot(d, d) * .0050 * w;
+  vec2 ca = d * dot(d, d) * .0018 * w, px = 1. / uRes;
   vec3 c = vec3(texture(tMain, vUv + ca).r, texture(tMain, vUv).g, texture(tMain, vUv - ca).b);
+  if (uSharp * w > .01) { // 轻微锐化。结果不许超出上下左右四点的明暗，所以不会有白边；屏幕和图片（w 接近 0）不动
+    vec3 n = texture(tMain, vUv + vec2(0., px.y)).rgb, s = texture(tMain, vUv - vec2(0., px.y)).rgb, e = texture(tMain, vUv + vec2(px.x, 0.)).rgb, l = texture(tMain, vUv - vec2(px.x, 0.)).rgb;
+    c = clamp(c + (c * 4. - n - s - e - l) * uSharp * w, min(c, min(min(n, s), min(e, l))), max(c, max(max(n, s), max(e, l))));
+  }
   c += texture(tBloom, vUv).rgb * uBloom * mix(.05, 1., w);
   c *= 1. - smoothstep(.35, .95, length(d * vec2(1., .92))) * .42 * w;
   c = film(max(c - .0022, 0.));
@@ -57,7 +61,7 @@ export class Post {
     Object.assign(this.up.mat, { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
     this.final = new Pass(FINAL, {
       tMain: { value: this.main.texture }, tBloom: { value: this.levels[0].texture }, uTime: { value: 0 }, uExposure: { value: EXPOSURE }, uBloom: { value: .17 },
-      uWhite: { value: 0 }, uGrain: { value: .035 }, uRes: { value: new THREE.Vector2() },
+      uWhite: { value: 0 }, uGrain: { value: .022 }, uSharp: { value: 0 }, uRes: { value: new THREE.Vector2() },
     });
   }
 

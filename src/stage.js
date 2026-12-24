@@ -3,7 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { City } from "./city.js";
 import { Gallery, YAW } from "./gallery3d.js";
-import { FONT, Loader, world } from "./gl.js";
+import { FONT, Loader, stream, world } from "./gl.js";
 import { Hologram } from "./hologram.js";
 import { Look } from "./look.js";
 import { Post } from "./post.js";
@@ -13,9 +13,9 @@ import { Monitor } from "./screen.js";
 // 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
 // 把底图按原来的机位投回去：原地转身时严丝合缝，小幅平移时有真实的前后遮挡
 const ROOM = /* glsl */ `
-uniform sampler2D tBase, tTv, tLamp, tGal;
+uniform sampler2D tBase, tTint, tTv, tLamp, tGal;   // uSplit 为 1 时底图拆成两张：tBase 只有亮度，tTint 是颜色
 uniform vec3 uEye, uF, uR, uU, uTv, uGal, uPc, uA, uB, uC; uniform vec4 uRect;
-uniform float uTime, uNeon, uHolo, uFlash, uSky, uShow, uDim, uBeat;
+uniform float uTime, uNeon, uHolo, uFlash, uSky, uShow, uDim, uBeat, uFine, uSplit;
 // 机箱和键盘的灯光：颜色沿着机箱流动，离得越远越均匀，墙上不会出现彩虹条纹
 vec3 rgbAt(vec3 p) {
   vec3 d = p - uPc;
@@ -26,7 +26,10 @@ void main() {
   vec3 d = vW - uEye;
   vec2 uv = (vec2(dot(d, uR), dot(d, uU)) / dot(d, uF) - uRect.xz) / (uRect.yw - uRect.xz);
   uv.y = 1. - uv.y;
-  vec3 c = hdr(texture(tBase, uv).rgb), k = hdr(texture(tLamp, uv).rgb);
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  vec3 e = uFine > .5 ? fine(tBase, uv, dx, dy) : texture(tBase, uv).rgb;
+  if (uSplit > .5) e = join(e.r, texture(tTint, uv).rg);
+  vec3 c = hdr(e), k = hdr(uFine > .5 ? fine(tLamp, uv, dx, dy) : texture(tLamp, uv).rgb);
   c *= 1. + uFlash * uSky * vec3(.9, 1.5, 2.1);
   c += hdr(texture(tTv, uv).rgb) * uTv;
   k.r *= .75 / (1. + k.r * .13);   // 灯管本身很亮，压一压，牌子的底板才不会一片通红
@@ -46,6 +49,7 @@ const SCHEMES = [
 const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const SIDES = ["front", "right", "back", "left", "up", "down"];
 const rest = ms => new Promise(r => setTimeout(r, ms));
+const file = path => `/room/${path}${__ROOM__}`; // 房间文件的网址都从这儿出（开场那几张在 index.html 里就开始下了）
 
 /** 还原 pack.py 里 squeeze 存的数：高低字节分开放，每个数是和前面第 step 个的差 */
 function unpack(buf, at, n, step) {
@@ -61,6 +65,7 @@ export class Stage {
     this.lite = lite;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false, depth: false });
     this.renderer.setClearColor(0x05070b, 1);
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // 查错要等显卡把手头的活干完，正式版里不查，画面不停顿
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera();
     this.camera.rotation.order = "YXZ";
@@ -87,7 +92,7 @@ export class Stage {
     this.slow = 0;
     this.zone = "front";
     this.shared = {
-      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 },
+      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
       uPc: { value: new THREE.Vector3(room.pc.m[12], room.pc.m[13], room.pc.m[14]) },
       ...Object.fromEntries(["uA", "uB", "uC"].map((k, i) => [k, { value: new THREE.Vector3(...SCHEMES[0][i]) }])),
     };
@@ -106,7 +111,7 @@ export class Stage {
   }
 
   async load(tell) {
-    this.loader = new Loader("/room/", tell);
+    this.loader = new Loader(file, tell);
     const bin = this.loader.bytes("room.bin", 400000).then(b => b.arrayBuffer());
     const city = this.loader.texture("city", { guess: 90000 }), depth = this.loader.texture("city-depth", { guess: 41000 });
     const first = Promise.all([this.fetchFace("front"), this.fetchFace("fg")]);
@@ -118,7 +123,7 @@ export class Stage {
       g.setAttribute("position", new THREE.BufferAttribute(unpack(buf, m.at, m.verts * 3, 3), 3, true));
       g.setIndex(new THREE.BufferAttribute(unpack(buf, m.at + m.verts * 6, m.tris * 3, 1), 1));
       const mat = world(ROOM, {
-        ...this.shared, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
+        ...this.shared, uSplit: { value: 0 }, tTint: { value: null }, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
         uF: { value: new THREE.Vector3(...f.f) }, uR: { value: new THREE.Vector3(...f.r) }, uU: { value: new THREE.Vector3(...f.u) }, uRect: { value: new THREE.Vector4(...f.rect) },
       }, { side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(g, mat);
@@ -131,8 +136,9 @@ export class Stage {
     }
     this.city = new City(await city, await depth, this.monitor.tex, this.lite);
     this.scene.add(this.city.glass, this.monitor.mesh, this.guide.mesh, this.dial.mesh, this.dial.hit, this.gallery.group, this.holo.group, this.props.group);
+    const shaders = this.compile(this.scene);
     const [front, fg] = await first;
-    await fonts;
+    await Promise.all([fonts, shaders]);
     this.monitor.redress();
     this.showFace("front", front, 1);
     this.showFace("fg", fg, 1);
@@ -141,6 +147,12 @@ export class Stage {
     this.resize();
     addEventListener("resize", () => this.resize());
     document.fonts.addEventListener("loadingdone", () => { this.guide.draw(); this.props.tick(); this.monitor.redress(); }); // 新频道用到的字可能晚一步才到
+  }
+
+  /** 着色器先在后台编好。有些东西进屋以后才露面，到那时再编会卡一下 */
+  compile(what) {
+    this.renderer.setRenderTarget(this.post.main);
+    return Promise.race([this.renderer.compileAsync(what, this.camera, this.scene), rest(2500)]);
   }
 
   fetchFace(key) {
@@ -160,16 +172,49 @@ export class Stage {
     this.loader.tell = null;
     const left = SIDES.filter(k => !this.meshes[k].userData.ready);
     while (left.length) {
-      const h = this.look.heading, dir = { right: [1, 0], left: [-1, 0], back: [0, 1], front: [0, -1], up: [0, 0], down: [0, 0] };
-      left.sort((a, b) => dir[b][0] * Math.sin(h) - dir[b][1] * Math.cos(h) - dir[a][0] * Math.sin(h) + dir[a][1] * Math.cos(h));
-      const key = left.shift();
+      const key = this.nearest(left);
       try {
         const tex = await this.fetchFace(key);
-        for (const t of tex) { this.renderer.initTexture(t); await rest(24); }
+        for (const [i, t] of tex.entries()) tex[i] = await stream(this.renderer, t.image, t.format, false, () => new Promise(requestAnimationFrame));
         this.showFace(key, tex);
       } catch (e) { console.warn(e); }
     }
     this.monitor.buildReel();
+    await this.holo.prepare(this.monitor.channels.map(c => c.holo), g => this.compile(g));
+    await this.refine().catch(e => console.warn(e));
+    this.loader.worker?.stop();
+  }
+
+  /** 从 list 里取走离视线最近的一面 */
+  nearest(list) {
+    const h = this.look.heading, dir = { front: [0, -1], fg: [0, -1.01], right: [1, 0], left: [-1, 0], back: [0, 1], up: [0, 0], down: [0, 0] };
+    list.sort((a, b) => dir[b][0] * Math.sin(h) - dir[b][1] * Math.cos(h) - dir[a][0] * Math.sin(h) + dir[a][1] * Math.cos(h));
+    return list.shift();
+  }
+
+  /** 把底图逐面换成渲染原尺寸的一套，凑近看才清楚。内容和先前那套完全重合，换的时候只会变清楚 */
+  async refine() {
+    const { renderer, loader } = this, net = navigator.connection, gl = renderer.getContext(), info = gl.getExtension("WEBGL_debug_renderer_info");
+    // 每帧最多做一步；正要打开网页、上面盖着网页、或者歌还没缓冲够的时候先等着
+    const pace = async () => { do await new Promise(requestAnimationFrame); while (this.diving || this.asleep || this.player.playing && this.player.audio.readyState < 4); };
+    await pace();
+    if (!this.quick) this.measure(); // 刚打开时显卡可能还没提速，再量一次
+    if (!this.quick || this.scaleDown < 1 || (await window.early).ext !== "avif" || renderer.capabilities.maxTextureSize < 8192 || net?.saveData || /2g|3g/.test(net?.effectiveType)) return;
+    let spare = /NVIDIA|Radeon (RX|Pro)|Arc|Apple M/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) ? 400 : 110; // 比现在最多再多占多少显存（MB）：核显和认不出的少换几面
+    const slot = { light: "tBase", tint: "tTint", lamp: "tLamp" }, how = { light: { format: THREE.RedFormat, mip: true }, tint: { format: THREE.RGFormat } };
+    const get = (key, k, opt = how[k]) => loader.big(renderer, `${key}-${k}`, pace, opt);
+    for (const left = [...SIDES, "fg"]; left.length;) {
+      const key = this.nearest(left), { mb, layers } = room.max[key], u = this.meshes[key].material.uniforms, fresh = [];
+      if (mb > spare) continue;
+      spare -= mb;
+      try {
+        for (const k of ["light", "tint", ...layers]) fresh.push([u[slot[k]], await get(key, k)]);
+        const old = fresh.map(([x, t]) => { const was = x.value; x.value = t; return was; });
+        u.uSplit.value = 1; // 这一面的几张一起换，中间不会有半新半旧的一帧
+        old.forEach(t => t?.dispose());
+      } catch (e) { fresh.forEach(([, t]) => t.dispose()); console.warn(e); } // 没下全就还用先前那套
+    }
+    if (spare > 40) this.city.sharpen(await get("city", "light", { format: THREE.RedFormat }), await get("city", "tint"));
   }
 
   resize() {
@@ -365,14 +410,23 @@ export class Stage {
   /** 上面盖着网页的时候不画，省电 */
   sleep(on) { this.asleep = on; this.wake(); this.monitor.rest(on); }
 
-  /** 实测画一帧要多久（毫秒）。没有显卡加速时会非常慢，那就不该硬跑 */
-  probe() {
+  /** 实测画一帧要多久（毫秒）；够快就开双三次取样和轻微锐化，之后还会换细底图 */
+  measure() {
     const gl = this.renderer.getContext(), px = new Uint8Array(4);
     const draw = () => { this.frameTick(.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
     draw(); draw();
     const t = performance.now();
     draw(); draw(); draw();
     const ms = (performance.now() - t) / 3;
+    this.quick = !this.lite && ms < 14;
+    this.shared.uFine.value = this.quick ? 1 : 0;
+    this.post.final.u.uSharp.value = this.quick ? .12 : 0;
+    return ms;
+  }
+
+  /** 开场前量一次。没有显卡加速时会非常慢，那就不该硬跑 */
+  probe() {
+    const ms = this.measure();
     if (ms > 26) { this.scaleDown = .7; this.resize(); }
     return ms;
   }

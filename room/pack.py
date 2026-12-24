@@ -1,7 +1,9 @@
 """把渲染结果打包成网页要的文件。
 
-用法: python room/pack.py [quick]          quick 只写体积小的 lo 套图，调试时用
-输出: public/room/{hi,lo}/*.avif|webp、public/room/room.bin、src/room.json
+用法: python room/pack.py [quick] [only=left,fg]     quick 只写体积小的 lo 套图，调试时用；only 只处理这几面
+输出: public/room/{max,hi,lo}/*.avif|webp、public/room/room.bin、src/room.json
+
+三套图来自同一次渲染：lo 给手机；hi 是电脑上先看到的；max 是渲染原尺寸，进屋以后空下来才换上（只有 avif）。
 """
 import json
 import pathlib
@@ -11,12 +13,18 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image
 
-from imglib import BUILD, HERE, grab, read_exr
+from imglib import BUILD, HERE, grab, image_size, read_exr
 
 QUICK = "quick" in sys.argv
+ONLY = next((a[5:].split(",") for a in sys.argv if a.startswith("only=")), None)
 ROOM, PUB = BUILD / "room", HERE.parent / "public" / "room"
-for d in ("hi", "lo"):
+for d in ("max", "hi", "lo"):
     (PUB / d).mkdir(parents=True, exist_ok=True)
+# hi 每单位正切值多少像素：第一次进来要等它下完，别再加大
+HI = {"front": 1500, "fg": 1750, "right": 1100, "back": 1100, "left": 1100, "up": 560, "down": 640}
+# max 里除了底图本身，还有哪几层灯光值得更细（每单位正切值多少像素）。只有桌面要：键帽缝和机箱里的灯离得近。
+# 别处的灯光很柔，沿用 hi 的看不出差别，省显存
+MAX = {"fg": dict(lamp=2700)}
 GAMMA, KNEE, CITY = 2.2, 2.0, 6.0
 rng = np.random.default_rng(1)
 total = {}
@@ -36,30 +44,45 @@ def dither(y):
     return np.clip(y * 255 + rng.uniform(-0.5, 0.5, y.shape) + 0.5, 0, 255).astype(np.uint8)
 
 
-def enc(x):
-    """线性光 → 8 位。先用 v/(v+KNEE) 压住高光再开 gamma：暗部够细，灯管又能亮到几十。"""
+def curve(x):
+    """线性光 → 0 到 1。先用 v/(v+KNEE) 压住高光再开 gamma：暗部够细，灯管又能亮到几十。"""
     x = np.maximum(x, 0)
-    return dither(np.power(x / (x + KNEE), 1 / GAMMA))
+    return np.power(x / (x + KNEE), 1 / GAMMA)
 
 
-def half(x):
-    h, w = x.shape[0] // 2 * 2, x.shape[1] // 2 * 2
-    x = x[:h, :w]
-    return (x[0::2, 0::2] + x[1::2, 0::2] + x[0::2, 1::2] + x[1::2, 1::2]) / 4
+def fit(x, w, h):
+    """缩小到 w x h。在 curve 之后缩：和显卡自己缩 max 的结果一样，换图时亮度不跳，灯管边缘也更顺。"""
+    if (w, h) == (x.shape[1], x.shape[0]):
+        return x
+    one = lambda c: np.asarray(Image.fromarray(c.astype(np.float32)).resize((w, h), Image.HAMMING))  # noqa: E731
+    return one(x) if x.ndim == 2 else np.stack([one(x[..., i]) for i in range(x.shape[2])], -1)
+
+
+def split_tone(x):
+    """颜色拆成亮度（整张）和红绿蓝各占多少（三分之一尺寸，加起来是 1，显存里只留两个数）：一个像素从 4 字节降到 1.2 字节，看不出差别。"""
+    s = fit(x, x.shape[1] // 3, x.shape[0] // 3) + 0.004  # 几乎全黑的地方占比没意义，往灰里靠
+    return x.mean(-1), s / s.sum(-1, keepdims=True)
 
 
 pool = ThreadPoolExecutor(8)
 
 
-def write(folder, name, arr, q_avif, q_webp):
+def write(folder, name, arr, q_avif, q_webp=0):
     im, p = Image.fromarray(arr), PUB / folder / name
-    im.save(p.with_suffix(".avif"), quality=q_avif, subsampling="4:4:4", speed=8 if QUICK else 3)
-    im.save(p.with_suffix(".webp"), quality=q_webp, method=2 if QUICK else 6)
-    total[f"{folder}/{name}"] = (p.with_suffix(".avif").stat().st_size, p.with_suffix(".webp").stat().st_size, im.size)
+    im.save(p.with_suffix(".avif"), quality=q_avif, subsampling="4:0:0" if arr.ndim == 2 else "4:4:4", speed=8 if QUICK else 3)
+    if q_webp:
+        im.save(p.with_suffix(".webp"), quality=q_webp, method=2 if QUICK else 6)
+    total[f"{folder}/{name}"] = (p.with_suffix(".avif").stat().st_size, p.with_suffix(".webp").stat().st_size if q_webp else 0, im.size)
 
 
 def save(*a):
     jobs.append(pool.submit(write, *a))
+
+
+def save_max(name, x):
+    light, tint = split_tone(x)
+    save("max", f"{name}-light", dither(light), 85)
+    save("max", f"{name}-tint", dither(tint), 86)
 
 
 jobs = []
@@ -68,31 +91,49 @@ jobs = []
 meta = json.load(open(ROOM / "marks.json"))
 LUM = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
+fine = {}  # 每一面换成 max 要多占多少 MB 显存、换哪几层灯光，网页按这个算着换
+
 for face in (*AXES, "fg"):
-    if not (ROOM / f"face_{face}_city_0001.exr").exists():
+    src = ROOM / f"face_{face}_city_0001.exr"
+    if not src.exists():
         print("缺少", face)
         continue
-    g = {k: grab(read_exr(ROOM / f"face_{face}_{k}_0001.exr"), "") for k in ("city", "neon", "tv", "holo", "pc", "gal") if (ROOM / f"face_{face}_{k}_0001.exr").exists()}
+    x0, x1, z0, z1 = meta["faces"][face]
+    size = lambda ppu: (round((x1 - x0) * ppu), round(round((x1 - x0) * ppu) * (z1 - z0) / (x1 - x0)))  # noqa: E731
+    W, H = image_size(src)
+    w, h = size(HI[face])
+    soft = 1 if face in ("front", "fg") else 2  # 另几面看不到灯管本身，只有散开的光
+    big = {k: size(v) for k, v in MAX.get(face, {}).items()}
+    old = {"lamp": w * h * 4 / soft**2, "tv": w * h, "gal": w * h / 16}
+    more = W * H * (4 / 3 + 2 / 9) - w * h * 4 + sum(a * b * (1 if k == "gal" else 4) - old[k] for k, (a, b) in big.items())
+    fine[face] = dict(mb=round(more / 2**20), layers=list(big))
+    if ONLY and face not in ONLY:
+        continue
+    g = {k: grab(read_exr(ROOM / f"face_{face}_{k}_0001.exr"), "") for k in ("city", "neon", "tv", "holo", "pc", "gal")}
+    base, tv, gal = curve(g["city"]), curve(g["tv"]), curve(g["gal"] @ LUM)
     # 三种单色光合成一张：红 = 霓虹，绿 = 全息，蓝 = 机箱 RGB（白光渲染，颜色由网页给）
-    lamp = np.stack([g["neon"][..., 0], g["holo"][..., 1:3].mean(-1), g["pc"] @ LUM], -1)
-    base, tv = g["city"], half(g["tv"])
-    gal = half(half(g["gal"] @ LUM if "gal" in g else base[..., 0] * 0))  # 图库投影照到屋里的光，很柔，四分之一大小就够
-    if face not in ("front", "fg"):
-        lamp = half(lamp)  # 这几面看不到灯管本身，只有散开的光
+    lamp = curve(np.stack([g["neon"][..., 0], g["holo"][..., 1:3].mean(-1), g["pc"] @ LUM], -1))
+    del g
+    if not QUICK:
+        save_max(face, base)
+        for k in big:
+            save("max", f"{face}-{k}", dither(fit(dict(lamp=lamp, tv=tv, gal=gal)[k], *big[k])), 84)
     for folder in (("lo",) if QUICK else ("hi", "lo")):
         if folder == "lo":
-            base, tv, lamp, gal = half(base), half(tv), half(lamp), half(gal)
-        save(folder, f"{face}-base", enc(base), 78, 88)
-        save(folder, f"{face}-tv", enc(tv), 72, 84)
-        save(folder, f"{face}-lamp", enc(lamp), 76, 88)
-        save(folder, f"{face}-gal", enc(gal), 74, 86)
+            w, h = w // 2, h // 2
+        save(folder, f"{face}-base", dither(fit(base, w, h)), 78, 88)
+        save(folder, f"{face}-tv", dither(fit(tv, w // 2, h // 2)), 72, 84)
+        save(folder, f"{face}-lamp", dither(fit(lamp, w // soft, h // soft)), 76, 88)
+        save(folder, f"{face}-gal", dither(fit(gal, w // 4, h // 4)), 74, 86)  # 图库投影照到屋里的光，很柔，四分之一大小就够
 
 # 城市底图 + 深度（给飞车做遮挡）
-if not QUICK or not (PUB / "city.avif").exists():
+if not (QUICK or ONLY) or (ONLY and "city" in ONLY):
     ch = read_exr(BUILD / "city" / "city_final.exr")
-    save("", "city", dither(np.power(np.clip(grab(ch, "Combined") / CITY, 0, 1), 1 / GAMMA)), 76, 88)
+    sky = np.power(np.clip(grab(ch, "Combined") / CITY, 0, 1), 1 / GAMMA)
+    save_max("city", sky)
+    save("", "city", dither(fit(sky, 1600, 1376)), 76, 88)
     d = np.clip(np.log(np.clip(grab(ch, "Depth"), 60, 4000) / 60) / np.log(4000 / 60), 0, 1)
-    save("", "city-depth", (half(half(d)) * 255 + 0.5).astype(np.uint8), 70, 90)
+    save("", "city-depth", (fit(d, 400, 344) * 255 + 0.5).astype(np.uint8), 70, 90)
 
 
 # ---- 几何：按六个面切开，每块只配一张底图；坐标量化成 Uint16
@@ -203,7 +244,7 @@ def web(v):
 
 
 rect = {k: v for k, v in meta["faces"].items()}
-out = dict(eye=conv(meta["eye"]), gamma=GAMMA, knee=KNEE, cityScale=CITY, geo=geo,
+out = dict(eye=conv(meta["eye"]), gamma=GAMMA, knee=KNEE, cityScale=CITY, geo=geo, max=fine,
            faces={k: dict(f=AXES[k][0], r=AXES[k][1], u=AXES[k][2], rect=rect[k]) for k in AXES},
            city={k: meta["city"][k] for k in ("x0", "x1", "z0", "z1", "board")}, **web(meta["marks"]))
 out["faces"]["fg"] = dict(out["faces"]["front"], rect=rect["fg"])
@@ -214,6 +255,6 @@ for j in jobs:
 sys.stdout.reconfigure(encoding="utf-8")
 for k, (a, w, s) in sorted(total.items()):
     print(f"{k:16} {s[0]:>4}x{s[1]:<4} avif {a / 1024:6.0f} KB   webp {w / 1024:6.0f} KB")
-for v in ("hi", "lo"):
+for v in ("max", "hi", "lo"):
     print(v, "avif 合计 %.0f KB" % (sum(a for k, (a, _, _) in total.items() if k.startswith(v)) / 1024))
 print("room.bin", len(blob) // 1024, "KB", {k: (g["verts"], g["tris"]) for k, g in geo.items()})

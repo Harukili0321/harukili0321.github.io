@@ -23,15 +23,16 @@ OUT = BUILD / "room"
 OUT.mkdir(exist_ok=True)
 
 E = 1.004  # 每个面比 90 度多出一点点，接缝处采样不会取到边外
-# 朝向（yaw 向右为正，pitch 抬头为正），画面范围（正切坐标），每单位正切值多少像素
+# 朝向（yaw 向右为正，pitch 抬头为正），画面范围（正切坐标），每单位正切值多少像素。
+# 2560 宽的屏幕平时要 1300 左右，滚轮放到 3 倍要 4000；网页先用缩小的 hi，空下来再换成这个尺寸的 max（见 pack.py）
 FACES = {
-    "front": (0, 0, (-E, E, -E, E), 1500),
-    "fg": (0, 0, (-0.875, 0.945, -0.60, 0.065), 1750),
-    "right": (90, 0, (-E, E, -E, E), 1100),
-    "back": (180, 0, (-E, E, -E, E), 1100),
-    "left": (-90, 0, (-E, E, -E, E), 1100),
-    "up": (0, 90, (-E, E, -E, E), 560),
-    "down": (0, -90, (-E, E, -E, E), 640),
+    "front": (0, 0, (-E, E, -E, E), 3000),
+    "fg": (0, 0, (-0.875, 0.945, -0.60, 0.065), 3500),
+    "right": (90, 0, (-E, E, -E, E), 2600),
+    "back": (180, 0, (-E, E, -E, E), 3000),
+    "left": (-90, 0, (-E, E, -E, E), 3000),
+    "up": (0, 90, (-E, E, -E, E), 1200),
+    "down": (0, -90, (-E, E, -E, E), 1500),
 }
 
 only = next((a[5:].split(",") for a in ARGS if a.startswith("only=")), None)
@@ -71,6 +72,7 @@ if MODE == "face":
     scene.cycles.use_denoising = False
     scene.render.compositor_denoise_device = "GPU"
     scene.cycles.adaptive_threshold = 0.006
+    scene.cycles.filter_width = 1.2  # 默认 1.5，字和木纹会软一点
     vl.cycles.denoising_store_passes = True
     scene.use_nodes = True
     nt = scene.node_tree

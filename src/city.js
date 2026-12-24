@@ -10,11 +10,13 @@ const FIT = (board[1] - board[0]) / (board[3] - board[2]) / (SW / SH);   // 广�
 const RECT = new THREE.Vector4((board[0] - x0) / W, (board[1] - x0) / W, (board[2] - z0) / H, (board[3] - z0) / H);
 
 const CITY = /* glsl */ `
-uniform sampler2D tCity, tScreen;
-uniform float uTime, uScale, uBoardOn, uFlash, uPan;
+uniform sampler2D tCity, tTint, tScreen;
+uniform float uTime, uScale, uBoardOn, uFlash, uPan, uSplit;
 uniform vec4 uBoard;
 uniform vec3 uAvg;
 uniform vec2 uRes;
+
+vec3 sky(vec2 uv) { vec3 e = texture(tCity, uv).rgb; return dec(uSplit > .5 ? join(e.r, texture(tTint, uv).rg) : e, uScale); }
 
 float streaks(vec2 p, float t, float dens, float len) {
   p.x += p.y * .055;
@@ -26,16 +28,16 @@ float streaks(vec2 p, float t, float dens, float len) {
 }
 
 void main() {
-  vec3 c = dec(texture(tCity, vec2(vUv.x, 1. - vUv.y)).rgb, uScale);
+  vec2 fuv = vec2(vUv.x, 1. - vUv.y);
+  vec3 c = sky(fuv);
 
   // 住户开关灯、招牌接触不良
   vec2 cell = floor(vUv * vec2(330., 285.));
   float r = hash2(cell), r2 = hash2(cell + 9.1);
   float off = step(.965, r) * step(.5, fract(uTime * (.02 + .05 * r2) + r2));
   float buzz = step(.9965, hash2(floor(vUv * vec2(26., 14.)))) * step(.55, vnoise(vec2(uTime * 9., r2 * 3.)));
-  vec2 e = 5. / uRes;
-  vec2 fuv = vec2(vUv.x, 1. - vUv.y);
-  vec3 around = (dec(texture(tCity, fuv + e).rgb, uScale) + dec(texture(tCity, fuv - e).rgb, uScale) + dec(texture(tCity, fuv + vec2(e.x, -e.y)).rgb, uScale) + dec(texture(tCity, fuv + vec2(-e.x, e.y)).rgb, uScale)) * .25;
+  vec2 e = 5. / vec2(1152., 991.);
+  vec3 around = (sky(fuv + e) + sky(fuv - e) + sky(fuv + vec2(e.x, -e.y)) + sky(fuv + vec2(-e.x, e.y))) * .25;
   float lamp = smoothstep(.02, .10, dot(c - around, vec3(.33)));  // 只动窗灯，不动天空和雾
   c = mix(c, around * .7, off * lamp);
   c *= 1. - buzz * smoothstep(.25, .8, max(c.r, max(c.g, c.b))) * .75;
@@ -54,10 +56,10 @@ void main() {
   }
 
   // 雾慢慢飘，远处闪电
-  float sky = smoothstep(.35, 1., vUv.y);
+  float high = smoothstep(.35, 1., vUv.y);
   float mist = fbm(vec2(vUv.x * 3.2 - uTime * .018, vUv.y * 4.6 + uTime * .010));
   c = mix(c, vec3(.045, .135, .175) * (1.25 - .7 * vUv.y), smoothstep(.42, .92, mist) * .34);
-  c += vec3(.42, .66, 1.) * uFlash * (.12 + .5 * sky * fbm(vUv * 5. + 3.));
+  c += vec3(.42, .66, 1.) * uFlash * (.12 + .5 * high * fbm(vUv * 5. + 3.));
 
   // 雨
   vec2 p = vUv * vec2(uRes.x / uRes.y, 1.);
@@ -96,7 +98,7 @@ void main() {
   p.y += sin(uTime * .7 + k.y * 40.) * .0012;
   vD = b.y; vK = k.y; vDir = dir;
   gl_Position = vec4((p - uRect.xy) / uRect.zw * 2. - 1., 0., 1.);
-  gl_PointSize = clamp(uRes.y * 15. / b.y, 7., 44.);
+  gl_PointSize = clamp(14865. / b.y, 7., 44.) * uRes.y / 991.;
 }`,
     fragmentShader: COMMON + /* glsl */ `
 in float vD, vK; in vec2 vDir;
@@ -125,7 +127,7 @@ const GLASS = /* glsl */ `
 uniform sampler2D tCity;
 uniform vec3 uCam, uAvg, uNeonPos;
 uniform vec4 uRect;
-uniform float uTime, uNeon, uDrops, uDim;
+uniform float uTime, uNeon, uDrops, uDim, uLod;   // uLod：城市画布比 1152 宽时，模糊的级数跟着加
 
 // 一层沿玻璃往下爬的水珠：返回 xy=折射偏移，z=被水擦清楚的程度
 vec3 runners(vec2 p, float t, float cw, float ch, float seed) {
@@ -170,14 +172,14 @@ void main() {
 
   // 玻璃起雾：下沿和边角重，中间轻
   float fog = .30 + .34 * smoothstep(1.35, .70, p.y) + .30 * fbm(p * vec2(5., 3.) + 2.);
-  float lod = mix(.25 + fog * 1.9, 1., clear);
+  float lod = mix(max(0., fog * 2.5 - .95), .7, clear) + uLod * .5;   // 雾薄的地方看得清，只有下沿和水汽重的地方才糊
   vec3 c = textureLod(tCity, uv - a.xy * uDrops * .040, lod).rgb;
   // 小水珠像透镜：倒映一大片天光，中心亮、边缘暗
   float bz = b.z * uDrops * (1. - a.z);
-  vec3 lens = textureLod(tCity, uv - b.xy * .16, 3.2).rgb * (1.15 - .55 * dot(b.xy, b.xy)) + textureLod(tCity, uv + vec2(0., .06), 4.5).rgb * .35;
+  vec3 lens = textureLod(tCity, uv - b.xy * .16, 3.2 + uLod).rgb * (1.15 - .55 * dot(b.xy, b.xy)) + textureLod(tCity, uv + vec2(0., .06), 4.5 + uLod).rgb * .35;
   lens = max(lens, c * 1.22) + vec3(.012, .026, .030);
   c = mix(c, lens, clamp(bz, 0., 1.) * .85);
-  c += textureLod(tCity, uv, 4.6).rgb * .10 * fog;
+  c += textureLod(tCity, uv, 4.6 + uLod).rgb * .10 * fog;
   float edge = clamp(dot(n, normalize(vec2(-.4, .9))), 0., 1.);
   c = max(c, 0.);
   c += edge * max(clear, bz * .5) * (vec3(.09, .22, .26) + uAvg * .10);
@@ -193,7 +195,7 @@ export class City {
     const w = lite ? 800 : 1152, h = Math.round(w * H / W);
     this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
     this.pass = new Pass(CITY, {
-      tCity: { value: tex }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.cityScale }, uBoardOn: { value: 1 }, uFlash: { value: 0 }, uPan: { value: .5 },
+      tCity: { value: tex }, tTint: { value: null }, uSplit: { value: 0 }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.cityScale }, uBoardOn: { value: 1 }, uFlash: { value: 0 }, uPan: { value: .5 },
       uBoard: { value: RECT }, uAvg: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(w, h) },
     });
     this.cars = makeCars();
@@ -206,11 +208,24 @@ export class City {
     const g = new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]);
     this.glass = new THREE.Mesh(g, world(GLASS, {
       tCity: { value: this.rt.texture }, uCam: { value: new THREE.Vector3() }, uAvg: { value: new THREE.Color() }, uNeonPos: { value: new THREE.Vector3(...room.neon) },
-      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 },
+      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 }, uLod: { value: 0 },
     }));
     this.glass.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]);
     this.nextFlash = 14;
     this.flash = 0;
+  }
+
+  /** 换上细底图（亮度、颜色各一张），画布跟着放大 */
+  sharpen(light, tint) {
+    const u = this.pass.u, w = 2048, h = Math.round(w * H / W);
+    u.tCity.value.dispose();
+    u.tCity.value = light;
+    u.tTint.value = tint;
+    u.uSplit.value = 1;
+    this.rt.setSize(w, h);
+    u.uRes.value.set(w, h);
+    this.cars.material.uniforms.uRes.value.set(w, h);
+    this.glass.material.uniforms.uLod.value = Math.log2(w / 1152);
   }
 
   update(renderer, time, dt, cam, avg, neon, calm, pan) {

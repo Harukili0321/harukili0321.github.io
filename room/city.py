@@ -19,8 +19,8 @@ EYE = 150.0                                # 房间在 150 米高
 rnd = random.Random(77)
 
 scene = reset()
-tan_camera(scene, (0, 0, EYE), X0, X1, Z0, Z1, 1600 if FINAL else 800)
-scene.cycles.samples = 700 if FINAL else 128
+tan_camera(scene, (0, 0, EYE), X0, X1, Z0, Z1, 3200 if FINAL else 800)
+scene.cycles.samples = 400 if FINAL else 128
 scene.cycles.max_bounces = 5
 scene.cycles.volume_bounces = 1
 

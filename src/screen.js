@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import pictures from "virtual:gallery";
 import room from "./room.json";
-import { canvas, FONT, Pass, texOf, world } from "./gl.js";
+import { canvas, FONT, Pass, stream, texOf, world } from "./gl.js";
 import { ICON } from "./icons.js";
 import { tokyo } from "./tokyo.js";
 
@@ -67,7 +67,7 @@ void main() {
   vec4 ui = texture(tUi, vUv);
   vec3 c = vec3(.06, .04, .14);
   if (uMode < .5) c = sky(vUv);
-  else if (uMode > 1.5 && uMode < 2.5) c = texture(tReel, vec2((vUv.x * ${W}. + uTime * 30.) / uReel, vUv.y)).rgb;
+  else if (uMode > 1.5 && uMode < 2.5) c = texture(tReel, vec2((vUv.x * ${W}. + uTime * 30.) / uReel, 1. - vUv.y)).rgb;
   else if (uMode > 2.5) c = idle(vUv);
   o = vec4(mix(c, ui.rgb, ui.a), 1.);
 }`;
@@ -97,7 +97,7 @@ void main() {
   } else v = tap(uv);
 
   vec2 px = vUv * vec2(${W}., ${H}.), fw = fwidth(px); // 凑得很近时露出像素格
-  float near = smoothstep(.5, .18, max(fw.x, fw.y));
+  float near = smoothstep(.22, .10, max(fw.x, fw.y));
   if (near > 0.) {
     vec2 q = fract(px);
     vec3 sub = smoothstep(.0, .06, q.x - vec3(.02, .35, .68)) * smoothstep(.0, .06, vec3(.32, .65, .98) - q.x) * smoothstep(.02, .10, q.y) * smoothstep(.98, .90, q.y);
@@ -197,14 +197,12 @@ export class Monitor {
     this.ui = canvas(w, h);
     this.ctx = this.ui.getContext("2d");
     this.uiTex = texOf(this.ui);
-    this.reel = canvas(8, 8);
-    this.reelTex = texOf(this.reel);
     this.rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.rt.texture.anisotropy = 8;
     this.tex = this.rt.texture;
     this.sky = new THREE.WebGLRenderTarget(lite ? 384 : 576, lite ? 162 : 243, { depthBuffer: false });
     this.clouds = new Pass(CLOUDS, { uTime: { value: 0 } });
-    this.compose = new Pass(COMPOSE, { tUi: { value: this.uiTex }, tReel: { value: this.reelTex }, tClouds: { value: this.sky.texture }, uTime: { value: 0 }, uMode: { value: 0 }, uReel: { value: 1000 } });
+    this.compose = new Pass(COMPOSE, { tUi: { value: this.uiTex }, tReel: { value: texOf(canvas(8, 8)) }, tClouds: { value: this.sky.texture }, uTime: { value: 0 }, uMode: { value: 0 }, uReel: { value: 1000 } });
     this.tiny = new THREE.WebGLRenderTarget(8, 4, { depthBuffer: false });
     this.shrink = new Pass(SMALL, { tSrc: { value: this.tex } });
     this.pixels = new Uint8Array(8 * 4 * 4);
@@ -284,25 +282,25 @@ export class Monitor {
       x += w;
     }
     const L = Math.round(x * k) / k;
-    this.reel.width = Math.round(L * k);
-    this.reel.height = H * k;
-    const c = this.reel.getContext("2d");
+    const reel = canvas(Math.round(L * k), H * k), frame = () => new Promise(requestAnimationFrame);
+    const c = reel.getContext("2d", { alpha: false, willReadFrequently: true }); // 用处理器画。交给显卡的话，浏览器第一次要现编绘图程序，画面会停一下
     c.imageSmoothingQuality = "high";
     c.scale(k, k);
     c.fillStyle = INK;
     c.fillRect(0, 0, L, H);
     for (const [im, a, w] of items) for (const o of [-L, 0, L]) {
       if (a + o + w + lean < 0 || a + o - lean > L) continue;
+      await frame(); // 每帧只画一格，画面不卡
       c.save();
       slab(c, a + o + 7, a + o + w - 7);
       c.clip();
       cover(c, im, a + o - lean / 2, 0, w + lean, H, 1, .3);
       c.restore();
     }
-    this.reelTex.dispose();
-    this.reelTex.wrapS = THREE.RepeatWrapping;
-    this.reelTex.needsUpdate = true;
+    const old = this.compose.u.tReel.value;
+    this.compose.u.tReel.value = await stream(this.renderer, reel, THREE.RGBAFormat, false, frame, true);
     this.compose.u.uReel.value = L;
+    old.dispose();
     this.strip = items;
   }
 
@@ -576,6 +574,7 @@ export class Monitor {
   }
 
   update(renderer, t, dt, neon) {
+    this.renderer = renderer;
     const u = this.mesh.material.uniforms, q = this.compose.u, minute = new Date().getMinutes();
     this.label -= dt;
     if (this.mode === "home" && (this.hovered !== this.lastHover || minute !== this.minute)) { this.dirty = true; this.lastHover = this.hovered; this.minute = minute; }

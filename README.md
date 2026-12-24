@@ -24,7 +24,7 @@
 
 - 图片直链是 `https://harukili0321.github.io/img/<文件名>`，打开图库后每张图也有“复制链接”按钮。改名字不影响链接，改文件名或删除文件，旧链接就失效。
 - 房间里的投影、显示器里的胶片和图库页会自动出现新图，新传的排在最前。
-- 白底的图会自动抠成透明底来投影。觉得抠得不干净，就把自己抠好的放到 `public/holo/<文件名>.webp`。
+- 大片白底的图会自动抠成透明底来投影，只有白边框的保持原样。觉得抠得不干净，就把自己抠好的放到 `public/holo/<文件名>.webp`。
 - 图片标题在 `src/captions.json`，歌名、歌手和播放顺序在 `src/songs.json`，频道的名字和顺序在 `src/channels.json`。封面是和歌同名的 `.webp`，自己换也行。
 - 预告不满意就自己换：`public/clips/<频道>.mp4`（1280x540，不带声音）和同名封面 `.webp`。`holo` 是显示器上方的全息图：写封面路径就投封面，也可以在 `src/hologram.js` 里做专属的。
 - 网页的“回到房间”默认一直显示，会自己避开网页的按钮。只想在某个状态下显示，就在频道里写 `"back": "CSS 选择器"`，选得到元素时才出现。
@@ -64,11 +64,13 @@ python room/city_textures.py && python room/prop_textures.py && python room/wall
 blender -b --factory-startup -P room/back.py -- soft      # 模拟被子和枕头，约 1 分钟
 blender -b --factory-startup -P room/city.py -- final
 for f in front fg right back left up down; do
-  blender -b --factory-startup -P room/render_room.py -- face $f 900
+  blender -b --factory-startup -P room/render_room.py -- face $f 320
 done
 blender -b --factory-startup -P room/render_room.py -- proxy
 python room/pack.py
 ```
+
+全部重渲约 65 分钟。底图打包成三套：`lo` 给手机，`hi` 是电脑上先看到的，`max` 是渲染原尺寸。显卡够好、网也不慢的时候，进屋以后在后台逐面换成 `max`，凑近看才清楚；`hi` 要等它下完才能进屋，别再加大。
 
 只想看看效果时用 `preview`，十秒出一张，参数说明在 `render_room.py` 开头。
 

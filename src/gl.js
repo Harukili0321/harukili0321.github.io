@@ -25,7 +25,9 @@ float vnoise(vec2 p) {
 }
 float fbm(vec2 p) { return vnoise(p) * .55 + vnoise(p * 2.1 + 7.3) * .3 + vnoise(p * 4.3 + 1.7) * .15; }
 vec3 dec(vec3 e, float s) { return pow(e, vec3(2.2)) * s; }
-vec3 hdr(vec3 e) { vec3 x = pow(e, vec3(${room.gamma.toFixed(3)})); return ${room.knee.toFixed(3)} * x / (1.0005 - x); } // 和 pack.py 的 enc 互逆
+vec3 hdr(vec3 e) { vec3 x = pow(e, vec3(${room.gamma.toFixed(3)})); return ${room.knee.toFixed(3)} * x / (1.0005 - x); } // 和 pack.py 的 curve 互逆
+// 细底图拆成两张存（pack.py 的 split_tone）：y 是亮度，t 是红、绿各占多少。压缩有误差，负数要夹掉，不然取幂会出坏点
+vec3 join(float y, vec2 t) { return clamp(3. * y * vec3(t, 1. - t.x - t.y), 0., 1.); }
 // 后期 film() 的逆运算：图片着色器先定好屏幕上要的颜色，过完后期正好还原成原图
 vec3 unfilm(vec3 y) {
   y = clamp(y, 0., .93);
@@ -37,6 +39,21 @@ vec3 unfilm(vec3 y) {
 vec4 crisp(sampler2D t, vec2 uv) {
   vec2 a = dFdx(uv), b = dFdy(uv);
   return .25 * (texture(t, uv + a * .125 + b * .375, -1.) + texture(t, uv - a * .125 - b * .375, -1.) + texture(t, uv + a * .375 - b * .125, -1.) + texture(t, uv - a * .375 + b * .125, -1.));
+}
+// 房间底图取样。放大时用双三次（Catmull-Rom，四个角几乎没分量，省掉），边缘利落，不会糊成一格一格；缩小时取多级贴图里偏清楚的一档
+vec3 fine(sampler2D t, vec2 uv, vec2 dx, vec2 dy) {
+  vec2 n = vec2(textureSize(t, 0));
+  float s = max(length(dx * n), length(dy * n)), k = smoothstep(1.3, .9, s);   // s：一个屏幕像素跨过几个贴图像素
+  vec3 v = k < 1. ? textureLod(t, uv, log2(max(s, 1.)) - .5).rgb : vec3(0.);
+  if (k <= 0.) return v;
+  vec2 p = uv * n, c = floor(p - .5) + .5, f = p - c;
+  vec2 w0 = f * (f * (1. - .5 * f) - .5), w1 = 1. + f * f * (1.5 * f - 2.5), w3 = f * f * (.5 * f - .5), w2 = 1. - w0 - w1 - w3, w = w1 + w2;
+  vec2 m = (c + w2 / w) / n, a = (c - 1.) / n, b = (c + 2.) / n;
+  vec3 q = textureLod(t, m, 0.).rgb * w.x * w.y
+    + textureLod(t, vec2(m.x, a.y), 0.).rgb * w.x * w0.y + textureLod(t, vec2(m.x, b.y), 0.).rgb * w.x * w3.y
+    + textureLod(t, vec2(a.x, m.y), 0.).rgb * w0.x * w.y + textureLod(t, vec2(b.x, m.y), 0.).rgb * w3.x * w.y;
+  q /= w.x * w.y + w.x * (w0.y + w3.y) + w.y * (w0.x + w3.x);
+  return mix(v, clamp(q, 0., 1.), k);
 }
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 `;
@@ -108,6 +125,17 @@ export const ADD = { transparent: true, depthWrite: false, blending: THREE.Custo
 const early = window.early;
 
 const bitmap = async (blob, opt) => createImageBitmap(blob, opt).catch(() => createImageBitmap(blob));
+const RAW = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
+
+/** 几千万像素的图在主线程上解码，收尾时画面会停三四十毫秒，所以放到单独的线程里解。用完 stop() */
+function decoder() {
+  const url = URL.createObjectURL(new Blob([`onmessage = e => createImageBitmap(e.data, ${JSON.stringify(RAW)}).then(b => postMessage(b, [b]), () => postMessage(null))`], { type: "text/javascript" }));
+  const w = new Worker(url);
+  return {
+    decode: blob => new Promise(ok => { w.onmessage = e => ok(e.data); w.onerror = () => ok(null); w.postMessage(blob); }).then(b => b ?? bitmap(blob, RAW)),
+    stop() { w.terminate(); URL.revokeObjectURL(url); },
+  };
+}
 
 export function bitmapTexture(bmp, mip = false) {
   const t = new THREE.Texture(bmp);
@@ -122,6 +150,28 @@ export function bitmapTexture(bmp, mip = false) {
   return t;
 }
 
+/** 大图分条传给显卡，pace 每等一次传一条，画面不卡。format 只留一两个通道时显存跟着省；loop 是左右首尾相接 */
+export async function stream(renderer, bmp, format, mip, pace, loop) {
+  const { width: w, height: h } = bmp, t = new THREE.DataTexture(null, w, h, format), src = new THREE.Texture(bmp), rows = Math.ceil(2e6 / w);
+  t.source.dataReady = false; // 先只占位置
+  t.generateMipmaps = mip;
+  t.mipmapsAutoUpdate = false;
+  t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  if (loop) t.wrapS = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  await pace();
+  renderer.initTexture(t);
+  for (let y = 0; y < h; y += rows) {
+    await pace();
+    const end = Math.min(h, y + rows);
+    t.mipmapsAutoUpdate = end === h; // 传完最后一条再算缩小的几级
+    renderer.copyTextureToTexture(src, t, new THREE.Box2(new THREE.Vector2(0, y), new THREE.Vector2(w, end)), new THREE.Vector2(0, y));
+  }
+  bmp.close?.();
+  return t;
+}
+
 /** 普通图片（图库的图、立绘）→ 贴图。颜色已经乘过透明度，这样缩放时边缘不会发黑发白 */
 export async function picture(url) {
   const r = await fetch(url, { priority: "low" });
@@ -132,12 +182,13 @@ export async function picture(url) {
 }
 
 export class Loader {
-  constructor(base, onProgress) { this.base = base; this.got = 0; this.need = 0; this.tell = onProgress; }
+  /** url：文件名 → 网址 */
+  constructor(url, onProgress) { this.url = url; this.got = 0; this.need = 0; this.tell = onProgress; }
 
   async bytes(path, guess) {
     const { get } = await early, first = get[path];
     delete get[path];
-    const r = await (first ?? fetch(this.base + path));
+    const r = await (first ?? fetch(this.url(path)));
     if (!r.ok || r.headers.get("content-type")?.startsWith("text/html")) throw new Error(`${path}: ${r.status}`);
     const size = Number(r.headers.get("content-length")) || guess;
     this.need += size;
@@ -162,8 +213,18 @@ export class Loader {
     for (const [i, f] of folders.entries()) {
       try { raw = await this.bytes(`${f}${name}.${ext}`, guess); break; } catch (e) { if (i === folders.length - 1) throw e; }
     }
-    const t = bitmapTexture(await bitmap(new Blob([raw], { type: `image/${ext}` }), { colorSpaceConversion: "none", premultiplyAlpha: "none" }));
+    const t = bitmapTexture(await bitmap(new Blob([raw], { type: `image/${ext}` }), RAW));
     if (red) t.format = THREE.RedFormat; // 灰度图只占四分之一显存
     return t;
+  }
+
+  /** 渲染原尺寸的底图：不抢带宽，下完分条传上去 */
+  async big(renderer, name, pace, { format = THREE.RGBAFormat, mip = false } = {}) {
+    this.worker ??= decoder();
+    await pace();
+    const r = await fetch(this.url(`max/${name}.avif`), { priority: "low" });
+    if (!r.ok || r.headers.get("content-type")?.startsWith("text/html")) throw new Error(`${name}: ${r.status}`);
+    const blob = new Blob([await r.arrayBuffer()], { type: "image/avif" });
+    return stream(renderer, await this.worker.decode(blob), format, mip, pace);
   }
 }

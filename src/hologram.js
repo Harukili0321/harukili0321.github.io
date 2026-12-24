@@ -291,6 +291,12 @@ export class Hologram {
   }
 
   show(kind) { this.next = kind; }
+  make(kind) { return this.cache[kind] ??= (makers[kind] ?? (() => cover(kind)))(this.player); }
+
+  /** 别的频道的全息图也提前做好，换台时不卡 */
+  async prepare(kinds, compile) {
+    for (const k of kinds) if (k && !this.cache[k]) { await new Promise(r => setTimeout(r, 60)); await compile(this.make(k)); }
+  }
 
   update(t, dt, cam) {
     if (this.next && this.next !== this.shown) { // 先收起旧的
@@ -298,7 +304,7 @@ export class Hologram {
       if (this.open <= 0) {
         this.body.clear();
         this.shown = this.next;
-        this.body.add(this.cache[this.shown] ??= (makers[this.shown] ?? (() => cover(this.shown)))(this.player));
+        this.body.add(this.make(this.shown));
         this.open = 0;
       }
     } else this.open = Math.min(1, this.open + dt * 2.6);

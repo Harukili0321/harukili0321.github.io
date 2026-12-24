@@ -486,6 +486,7 @@ addEventListener("hashchange", route);
     if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __player: player }); // 本地截封面图用，正式构建里没有
     await stage.load(p => { $("load").textContent = `正在开机 ${Math.round(p * 100)}%`; });
     stage.tune(now, true);
+    if (player.songs.length) player.wire(); // 接声卡要几十毫秒，趁还没进屋先接好
     const ms = stage.probe();
     if (ms > 160) throw new Error(`3D 太慢（每帧 ${Math.round(ms)} 毫秒），改用静态画面`);
     stage.onzone = zone;

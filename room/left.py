@@ -104,7 +104,8 @@ def mat_t(x, y, z, rx=0, ry=0, rz=0):
 
 def blob(name, size, at_, mat, m=None, n=40, k=20, power=1.0):
     """椭球；power 小于 1 时更方，像靠垫。"""
-    n, k = (12, 6) if K.LOW else (n, k)
+    n = K.steps(n, max(size), at_, 10)
+    k = max(6, min(k, n // 2))
     sg = lambda c: math.copysign(abs(c) ** power, c)  # noqa: E731
     v, f = [], []
     for j in range(k + 1):
