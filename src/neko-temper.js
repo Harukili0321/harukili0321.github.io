@@ -78,7 +78,7 @@ export class Temper {
       if (this.trust < GUEST.shy.length) neko.shy = 1.4; else neko.joy = .8;
       return;
     }
-    if (neko.joy <= 0 && Math.random() < (w ? .75 : .5)) neko.say(asleep ? "……喵……" : this.pick(w ? w.pet : GUEST.pet));
+    if (neko.joy <= 0 && Math.random() < (w ? .75 : .5)) neko.say(asleep ? "……唔喵……" : this.pick(w ? w.pet : GUEST.pet));
     neko.joy = w ? 1.6 : .8;
   }
 
