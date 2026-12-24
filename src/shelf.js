@@ -113,7 +113,7 @@ class Volume {
     this.tex.anisotropy = aniso;
     this.size = { t, d, h };
     this.u = { tMap: { value: this.tex }, uCam: { value: V3() }, uSide: { value: new THREE.Color().setStyle(colors(slot.book, slot).bg).multiplyScalar(.8) }, uShelf: { value: V3() }, uKey: { value: V3() }, uE: { value: 0 }, uThick: { value: t } };
-    this.mesh = new THREE.Mesh(bookGeometry(t, d, h, u, slot.hard), world(VOLUME, this.u, { side: THREE.DoubleSide }));
+    this.mesh = new THREE.Mesh(bookGeometry(t, d, h, u, slot.hard), world(VOLUME, this.u, { side: THREE.DoubleSide, blending: THREE.NoBlending }));
     this.mesh.frustumCulled = false;
     // 抽走以后留下的空档
     this.hole = new THREE.Mesh(new THREE.BoxGeometry(t + .0006, h + .0012, d), world("uniform float uDim; void main() { float e = min(vUv.x, 1. - vUv.x); o = vec4(mix(vec3(.011, .008, .015), vec3(.0012, .0010, .0020), smoothstep(0., .34, e)) * uDim, 1.); }", { uDim: { value: 1 } }));
@@ -336,6 +336,8 @@ export class Shelf {
       const q = face.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(f.pitch, 0, 0))).multiply(new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), -Math.PI / 2 + f.yaw + sway));
       f.mesh.position.lerpVectors(from, to, go).addScaledVector(V3(0, 1, 0), Math.sin(Math.PI * go) * .035);
       f.mesh.quaternion.slerpQuaternions(f.slot.q, q, go);
+      f.mesh.material.transparent = go > .04;      // 离开书架以后最后才画：它在最前面，后面那些不比远近的小东西（玩偶的眼睛、小灯）不能从书里透出来
+      f.mesh.renderOrder = go > .04 ? 60 : 0;
       f.u.uCam.value.copy(camera.position);
       f.u.uKey.value.copy(key);
       f.u.uE.value = smoothstep(f.e, .10, .62);
