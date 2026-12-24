@@ -74,10 +74,23 @@ header, #tools, main, #scrim { transition: opacity .3s; }
 #song svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: square; }
 #song .off, #song.paused .on { display: none; }
 #song.paused .off { display: block; fill: currentColor; }
+#volume { display: flex; align-items: center; gap: 11px; }
+#mute, #level { display: block; margin: -12px 0; height: 48px; cursor: pointer; }
+#mute svg { width: 25px; height: 25px; display: block; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: square; }
+#mute path:first-child { fill: currentColor; }
+#mute:hover { color: var(--lilac); }
+#level { appearance: none; -webkit-appearance: none; width: 104px; background: none; transform: skewX(-12deg); --fill: calc(4px + (100% - 8px) * var(--n, 0)); }
+#level::-webkit-slider-runnable-track { height: 6px; background: linear-gradient(to right, var(--pale) var(--fill), rgb(246 241 255 / .3) var(--fill)); }
+#level::-moz-range-track { height: 6px; background: linear-gradient(to right, var(--pale) var(--fill), rgb(246 241 255 / .3) var(--fill)); }
+#level::-webkit-slider-thumb { -webkit-appearance: none; width: 8px; height: 22px; margin-top: -8px; border: 0; border-radius: 0; background: var(--pale); }
+#level::-moz-range-thumb { width: 8px; height: 22px; border: 0; border-radius: 0; background: var(--pale); }
+#level:hover::-webkit-slider-thumb { background: var(--pink); }
+#level:hover::-moz-range-thumb { background: var(--pink); }
 #now { display: flex; align-items: center; gap: 18px; transition: opacity .18s, transform .18s; }
 #skip { display: flex; gap: 4px; pointer-events: auto; }
 #skip .step { width: 48px; height: 42px; }
 #skip svg { width: 20px; height: 20px; fill: currentColor; }
+#skip #mode svg { width: 23px; height: 23px; fill: none; }
 [hidden] { display: none !important; }
 .tuning #now { opacity: 0; transform: translateY(6px); }
 main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 / .8); text-wrap: balance; }
@@ -102,6 +115,10 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 .go.quiet:focus-visible, .step:focus-visible { outline-color: var(--pink); }
 .step { width: 62px; flex: none; }
 .step svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
+
+/* 打开的网页盖在房间上面，房间和音乐都留着 */
+#page { position: fixed; inset: 0; z-index: 9; width: 100%; height: 100%; border: 0; background: var(--night); opacity: 0; visibility: hidden; transition: opacity .32s, visibility .32s; }
+.inside #page { opacity: 1; visibility: visible; }
 
 /* 列表：不想拧旋钮、或者设备跑不动 3D 时用 */
 #list {
@@ -137,6 +154,7 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
   #list li a { grid-template-columns: 1fr; gap: 12px; }
 }
 
+@media (max-width: 900px) { #level { display: none; } }
 @media (max-width: 460px) { #tools a, #song span { display: none; } }
 
 /* 手机横屏：文字压成一行，别压到显示器 */

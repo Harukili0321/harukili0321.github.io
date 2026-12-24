@@ -4,6 +4,8 @@ import * as THREE from "three";
 import pictures from "virtual:gallery";
 import room from "./room.json";
 import { canvas, FONT, Pass, texOf, world } from "./gl.js";
+import { ICON } from "./icons.js";
+import { tokyo } from "./tokyo.js";
 
 export const W = 1280, H = 540;                 // 按这个尺寸排版，弱设备整体缩小画
 const SLANT = .21;                              // 斜格子的倾斜度，和得意黑的字一个角度
@@ -124,6 +126,19 @@ function curved({ w, h, R }) {
   return g;
 }
 
+/** 画一个线条图标，x、y 是中心，size 是边长 */
+function icon(c, d, x, y, size, color, fill) {
+  c.save();
+  c.translate(x - size / 2, y - size / 2);
+  c.scale(size / 24, size / 24);
+  c.strokeStyle = c.fillStyle = color;
+  c.lineWidth = 2.6;
+  c.lineCap = "square";
+  if (fill) c.fill(new Path2D(d));
+  c.stroke(new Path2D(d));
+  c.restore();
+}
+
 const image = src => { const i = new Image(); i.decoding = "async"; i.fetchPriority = "low"; i.src = src; return i; };
 const ready = i => i && (i instanceof HTMLCanvasElement || (i.videoWidth ? i.readyState >= 2 : i.naturalWidth > 0));
 const clock = s => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
@@ -241,6 +256,9 @@ export class Monitor {
     if (this.mode === "reel") this.buildReel();
   }
 
+  /** 房间被网页盖住时，预告片也停下来 */
+  rest(on) { const v = this.video(this.channel); if (on) v?.pause(); else v?.play().catch(() => {}); }
+
   /** 一首歌的封面 */
   art(song) {
     let a = this.sleeves.get(song.id);
@@ -325,7 +343,7 @@ export class Monitor {
       s.zoom += (z - s.zoom) * k;
     }
     this.layout();
-    const now = new Date();
+    const now = tokyo();
     c.textAlign = "left";
     c.shadowColor = "rgb(40 14 96 / .55)";
     c.shadowBlur = 26 * this.scale;
@@ -337,9 +355,10 @@ export class Monitor {
     c.fillText("风起云涌", 50, 286);
     c.fillStyle = PALE;
     c.font = `78px ${FONT}`;
-    c.fillText(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`, 42, H - 40);
+    c.fillText(`${now.hour}:${now.minute}`, 42, H - 40);
     c.font = `34px ${FONT}`;
-    c.fillText(`${now.getMonth() + 1}月${now.getDate()}日 星期${"日一二三四五六"[now.getDay()]}`, 226, H - 42);
+    c.fillText("东京 UTC+9", 60, H - 122);
+    c.fillText(now.date, 226, H - 42);
     c.shadowBlur = 0;
 
     for (const s of this.tiles) {
@@ -377,13 +396,28 @@ export class Monitor {
     return { from, show, top: (H - show * ROW) / 2 };
   }
   get edge() { return this.player.songs.length > 1 ? 905 : 1232; }
+  /** 时间那一排中间：播放方式、喇叭、音量条 */
+  get dock() {
+    const wide = this.player.adjustable, x = (436 + this.edge) / 2 - (wide ? 122 : 0);
+    return { mode: x, horn: x + 66, a: x + 98, b: x + 262, wide };
+  }
 
   /** 点到的是哪儿：封面、进度条还是歌单里的某一首 */
   musicAt(uv) {
     const y = (1 - uv.y) * H, x = uv.x * W - SLANT * (H / 2 - y), { from, show, top } = this.rows;
     if (x < 392) return { toggle: true };
     if (this.player.songs.length > 1 && x > LIST - 12) { const k = Math.floor((y - top) / ROW); return k >= 0 && k < show ? { song: from + k } : null; }
-    return y > 412 && y < 474 && x < this.edge + 8 ? { seek: Math.max(0, Math.min(1, (x - 436) / (this.edge - 436))) } : null;
+    if (y > 412 && y < 462 && x < this.edge + 8) return { seek: this.slide("seek", uv) };
+    const d = this.dock;
+    if (y < 462 || y > 520) return null;
+    if (Math.abs(x - d.mode) < 32) return { mode: true };
+    if (d.wide && Math.abs(x - d.horn) < 30) return { mute: true };
+    return d.wide && x > d.a - 6 && x < d.b + 14 ? { volume: this.slide("volume", uv) } : null;
+  }
+  /** 横着拖进度条或音量条，拖到了几成 */
+  slide(what, uv) {
+    const x = uv.x * W - SLANT * (H / 2 - (1 - uv.y) * H), [a, b] = what === "seek" ? [436, this.edge] : [this.dock.a, this.dock.b];
+    return Math.max(0, Math.min(1, (x - a) / (b - a)));
   }
 
   music(c) {
@@ -446,7 +480,24 @@ export class Monitor {
     if (P.started) { slab(c, x - 7, x + 7, 426, 456); c.fill(); }
     c.font = `36px ${FONT}`;
     const y = 502, d = P.audio.duration;
-    if (d) { c.fillText(clock(P.audio.currentTime), 436 + lean(y), y); c.textAlign = "right"; c.fillText(clock(d), R + lean(y), y); c.textAlign = "left"; }
+    if (d) { c.fillText(clock(P.scrub === undefined ? P.audio.currentTime : P.scrub * d), 436 + lean(y), y); c.textAlign = "right"; c.fillText(clock(d), R + lean(y), y); c.textAlign = "left"; }
+
+    const k = this.dock, mid = 489, hot = this.point;
+    icon(c, ICON[P.mode], k.mode + lean(mid), mid, 38, hot?.mode ? PINK : PALE);
+    if (k.wide) {
+      const v = P.volume, color = hot?.mute ? PINK : PALE, x = k.horn + lean(mid);
+      icon(c, ICON.horn, x, mid, 36, color, true);
+      icon(c, v ? ICON.near + (v > .5 ? ICON.far : "") : ICON.mute, x, mid, 36, color);
+      c.fillStyle = "rgb(251 244 255 / .24)";
+      slab(c, k.a, k.b, mid - 5, mid + 5);
+      c.fill();
+      c.fillStyle = PALE;
+      slab(c, k.a, k.a + (k.b - k.a) * v, mid - 5, mid + 5);
+      c.fill();
+      c.fillStyle = hot?.volume === undefined ? PALE : PINK;
+      slab(c, k.a + (k.b - k.a) * v - 6, k.a + (k.b - k.a) * v + 6, mid - 14, mid + 14);
+      c.fill();
+    }
 
     if (P.songs.length > 1) {
       const { from, show, top } = this.rows;

@@ -16,6 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
 <script>
+try { if (parent !== window && parent.room) { parent.room.leave(); stop(); } } catch { /* 被别的网站嵌进去了，照常显示 */ } // 网页是盖在房间上打开的，它自己跳回首页时收起来就行，不用在里面再开一间房
 // 房间的文件现在就开始下，不等脚本：手机和弱机器用小一号的底图
 window.lite = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4;
 window.early = new Promise(done => {
@@ -47,9 +48,13 @@ window.early = new Promise(done => {
 
 <nav id="tools" aria-label="工具">
   <button id="song" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M8 5v14M16 5v14"/><path class="off" d="m8 5 10 7-10 7z"/></svg><span></span></button>
+  <div id="volume" hidden>
+    <button id="mute" type="button" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path/><path/></svg></button>
+    <input id="level" type="range" min="0" max="100" aria-label="音量">
+  </div>
   <button id="sound" type="button" aria-pressed="false">开雨声</button>
   <button id="list-open" type="button" aria-expanded="false" aria-controls="list">列表</button>
-  <a href="https://github.com/Harukili0321" rel="me">GitHub</a>
+  <a href="https://github.com/Harukili0321" rel="me noopener" target="_blank">GitHub</a>
 </nav>
 
 <main>
@@ -59,6 +64,7 @@ window.early = new Promise(done => {
       <div id="skip" hidden>
         <button id="song-prev" class="step" type="button" aria-label="上一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5 9 12l9 7zM6 5v14"/></svg></button>
         <button id="song-next" class="step" type="button" aria-label="下一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 5 9 7-9 7zM18 5v14"/></svg></button>
+        <button id="mode" class="step" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
       </div>
     </section>
     <div id="deck">
@@ -95,7 +101,7 @@ window.early = new Promise(done => {
 <section id="list" aria-labelledby="list-h">
   <h2 id="list-h">全部网页</h2>
   <ul><!--works--></ul>
-  <div id="list-foot"><button id="list-close" type="button">回到房间</button><a href="https://github.com/Harukili0321" rel="me">GitHub</a></div>
+  <div id="list-foot"><button id="list-close" type="button">回到房间</button><a href="https://github.com/Harukili0321" rel="me noopener" target="_blank">GitHub</a></div>
 </section>
 
 <script type="module" src="/src/main.js"></script>

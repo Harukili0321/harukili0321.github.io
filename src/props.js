@@ -3,6 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { ADD, canvas, COMMON, FONT, picture, texOf, world } from "./gl.js";
 import { fit } from "./screen.js";
+import { tokyo } from "./tokyo.js";
 
 const TAU = Math.PI * 2, two = n => String(n).padStart(2, "0");
 
@@ -36,7 +37,7 @@ void main() {
   }
 
   draw() {
-    const { x } = this, now = new Date(), h = this.step - 10;
+    const { x } = this, now = tokyo(), h = this.step - 10;
     x.fillStyle = "#000";
     x.fillRect(0, 0, 504, 612);
     x.textBaseline = "alphabetic";
@@ -45,7 +46,7 @@ void main() {
     x.textAlign = "left";
     x.fillText("频道", 26, 84);
     x.textAlign = "right";
-    x.fillText(`${two(now.getHours())}:${two(now.getMinutes())}`, 480, 84);
+    x.fillText(`${now.hour}:${now.minute}`, 480, 84);
     const size = Math.min(54, h * .72);
     x.font = `${size}px ${FONT}`;
     this.channels.forEach((ch, i) => {
@@ -65,7 +66,7 @@ void main() {
       x.textBaseline = "alphabetic";
     });
     this.tex.needsUpdate = true;
-    this.minute = now.getMinutes();
+    this.minute = now.minute;
   }
 
   update(t, dt, on) {
@@ -73,7 +74,7 @@ void main() {
     this.level += (on - this.level) * Math.min(1, dt * 3);
     u.uTime.value = t;
     u.uLevel.value = this.level;
-    if (new Date().getMinutes() !== this.minute) this.draw();
+    if (tokyo().minute !== this.minute) this.draw();
   }
 }
 
@@ -231,7 +232,7 @@ void main() { o = vec4((vec3(.10, .14, .20) + uAvg * .5) * vA * smoothstep(.5, .
   }
 
   tick() {
-    const x = this.face.getContext("2d"), { width: w, height: h } = this.face, now = new Date();
+    const x = this.face.getContext("2d"), { width: w, height: h } = this.face, now = tokyo();
     x.fillStyle = "#000";
     x.fillRect(0, 0, w, h);
     x.textAlign = "center";
@@ -239,12 +240,12 @@ void main() { o = vec4((vec3(.10, .14, .20) + uAvg * .5) * vA * smoothstep(.5, .
     x.fillStyle = "#ffb6dc";
     let size = h * .98;
     x.font = `${size}px ${FONT}`;
-    const s = `${two(now.getHours())}${now.getSeconds() % 2 ? " " : ":"}${two(now.getMinutes())}`, full = x.measureText("00:00").width;
+    const s = `${now.hour}${now.second % 2 ? " " : ":"}${now.minute}`, full = x.measureText("00:00").width;
     if (full > w * .92) { size *= w * .92 / full; x.font = `${size}px ${FONT}`; }
     const each = x.measureText("0").width;
     [...s].forEach((c, i) => x.fillText(c, w / 2 + (i - 2) * each * 1.02 + (i < 2 ? each * .22 : i > 2 ? -each * .22 : 0), h * .54));
     this.faceTex.needsUpdate = true;
-    this.second = now.getSeconds();
+    this.second = now.second;
   }
 
   update(t, dt, on, monitor, neon, rgb, px) {

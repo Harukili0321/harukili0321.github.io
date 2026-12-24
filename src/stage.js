@@ -301,7 +301,7 @@ export class Stage {
     this.sx += (look.mx - this.sx) * k;
     this.sy += (look.my - this.sy) * k;
     this.focus += (this.wantFocus - this.focus) * (1 - Math.exp(-dt * 3.2));
-    if (this.diving) this.dive = Math.min(1, this.dive + dt / .95);
+    this.dive = Math.max(0, Math.min(1, this.dive + (this.diving ? dt / .95 : -dt / .7)));
     if (Math.abs(this.wantZoom / this.zoom - 1) > 1e-4) this.zoomTo(this.zoom * (this.wantZoom / this.zoom) ** (1 - Math.exp(-dt * 13)));
 
     // 霓虹灯管偶尔接触不良；点它可以关掉
@@ -357,11 +357,13 @@ export class Stage {
       }
     };
     this.raf = requestAnimationFrame(loop);
-    document.addEventListener("visibilitychange", () => {
+    document.addEventListener("visibilitychange", this.wake = () => {
       cancelAnimationFrame(this.raf);
-      if (!document.hidden) { last = performance.now(); sum = count = 0; this.raf = requestAnimationFrame(loop); }
+      if (!document.hidden && !this.asleep) { last = performance.now(); sum = count = 0; this.raf = requestAnimationFrame(loop); }
     });
   }
+  /** 上面盖着网页的时候不画，省电 */
+  sleep(on) { this.asleep = on; this.wake(); this.monitor.rest(on); }
 
   /** 实测画一帧要多久（毫秒）。没有显卡加速时会非常慢，那就不该硬跑 */
   probe() {
@@ -381,7 +383,7 @@ export class Stage {
     this.diving = true;
     return rest(960);
   }
-  leave() { this.diving = false; this.dive = 0; }
+  leave() { this.diving = false; }
 
   /** 打开投影图库：转向右墙，画面飞出来；收起时转回打开前的方向 */
   showGallery(i) {

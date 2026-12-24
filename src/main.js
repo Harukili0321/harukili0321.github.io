@@ -2,7 +2,8 @@ import "./fonts.css";
 import "./style.css";
 import pictures from "virtual:gallery";
 import all from "./channels.json";
-import { Player } from "./player.js";
+import { ICON } from "./icons.js";
+import { MODES, Player } from "./player.js";
 import { Sound } from "./sound.js";
 
 const $ = id => document.getElementById(id);
@@ -19,13 +20,21 @@ function where() {
   return { channel: Math.max(0, channels.findIndex(c => c.id === id)), pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1, song: id === "music" && pic ? player.songs.findIndex(s => s.id === pic) : -1 };
 }
 let stage, now = where().channel;
+let held = null; // 在网页里按过刷新再回来的，接着放刚才那首
+try { const from = new URL(document.referrer); if (from.origin === location.origin && from.pathname !== "/") held = JSON.parse(sessionStorage.getItem("music")); } catch { /* 直接进来的 */ }
+const again = held ? player.songs.findIndex(s => s.id === held.id) : -1;
+if (again < 0) held = null; else player.i = again;
 if (where().song >= 0) player.i = where().song;
+addEventListener("pagehide", () => { try { sessionStorage.setItem("music", JSON.stringify({ id: player.song?.id, at: player.audio.currentTime, on: player.playing })); } catch { /* 不让存就算了 */ } });
 
 // ---- 换台
 function paint() {
   const c = channels[now], first = channels.findIndex(x => x.href);
-  $("now-title").textContent = now === MUSIC ? player.song.title : c.title;
-  $("skip").hidden = now !== MUSIC || player.songs.length < 2;
+  if (!flashing) $("now-title").textContent = now === MUSIC ? player.song.title : c.title;
+  $("skip").hidden = now !== MUSIC;
+  $("song-prev").hidden = $("song-next").hidden = player.songs.length < 2;
+  $("mode").querySelector("path").setAttribute("d", ICON[player.mode]);
+  $("mode").title = $("mode").ariaLabel = MODES[player.mode];
   $("now-title").hidden = now === 0; // 主页的名字显示器上已经够大了
   root.classList.toggle("titled", now !== 0);
   const go = $("go");
@@ -36,13 +45,23 @@ function paint() {
   else { go.textContent = "回主页"; go.href = "#home"; }
 }
 
-const address = () => (now === MUSIC && player.started ? "#music/" + encodeURIComponent(player.song.id) : now ? "#" + channels[now].id : location.pathname);
+/** 标题那里闪一下别的字，比如刚换成了哪种播放方式 */
+let flashing = 0;
+function flash(text) {
+  $("now-title").textContent = text;
+  clearTimeout(flashing);
+  flashing = setTimeout(() => { flashing = 0; paint(); }, 1100);
+}
+
+const address = () => "/" + (now === MUSIC && player.started ? "#music/" + encodeURIComponent(player.song.id) : now ? "#" + channels[now].id : "");
 
 let painting;
 function tune(to, quick) {
   const step = to - now, i = (to + channels.length) % channels.length;
   if (i === now && !quick) { stage?.look.face(0); return; }
   now = i;
+  clearTimeout(flashing);
+  flashing = 0;
   const c = channels[i];
   stage?.tune(i, quick, step);
   if (!quick) sound.tune(i);
@@ -55,16 +74,50 @@ function tune(to, quick) {
   }
 }
 
-function open(href) {
-  if (!stage || calm) { location.href = href; return; }
+// ---- 打开网页：盖在房间上面，房间和音乐都还在，回来也不用重新加载
+let page = null;
+const shell = on => { for (const e of document.querySelectorAll("header, #tools, main")) e.inert = on; };
+function open(href, push = true) {
+  if (page) return;
+  const frame = Object.assign(document.createElement("iframe"), { id: "page", src: href, allow: "autoplay; fullscreen; clipboard-read; clipboard-write; gamepad; screen-wake-lock" }), me = page = { frame, title: document.title };
+  const loaded = new Promise(r => frame.addEventListener("load", r, { once: true }));
+  if (push) history.pushState({ page: true }, "", href);
+  me.depth = history.length;
+  document.body.append(frame);
+  shell(true);
   sound.enter();
   root.classList.add("diving");
-  stage.enter().then(() => { location.href = href; });
+  Promise.all([loaded, stage && !calm ? stage.enter() : 0]).then(() => {
+    if (page !== me) return;
+    if (!frame.contentDocument) { location.href = href; return; } // 盖不上去就老老实实跳过去
+    const name = () => { if (page !== me || !frame.contentDocument) return; const { pathname, search, hash } = frame.contentWindow.location; document.title = frame.contentDocument.title || me.title; history.replaceState(history.state, "", pathname + search + hash); };
+    name();
+    frame.addEventListener("load", name);
+    root.classList.add("inside");
+    frame.focus();
+    me.timer = setTimeout(() => stage?.sleep(true), 400);
+  });
 }
+
+function leave(sync = true) {
+  if (!page) return;
+  const { frame, title, depth, timer } = page;
+  page = null;
+  clearTimeout(timer);
+  stage?.sleep(false);
+  stage?.leave();
+  root.classList.remove("diving", "inside");
+  document.title = title;
+  shell(false);
+  setTimeout(() => frame.remove(), 400);
+  if (sync) { if (history.length === depth) history.back(); else history.replaceState(null, "", address()); }
+  $("go").focus({ preventScroll: true, focusVisible: false });
+}
+window.room = { player, leave: () => leave() }; // 网页里的“回到房间”用
 
 const plain = e => !(e.ctrlKey || e.metaKey || e.shiftKey);
 $("go").addEventListener("click", e => {
-  if (!plain(e) || (now === GALLERY && !stage)) return;
+  if (!plain(e)) return;
   e.preventDefault();
   const c = channels[now];
   if (now === MUSIC) player.toggle();
@@ -82,17 +135,57 @@ $("return").addEventListener("click", () => { stage.look.face(0); stage.unzoom()
 player.onchange = () => {
   const b = $("song");
   b.hidden = !player.started;
+  $("volume").hidden = !player.adjustable || !(player.started || sound.on);
   if (player.started) {
     b.classList.toggle("paused", !player.playing);
     b.setAttribute("aria-label", player.playing ? "暂停" : "播放");
     b.lastElementChild.textContent = player.song.title;
   }
-  if (now === MUSIC && !root.classList.contains("tuning")) { paint(); if (!shown) history.replaceState(null, "", address()); }
+  if (now === MUSIC && !root.classList.contains("tuning")) { paint(); if (!shown && !page) history.replaceState(null, "", address()); }
   if (stage) stage.monitor.dirty = true;
+  dispatchEvent(new Event("music"));
 };
 $("song").addEventListener("click", () => player.toggle());
 $("song-prev").addEventListener("click", () => player.skip(-1));
 $("song-next").addEventListener("click", () => player.skip(1));
+const mode = () => flash(player.nextMode());
+$("mode").addEventListener("click", mode);
+
+// ---- 音量：歌和雨声一起调。右上角的滑杆、显示器上那条、键盘的 - 和 = 都行，M 静音
+player.onvolume = () => {
+  const v = player.volume, [horn, wave] = $("mute").querySelectorAll("path");
+  sound.volume = player.adjustable ? v ** 2 / .36 : 1;
+  $("level").value = Math.round(v * 100);
+  $("level").style.setProperty("--n", v);
+  horn.setAttribute("d", ICON.horn);
+  wave.setAttribute("d", v ? ICON.near + (v > .5 ? ICON.far : "") : ICON.mute);
+  $("mute").setAttribute("aria-pressed", !v);
+  if (stage) stage.monitor.dirty = true;
+};
+player.onvolume();
+$("level").addEventListener("input", () => { player.volume = $("level").value / 100; });
+$("level").addEventListener("pointerup", () => $("level").blur()); // 拖完把方向键还给换台
+$("mute").addEventListener("click", () => player.mute());
+$("volume").addEventListener("wheel", e => { e.preventDefault(); player.volume -= Math.sign(e.deltaY) * .05; }, { passive: false });
+
+/** 进来就随机放一首。浏览器不许网页自己出声的话，等第一次点击或按键 */
+async function greet() {
+  if (!player.songs.length || player.touched) return;
+  if (held) { player.audio.src = player.song.url; player.audio.currentTime = held.at; }
+  if (held?.on === false) { player.changed(); return; }
+  if (await player.auto()) return;
+  const kinds = ["pointerup", "touchend", "click", "keydown"];
+  let busy = false;
+  const go = e => {
+    if (busy || e.key === "Escape" || e.target.closest?.("[target=_blank]")) return;
+    busy = true;
+    setTimeout(async () => { // 点的要是播放按钮，让它自己来
+      if (player.touched || await player.auto()) for (const k of kinds) removeEventListener(k, go, true);
+      busy = false;
+    }, 60);
+  };
+  for (const k of kinds) addEventListener(k, go, true);
+}
 
 // ---- 投影图库：在房间里直接看，不跳页面
 let shown = false, pushed = false, shot = -1;
@@ -109,7 +202,7 @@ function label(i) {
 }
 
 function show(i, push = true) {
-  if (!stage || !pictures.length) { location.href = "/gallery/"; return; }
+  if (!stage || !pictures.length) { open("/gallery/"); return; }
   if (shown) { stage.unzoom(); stage.gallery.go(i); return; }
   shown = true;
   pushed = push;
@@ -167,8 +260,10 @@ function measure() {
 addEventListener("resize", () => { if (shown) measure(); });
 
 function route() { // 前进、后退、手改地址
+  if (!/^\/(index\.html)?$/.test(location.pathname)) { open(location.pathname + location.search, false); return; }
+  leave(false);
   const w = where();
-  if (w.pic >= 0) { if (w.pic !== shot || !shown) show(w.pic, false); return; }
+  if (stage && w.pic >= 0) { if (w.pic !== shot || !shown) show(w.pic, false); return; }
   if (shown) hide(false);
   if (w.song >= 0 && w.song !== player.i) player.pick(w.song, player.playing);
   if (w.channel !== now) tune(w.channel);
@@ -176,6 +271,7 @@ function route() { // 前进、后退、手改地址
 
 const TURN = { a: ["kx", -1], d: ["kx", 1], w: ["ky", 1], s: ["ky", -1] };
 addEventListener("keydown", e => {
+  if (page || (e.target.matches?.("input") && e.key !== "Escape")) return;
   if (root.classList.contains("listing")) { if (e.key === "Escape") list(false); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (shown) {
@@ -186,6 +282,8 @@ addEventListener("keydown", e => {
   }
   const t = TURN[e.key.toLowerCase()];
   if (t && stage) { stage.look[t[0]] = t[1]; return; }
+  if (player.adjustable && /^[-_=+]$/.test(e.key)) { player.volume += /[-_]/.test(e.key) ? -.05 : .05; return; }
+  if (player.adjustable && e.key.toLowerCase() === "m") { player.mute(); return; }
   if (e.key === " " && document.activeElement === document.body && (now === MUSIC || player.started)) { player.toggle(); return; }
   if (e.key === "Escape") { stage?.look.face(0); stage?.unzoom(); }
   else if (["ArrowRight", "ArrowDown"].includes(e.key)) tune(now + 1);
@@ -207,13 +305,20 @@ function list(on) {
 }
 $("list-open").addEventListener("click", () => list(true));
 $("list-close").addEventListener("click", () => list(false));
-$("list").addEventListener("click", e => { // 图库在房间里看就好，不用跳页面
-  if (stage && plain(e) && e.target.closest('a[href="/gallery/"]')) { e.preventDefault(); list(false); show(0); }
+$("list").addEventListener("click", e => {
+  const a = e.target.closest('a[href^="/"]');
+  if (!a || !plain(e)) return;
+  e.preventDefault();
+  list(false);
+  const i = channels.findIndex(c => "/" + c.href === a.pathname);
+  if (i >= 0 && i !== now) tune(i, true);
+  if (stage && i === GALLERY) show(0); else open(a.pathname); // 图库在房间里看就好
 });
 $("sound").addEventListener("click", () => {
   sound.toggle();
   $("sound").setAttribute("aria-pressed", sound.on);
   $("sound").textContent = sound.on ? "关雨声" : "开雨声";
+  player.onchange();
 });
 
 // ---- 直接操作画面：拖动转身，滚轮和双指缩放，点屏幕、玻璃屏、墙上的投影，拧旋钮；图库打开时拖动改成换图，放大后拖动是挪着看
@@ -228,7 +333,7 @@ function wire(canvas) {
       else if (now === GALLERY) show(stage.monitor.pictureAt(hit.uv));
       else if (now === MUSIC) {
         const m = stage.monitor.musicAt(hit.uv);
-        if (m?.toggle) player.toggle(); else if (m?.seek !== undefined) player.seek(m.seek); else if (m) { if (m.song === player.i && player.started) player.toggle(); else player.pick(m.song); }
+        if (m?.toggle) player.toggle(); else if (m?.mode) mode(); else if (m?.mute) player.mute(); else if (m?.seek !== undefined) player.play(); else if (m?.song >= 0) { if (m.song === player.i && player.started) player.toggle(); else player.pick(m.song); }
       }
       else if (channels[now].href) $("go").click();
     } else if (hit.name === "dial") tune(now + 1);
@@ -243,6 +348,18 @@ function wire(canvas) {
     canvas.style.cursor = can ? "pointer" : "";
   };
 
+  /** 按在进度条或音量条上，返回是哪一条 */
+  const bar = hit => {
+    const m = !shown && now === MUSIC && hit?.name === "screen" && stage.monitor.musicAt(hit.uv);
+    return m && (m.volume !== undefined ? "volume" : m.seek !== undefined && player.audio.duration ? "seek" : null);
+  };
+  const slide = (what, hit) => {
+    if (hit?.name !== "screen") return;
+    const v = stage.monitor.slide(what, hit.uv);
+    if (what === "volume") player.volume = v; else player.scrub = v;
+    stage.monitor.dirty = true;
+  };
+
   const spread = () => { const [[a, b], [c, d]] = [...fingers.values()]; return { d: Math.max(20, Math.hypot(a - c, b - d)), x: (a + c) / 2, y: (b + d) / 2 }; };
   addEventListener("pointermove", e => {
     if (e.pointerType !== "touch") stage.look.mouse(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
@@ -254,6 +371,7 @@ function wire(canvas) {
       pinch = p;
       return;
     }
+    if (hold?.bar && e.pointerId === hold.id) { slide(hold.bar, stage.pick(e.clientX, e.clientY)); return; }
     if (hold && e.pointerId === hold.id) {
       const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
       if (!hold.moved && Math.hypot(dx, dy) > 5) {
@@ -296,6 +414,8 @@ function wire(canvas) {
     const hit = stage.pick(e.clientX, e.clientY), touch = e.pointerType === "touch";
     hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), mode: shown ? "show" : hit?.name === "dial" ? "dial" : touch && hit?.name === "screen" ? "swipe" : "look" };
     canvas.setPointerCapture(e.pointerId);
+    hold.bar = bar(hit);
+    if (hold.bar) slide(hold.bar, hit);
   });
   const end = (e, click) => {
     fingers.delete(e.pointerId);
@@ -303,6 +423,7 @@ function wire(canvas) {
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold, dx = e.clientX - h.x, dy = e.clientY - h.y;
     hold = null;
+    if (h.bar) { if (h.bar === "seek") { if (click) player.seek(player.scrub ?? 0); player.scrub = undefined; } return; }
     stage.twist = 0;
     const hit = stage.pick(e.clientX, e.clientY);
     if (shown) {
@@ -350,6 +471,8 @@ function flat() {
 
 // ---- 开机
 paint();
+addEventListener("popstate", route);
+addEventListener("hashchange", route);
 (async () => {
   try {
     const { Stage } = await import("./stage.js");
@@ -369,13 +492,13 @@ paint();
         stage.loadRest();
         const { pic } = where();
         if (pic >= 0) show(pic, false);
+        greet();
       }, calm ? 0 : 700);
     }));
-    addEventListener("popstate", route);
-    addEventListener("hashchange", route);
     addEventListener("pageshow", e => { if (e.persisted) { stage.leave(); root.classList.remove("diving"); } });
   } catch (err) { // 没有 WebGL 或加载失败：退回静态画面，网页照样都能打开
     console.warn(err);
     flat();
+    greet();
   }
 })();

@@ -1,12 +1,17 @@
 // 声音全部现场合成，不下载音频：雨、城市低鸣、换台时的一串数码音
 export class Sound {
-  constructor() { this.on = false; }
+  constructor() { this.on = false; this.loud = 1; }
+
+  /** 和歌共用一个音量 */
+  set volume(v) { this.loud = v; this.master?.gain.setTargetAtTime(v, this.ctx.currentTime, .02); }
 
   start() {
     const a = this.ctx = new AudioContext();
     this.out = a.createGain();
     this.out.gain.value = 0;
-    this.out.connect(a.destination);
+    this.master = a.createGain();
+    this.master.gain.value = this.loud;
+    this.out.connect(this.master).connect(a.destination);
     const len = a.sampleRate * 4, buf = this.noise = a.createBuffer(2, len, a.sampleRate);
     for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; }
 

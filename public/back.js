@@ -1,16 +1,21 @@
 // 每个网页里的“回到房间”。放在影子节点里，和网页自己的样式互不影响
 (() => {
   const { home = "/", when } = document.currentScript.dataset, host = document.createElement("div"), root = host.attachShadow({ mode: "open" });
-  if (window.top !== window) return;
+  let room = null; // 从房间里打开的，外面就是那间房
+  try { room = window.parent !== window && window.parent.room; } catch { /* 嵌在别的网站里 */ }
+  if (window.parent !== window && !room) return;
   host.style.cssText = "all:initial;position:fixed;z-index:2147483647";
   root.innerHTML = `<style>
-a { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 22px 0 16px; color: #f6f1ff; background: rgb(66 51 142 / .95); font: 21px/1 "HK Display", "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-  text-decoration: none; white-space: nowrap; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); transition: background .15s, color .15s; -webkit-tap-highlight-color: transparent; }
-a:hover, a:focus-visible { background: #b9a8ff; color: #120b2e; outline: 0; }
+nav { display: flex; gap: 2px; }
+a, button { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 22px 0 16px; color: #f6f1ff; background: rgb(66 51 142 / .95); font: 21px/1 "HK Display", "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  border: 0; cursor: pointer; text-decoration: none; white-space: nowrap; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); transition: background .15s, color .15s; -webkit-tap-highlight-color: transparent; }
+button { width: 50px; padding: 0; justify-content: center; }
+[hidden] { display: none; }
+a:hover, a:focus-visible, button:hover, button:focus-visible { background: #b9a8ff; color: #120b2e; outline: 0; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: square; }
 @media (max-width: 560px) { a { padding: 0 17px 0 15px; } span { display: none; } }
-@media print { a { display: none; } }
-</style><a href="${home}" aria-label="回到房间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg><span>回到房间</span></a>`;
+@media print { nav { display: none; } }
+</style><nav><a href="${home}" aria-label="回到房间"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg><span>回到房间</span></a><button type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button></nav>`;
   new FontFace("HK Display", "url(/fonts/display.woff2)").load().then(f => document.fonts.add(f)).catch(() => {});
 
   // 从房间过来的就后退，房间还是离开时的样子；直接打开的就去房间里对应的频道
@@ -18,10 +23,26 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   let from = "";
   try { const u = new URL(document.referrer); if (u.origin === location.origin) from = u.pathname; } catch { /* 没有来源 */ }
   root.querySelector("a").addEventListener("click", e => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey || from !== "/" || depth < 2 || history.length !== depth) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (room) { e.preventDefault(); room.leave(); return; }
+    if (from !== "/" || depth < 2 || history.length !== depth) return;
     e.preventDefault();
     history.back();
   });
+
+  // 房间里在放歌：给一个暂停
+  if (room) {
+    const b = root.querySelector("button"), outside = window.parent, show = () => {
+      const { started, playing } = room.player;
+      b.hidden = !started;
+      b.ariaLabel = playing ? "暂停" : "播放";
+      b.querySelector("path").setAttribute("d", playing ? "M8 5v14M16 5v14" : "m8 5 10 7-10 7z");
+    };
+    b.addEventListener("click", () => room.player.toggle());
+    outside.addEventListener("music", show);
+    addEventListener("pagehide", () => outside.removeEventListener("music", show));
+    show();
+  }
 
   // 左上角要是被网页自己的按钮或文字占着，就换一个角
   const CORNERS = ["top left", "bottom left", "top right", "bottom right"], gap = side => `max(14px, env(safe-area-inset-${side}))`;
