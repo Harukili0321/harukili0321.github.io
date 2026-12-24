@@ -16,8 +16,9 @@ import { sky } from "./sky.js";
 const BENDS = 4, LAMPS = 8;
 const ROOM = LIT + /* glsl */ `
 uniform sampler2D tBase, tTint, tTv, tLamp, tGal;   // uSplit 为 1 时底图拆成两张：tBase 只有亮度，tTint 是颜色
+uniform sampler2D tOwn, tHid;                       // 会晃的东西（room/pack_props.py）：各自的轮廓，和背后的样子
 uniform sampler2D tDay, tHue, tSun; uniform float uLight;   // 白天的光：天光多亮、颜色、傍晚的太阳多亮；uLight 是亮起来的过程，夜里是 0
-uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uBendA[${BENDS}], uBendB[${BENDS}], uBendC[${BENDS}], uHotA, uHotB, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit, uBendD[${BENDS}];
+uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uBendA[${BENDS}], uBendB[${BENDS}], uBendC[${BENDS}], uBendE[${BENDS}], uHotA, uHotB, uHotC, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit, uBendD[${BENDS}];
 /** 视线 d 落在一张正对镜头的平面上的哪儿。a：平面中心的方向，和离镜头多远 */
 vec3 onto(vec3 d, vec4 a, out vec3 R, out vec3 U) {
   R = normalize(vec3(-a.z, 0., a.x)); U = cross(R, a.xyz);
@@ -25,33 +26,48 @@ vec3 onto(vec3 d, vec4 a, out vec3 R, out vec3 U) {
   vec3 h = d * (a.w / max(k, 1e-4));
   return vec3(dot(h, R), dot(h, U), step(0., k));
 }
+/** 离中心 p 米的地方在小图里的哪儿。size：这一小块的半宽半高（米），at：它在图里的左上角和宽高。出了这一小块 z 是 0 */
+vec3 tile(vec2 p, vec2 size, vec4 at) { vec2 u = p / size; return vec3(at.xy + (vec2(u.x, -u.y) * .5 + .5) * at.zw, step(max(abs(u.x), abs(u.y)), 1.)); }
+float own(vec2 p, vec2 size, vec4 at) { vec3 t = tile(p, size, at); return t.z * textureLod(tOwn, t.xy, 0.).r; }
+vec2 place(vec3 d) { vec2 uv = (vec2(dot(d, uR), dot(d, uU)) / dot(d, uF) - uRect.xz) / (uRect.yw - uRect.xz); return vec2(uv.x, 1. - uv.y); }
 void main() {
-  vec3 d = vW - uEye, R, U;
-  float hot = vUv.y;                              // 指着的东西亮一点
-  if (uHotB.z > 0.) { vec3 q = onto(d, uHotA, R, U); hot = max(hot, q.z * uHotB.z * (1. - smoothstep(.45, 1.05, length(q.xy * uHotB.xy)))); }
-  for (int i = 0; i < ${BENDS}; i++) {            // 底图里的东西被碰到了：把取样的方向掰一掰，看上去就是它自己在晃
-    if (uBendA[i].w <= 0.) continue;
-    vec3 q = onto(d, uBendA[i], R, U);
-    float m = q.z * (1. - smoothstep(.62, 1., length(q.xy * uBendB[i].xy)));
-    if (abs(uBendD[i]) > .5) m *= smoothstep(0., .03, (q.y - uBendB[i].z) * uBendD[i]);   // 花盆不动，只有叶子动
-    q.xy += m * (mat2(uBendC[i]) * vec2(q.x, q.y - uBendB[i].z) + vec2(0., uBendB[i].w));
-    if (m > 0.) d = uBendA[i].xyz * uBendA[i].w + R * q.x + U * q.y;
+  vec3 d = vW - uEye, R, U, to, hid = vec3(0.), more;
+  vec2 uv = place(d), dx = dFdx(uv), dy = dFdy(uv);
+  float on = 0.;
+  for (int i = 0; i < ${BENDS}; i++) {            // 有东西在晃：看这个像素现在轮到它，还是露出了它背后
+    vec4 A = uBendA[i], B = uBendB[i], E = uBendE[i];
+    if (A.w <= 0.) continue;
+    vec3 q = onto(d, A, R, U);
+    if (q.z < .5 || abs(q.x) > B.x * 1.9 || abs(q.y) > B.y * 1.9) continue;
+    float k = abs(uBendD[i]) > .5 ? smoothstep(0., .015, (q.y - B.z) * uBendD[i]) : 1.;   // 花盆不动，只有叶子动
+    vec2 s = q.xy + k * (mat2(uBendC[i]) * vec2(q.x, q.y - B.z) + vec2(0., B.w));
+    float a = own(s, B.xy, E);
+    if (a > max(on, .12)) { on = a; to = A.xyz * A.w + R * s.x + U * s.y; }
+    vec3 t = tile(q.xy, B.xy, E);
+    if (t.z * textureLod(tOwn, t.xy, 0.).r > .02) hid = t;
   }
-  vec2 uv = (vec2(dot(d, uR), dot(d, uU)) / dot(d, uF) - uRect.xz) / (uRect.yw - uRect.xz);
-  uv.y = 1. - uv.y;
-  vec2 dx = dFdx(uv), dy = dFdy(uv);
-  vec3 e = uFine > .5 ? fine(tBase, uv, dx, dy) : texture(tBase, uv).rgb;
+  if (on > 0.) { d = to; uv = place(d); hid.z = 0.; }
+  float hot = vUv.y;                              // 指着的东西亮一点：有轮廓的只亮它自己，没有的亮一圈
+  if (uHotB.z > 0. && hid.z < .5) { vec3 q = onto(d, uHotA, R, U); hot = max(hot, q.z * uHotB.z * (uHotC.z > 0. ? own(q.xy, uHotB.xy, uHotC) : 1. - smoothstep(.45, 1.05, length(q.xy * uHotB.xy)))); }
+  vec3 e = uFine > .5 ? fine(tBase, uv, dx, dy) : texture(tBase, uv).rgb, tv = texture(tTv, uv).rgb, lamp = uFine > .5 ? fine(tLamp, uv, dx, dy) : texture(tLamp, uv).rgb;
+  float gal = texture(tGal, uv).r;
   if (uSplit > .5) e = join(e.r, texture(tTint, uv).rg);
+  if (hid.z > .5) {
+    vec2 p = hid.xy * vec2(.5, .25);
+    e = textureLod(tHid, hid.xy * vec2(1., .5), 0.).rgb; tv = textureLod(tHid, p + vec2(0., .5), 0.).rgb; lamp = textureLod(tHid, p + .5, 0.).rgb;
+    more = textureLod(tHid, p + vec2(0., .75), 0.).rgb; gal = more.r;
+  }
   vec3 dark = vec3(1.), base = hdr(e);   // 单独关掉的灯。w：1 圆的一团，2 方的一块，3 方的一块里只灭灯泡、不动墙
   for (int i = 0; i < ${LAMPS}; i++) if (uLampAt[i].w > 0.) {
     vec3 r = abs(vW - uLampAt[i].xyz) * uLampR[i];
     float m = uLampAt[i].w > 1.5 ? smoothstep(1.05, .93, max(r.x, max(r.y, r.z))) : exp(-dot(r, r));
     if (uLampAt[i].w > 2.5) base = mix(base, min(base, vec3(.26, .15, .30)), m * (1. - uLampK[i].x)); else dark *= mix(vec3(1.), uLampK[i], m);
   }
-  vec3 c = lit(dimmed(base, min(dark, 1.)), hdr(texture(tTv, uv).rgb), hdr(uFine > .5 ? fine(tLamp, uv, dx, dy) : texture(tLamp, uv).rgb), hdr(texture(tGal, uv).rrr).r, vW, uSky);
+  vec3 c = lit(dimmed(base, min(dark, 1.)), hdr(tv), hdr(lamp), hdr(vec3(gal)).r, vW, uSky);
   if (uLight > 0.) {
-    vec2 h = texture(tHue, uv).rg;
-    c += (hdr(join((uFine > .5 ? fine(tDay, uv, dx, dy) : texture(tDay, uv).rgb).r, h)) * uDay + hdr(join(texture(tSun, uv).r, h)) * uBeam) * uLight * uDim;
+    vec2 h = texture(tHue, uv).rg, l = vec2((uFine > .5 ? fine(tDay, uv, dx, dy) : texture(tDay, uv).rgb).r, texture(tSun, uv).r);
+    if (hid.z > .5) { h = textureLod(tHid, hid.xy * vec2(.5, .25) + vec2(.5, .75), 0.).rg; l = more.gb; }
+    c += (hdr(join(l.x, h)) * uDay + hdr(join(l.y, h)) * uBeam) * uLight * uDim;
   }
   o = vec4(c * (1. + .42 * hot) * uShow, 1.);
 }`;
@@ -136,10 +152,10 @@ export class Stage {
     this.shared = {
       uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
       uDay: { value: new THREE.Color(0, 0, 0) }, uBeam: { value: new THREE.Color(0, 0, 0) },
-      uRoom: { value: 1 },                   // 屋里的灯开着多少。下面几组由 toys.js 来填：掰弯哪几处、哪几盏灯关了、指着哪儿
-      ...vectors("uBendA", BENDS), ...vectors("uBendB", BENDS), ...vectors("uBendC", BENDS), uBendD: { value: Array(BENDS).fill(0) },
+      uRoom: { value: 1 },                   // 屋里的灯开着多少。下面几组由 toys.js 来填：哪几样在晃、哪几盏灯关了、指着哪儿
+      ...vectors("uBendA", BENDS), ...vectors("uBendB", BENDS), ...vectors("uBendC", BENDS), uBendD: { value: Array(BENDS).fill(0) }, ...vectors("uBendE", BENDS), tOwn: { value: null }, tHid: { value: null },
       ...vectors("uLampAt", LAMPS), uLampK: { value: ones(LAMPS) }, uLampR: { value: ones(LAMPS) },
-      uHotA: { value: new THREE.Vector4(0, 0, 0, 0) }, uHotB: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uHotA: { value: new THREE.Vector4(0, 0, 0, 0) }, uHotB: { value: new THREE.Vector4(0, 0, 0, 0) }, uHotC: { value: new THREE.Vector4(0, 0, 0, 0) },
       uPc: { value: new THREE.Vector3(room.pc.m[12], room.pc.m[13], room.pc.m[14]) },
       ...Object.fromEntries(["uA", "uB", "uC"].map((k, i) => [k, { value: new THREE.Vector3(...SCHEMES[0][i]) }])),
     };
@@ -364,6 +380,7 @@ export class Stage {
   /** 摆设的互动：开场以后再加载，不拖慢首屏 */
   async loadToys(sound, deeds) {
     try {
+      Promise.all(["own", "hid"].map(k => this.loader.texture(`props-${k}`, { red: k === "own" }))).then(([own, hid]) => { this.shared.tOwn.value = own; this.shared.tHid.value = hid; }, e => console.warn(e)); // 没下成就不晃，别的照常
       const { Toys } = await import("./toys.js");
       const toys = new Toys(this, sound, deeds);
       await this.compile(toys.group);

@@ -2,6 +2,7 @@
 
 blender -b -P room/day.py -- front|fg|right|back|left|up|down 采样 [缩放]
 blender -b -P room/day.py -- vine 采样                                        吊兰背后的样子，要先跑过 render_room.py 的 clean vine
+blender -b -P room/day.py -- props 采样                                       会晃的东西背后的样子，要先跑过 render_room.py 的 props
 
 sky 窗外的天光，按白光渲染，颜色由网页给；sun 傍晚从窗口斜射进来的太阳，也是白光；
 hex 六边形灯板背后的灯，照在墙上的一圈光晕，和机箱 RGB 同一组颜色，打包时并进机箱那一层，白天晚上都有。
@@ -16,6 +17,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bpy  # noqa: E402
 import kit as K  # noqa: E402
+import props  # noqa: E402
 import room  # noqa: E402
 from blendkit import BUILD, Mat, mesh_from, reset, tan_camera  # noqa: E402
 from kit import EYE, MARKS, X0, X1, Y1, area, group, wall  # noqa: E402
@@ -30,6 +32,8 @@ SUN = (0.150, 0.165)      # 太阳的方向（正切坐标），和 city.py 里�
 scene = reset()
 marks = json.load(open(OUT / "marks.json"))
 info = json.load(open(BUILD / "city" / "city.json"))
+if FACE == "props":
+    props.watch(room)
 room.build(city=BUILD / "city" / "city_final.exr", city_info=info, show_city=False)
 
 
@@ -113,10 +117,11 @@ if FACE in CLEAN:
     for ob in bpy.data.objects:
         if ob.name.split(".")[0] in CLEAN[FACE]:
             ob.visible_camera = False
-else:
+elif FACE != "props":
     yaw, pitch, ppu = LOOK[FACE]
     rect = marks["faces"][FACE]
-tan_camera(scene, EYE, *rect, round((rect[1] - rect[0]) * ppu * SCALE), yaw=yaw, pitch=pitch)
+if FACE != "props":
+    tan_camera(scene, EYE, *rect, round((rect[1] - rect[0]) * ppu * SCALE), yaw=yaw, pitch=pitch)
 if FACE != "fg":
     for ob in K.FG.objects:
         ob.visible_camera = False
@@ -142,5 +147,18 @@ for g in GROUPS:
     fo.file_slots.new(f"day_{FACE}_{g}_")
     nt.links.new(dn.outputs[0], fo.inputs[-1])
 t = time.time()
-bpy.ops.render.render(write_still=False)
+if FACE == "props":
+    for ob in props.layered():
+        ob.visible_camera = False
+    scene.render.use_persistent_data = True
+    for key, v in json.load(open(OUT / "props.json")).items():
+        (yaw, pitch, *_), (a, b), obs = props.toward(v["c"], EYE), v["half"], props.objects(key)[0]
+        tan_camera(scene, EYE, -a, a, -b, b, v["size"][0], yaw=math.degrees(yaw), pitch=math.degrees(pitch))
+
+        def call(name):
+            for slot, g in zip(fo.file_slots, GROUPS):
+                slot.path = f"{name}_{g}_"
+        props.shoot(obs, call, key)
+else:
+    bpy.ops.render.render(write_still=False)
 print(f"DAY {FACE} {scene.render.resolution_x}x{scene.render.resolution_y} {time.time() - t:.0f}s")

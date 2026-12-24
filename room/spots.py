@@ -10,7 +10,6 @@
 改了模型或者重新渲染以后，再跑一次就对得上了。
 """
 import base64
-import functools
 import json
 import math
 import pathlib
@@ -29,8 +28,10 @@ ROOT, BUILD = HERE.parent, HERE / ".build"
 sys.path.insert(0, str(HERE))
 sys.stdout.reconfigure(encoding="utf-8")
 
+from props import COUNT, SCOPED, STACK, scoped  # noqa: E402
+
 # ------------------------------------------------------------------ 假的 bpy
-LOG, STACK, COUNT = [], [], {}
+LOG = []
 
 
 class Objects(list):
@@ -110,24 +111,8 @@ import right  # noqa: E402
 import shell  # noqa: E402
 
 
-def scoped(mod, *names):
-    """记住零件是哪个函数第几次造的，比如 ("storage", 3)。"""
-    for n in names:
-        def wrap(*a, _n=n, _f=getattr(mod, n), **k):
-            STACK.append((_n, COUNT.setdefault(_n, 0)))
-            COUNT[_n] += 1
-            try:
-                return _f(*a, **k)
-            finally:
-                STACK.pop()
-        setattr(mod, n, functools.wraps(getattr(mod, n))(wrap))
-
-
-scoped(left, "paw", "faceted_star", "globe", "rubik", "camera", "handheld", "acrylic_block", "storage", "succulent", "speaker", "pothos", "homelab", "floating", "clock_bay")
-scoped(back, "nook", "star_cushion", "cat_plush", "fairy_lights", "moon", "aircon", "door", "umbrella", "slippers", "snake_plant", "vacuum", "load_soft", "drawers")
-scoped(right, "hexes", "headphones", "gift", "plant", "figure")
-scoped(front, "acrylic", "lamp", "ramen", "pieces", "bonsai", "keyboard", "mouse", "pc", "guide", "deskmat")
-scoped(shell, "rug", "ceiling")
+for mod in (left, back, right, front, shell):
+    scoped(mod, *SCOPED[mod.__name__])
 
 
 def soft(name, mat, m=None, scale=(1, 1, 1), thick=0.0, sub=1):  # 布料是模拟出来的，这里只要大概的范围

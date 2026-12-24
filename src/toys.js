@@ -1,4 +1,4 @@
-// 摆设：房间里的东西点了都有反应。底图里的东西靠掰弯取样方向来晃（stage.js 的 uBend），桌上的有自己的模型，真的会动。
+// 摆设：房间里的东西点了都有反应。画在底图里的，按各自的轮廓挪动，原来的地方换成背后的样子（stage.js 的 uBend）；桌上的有自己的模型，真的会动。
 // 没人碰的时候，偶尔也会有一样东西自己动一下
 import * as THREE from "three";
 import room from "./room.json";
@@ -25,7 +25,7 @@ const rattle = (a, T = .7) => t => (t > T ? {} : { turn: a * Math.sin(t * 58) * 
 // 名字: [动作, 几秒, 支点（中心往上多少个半高；-1 是底，1 是顶）, 只动支点哪一边（1 上面，-1 下面，0 整个）]
 const MOVES = {
   paw: [swing(.36, 2.1, 1.7), 2, -1, 1], paw2: [swing(.36, 2.1, 1.7), 2, -.74, 1], star: [swing(.15, 1.5, 2), 1.8, -1, 1], block: [swing(.10, 2.4, 2.8), 1.4, -1, 1], camera: [hop(.007, 2, .13), .5, -1, 0],
-  succulent0: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent1: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent2: [sway(.20, 2.4, 3), 1.2, -.1, 1], planter: [sway(.13, .8, 1), 3, -.5, 1], plant: [sway(.13, .8, 1), 3, -.5, 1], // 窗边那盆吊兰不晃：它还在底图里，掰它会把后面的东西一起拉歪。书架上那盆在 vine.js
+  succulent0: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent1: [sway(.20, 2.4, 3), 1.2, -.1, 1], succulent2: [sway(.20, 2.4, 3), 1.2, -.1, 1], planter: [sway(.13, .8, 1), 3, -.5, 1], plant: [sway(.13, .8, 1), 3, -.5, 1], vine1: [sway(.09, .75, 1), 3, .7, -1], // 书架上那盆吊兰在 vine.js
   speaker1: [squash(.09), 1, -1, 1], speaker2: [squash(.09), 1, -1, 1], ...Object.fromEntries([...Array(8)].map((_, i) => ["bin" + i, [rattle(.028), .8, -1, 0]])),
   plush: [squash(.24), 1.6, -1, 1], pillow0: [squash(.17), 1.3, -1, 1], pillow1: [squash(.22), 1.3, -1, 1], cushion: [squash(.17), 1.3, -1, 1], starcushion: [squash(.20), 1.3, -1, 1], duvet: [squash(.07), 1.2, -1, 1], mug: [swing(.12, 2.6, 3), 1.1, -1, 1],
   photo0: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo1: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo2: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], photo3: [swing(.17, 1.4, 1.5), 2.2, 1.2, 0], umbrella: [sway(.10, 1.2, 1.4), 2.4, -.2, 1], headphones: [swing(.07, 2.8, 2.6), 1.4, -1, 1], gift: [rattle(.055, .9), 1, -1, 1], exit: [swing(.05, 2, 2.4), 1.2, 1, 0],
@@ -41,7 +41,7 @@ const LAMPS = {
   nook: [[-.44, 1.035, 4.52], [1.05, .64, .62], [.10, .10, .15]], moonlight: [[-1.13, 1.25, 4.965], .25, [9, 8.4, 5.4]], sign: [[1.735, 1.868, .4], .15, [.05, .05, .05]],
   bulbs: [[-.44, 1.445, 5.02], [.86, .075, .06], [0, 0, 0], 3],
 };
-const IDLE = ["paw", "paw2", "plush", "gift", "ramen", "cat", "dragon", "planter", "plant", "slippers", "photo1", "figure", "headphones", "star", "succulent0", "succulent1", "vine0"];
+const IDLE = ["paw", "paw2", "plush", "gift", "ramen", "cat", "dragon", "planter", "plant", "slippers", "photo1", "figure", "headphones", "star", "succulent0", "succulent1", "vine0", "vine1"];
 
 // 玩偶睁开的眼睛
 const EYES = shared => world(LIT + /* glsl */ `
@@ -265,21 +265,21 @@ export class Toys {
     if (k === "vine0") { this.stage.vine?.push(); return; }
     if (MOVES[k]) this.bend(k, boxes[k], MOVES[k]);
   }
-  bend(k, [x, y, z, a, b, c], [pose, dur, pivot, side]) {
-    const used = [...this.acts.values()].map(v => v.i), i = this.acts.get(k)?.i ?? [0, 1, 2, 3].find(n => !used.includes(n));
-    if (i === undefined) return;
-    const n = V3(x, y, z).sub(EYE), L = n.length();
-    n.divideScalar(L);
-    const R = V3(-n.z, 0, n.x).normalize(), U = R.clone().cross(n), w = Math.abs(R.x) * a + Math.abs(R.z) * c, h = Math.abs(U.x) * a + Math.abs(U.y) * b + Math.abs(U.z) * c;
-    this.stage.shared.uBendA.value[i].set(n.x, n.y, n.z, L);
-    this.acts.set(k, { i, t: 0, pose, dur, w, h, pivot: pivot * h, side, room: /^(star|succ|slip|photo\d|speaker)/.test(k) ? 1.18 : 1.44 });
+  /** 底图里的一样东西动起来。它要先在 room/props.py 里登记、渲染过，不然不动 */
+  bend(k, [, , , a, b, c], [pose, dur, pivot, side]) {
+    const { tOwn, tHid, uBendA, uBendE } = this.stage.shared, p = tOwn.value && tHid.value && room.props[k], used = [...this.acts.values()].map(v => v.i), i = this.acts.get(k)?.i ?? [0, 1, 2, 3].find(n => !used.includes(n));
+    if (!p || i === undefined) return;
+    const n = V3(p[0], p[1], p[2]).sub(EYE), L = n.length(), U = V3(-n.z, 0, n.x).normalize().cross(n.divideScalar(L));
+    uBendA.value[i].set(n.x, n.y, n.z, L);
+    uBendE.value[i].set(...p.slice(5));
+    this.acts.set(k, { i, t: 0, pose, dur, w: p[3] * L, h: p[4] * L, pivot: pivot * (Math.abs(U.x) * a + Math.abs(U.y) * b + Math.abs(U.z) * c), side });
   }
   shake(dt) {
     const { uBendB: B, uBendC: C, uBendA: A, uBendD: D } = this.stage.shared;
     for (const [k, s] of this.acts) {
       s.t += dt;
       const end = s.t >= s.dur, { turn = 0, lean = 0, up = 0, sx = 1, sy = 1 } = end ? {} : s.pose(s.t), q = smoothstep(s.dur - s.t, 0, .25), c = Math.cos(turn * q), n = Math.sin(turn * q);
-      B.value[s.i].set(1 / (s.w * s.room + .012), 1 / (s.h * s.room * .92 + .012), s.pivot, -up);
+      B.value[s.i].set(s.w, s.h, s.pivot, -up);
       C.value[s.i].set(c / sx - 1, -n / sy, n / sx + lean * q, c / sy - 1);
       D.value[s.i] = s.side;
       if (end) { A.value[s.i].w = 0; this.acts.delete(k); }
@@ -385,10 +385,12 @@ export class Toys {
     this.hotId.value = prop > 0 ? prop : -1;
     if (want && this.lastHot !== this.hot) {
       this.lastHot = this.hot; this.warm = 0;
-      const [x, y, z, a, b, c] = boxes[this.hot] ?? [0, 0, 0, 0, 0, 0], n = V3(x, y, z).sub(EYE), L = n.length(); n.divideScalar(L);
+      const [x, y, z, a, b, c] = boxes[this.hot] ?? [0, 0, 0, 0, 0, 0], p = s.tOwn.value && room.props[this.hot], n = V3(x, y, z).sub(EYE), L = n.length(); n.divideScalar(L);
       const R = V3(-n.z, 0, n.x).normalize(), U = R.clone().cross(n);
       s.uHotA.value.set(n.x, n.y, n.z, L);
-      s.uHotB.value.set(1 / ((Math.abs(R.x) * a + Math.abs(R.z) * c) * 1.25 + .01), 1 / ((Math.abs(U.x) * a + Math.abs(U.y) * b + Math.abs(U.z) * c) * 1.25 + .01), 0, 0);
+      if (p) s.uHotB.value.set(p[3] * L, p[4] * L, 0, 0);
+      else s.uHotB.value.set(1 / ((Math.abs(R.x) * a + Math.abs(R.z) * c) * 1.25 + .01), 1 / ((Math.abs(U.x) * a + Math.abs(U.y) * b + Math.abs(U.z) * c) * 1.25 + .01), 0, 0);
+      s.uHotC.value.set(...(p ? p.slice(5) : [0, 0, 0, 0]));
     }
     this.warm += (want - this.warm) * (1 - Math.exp(-dt * 14));
     s.uHotB.value.z = this.warm < .01 ? 0 : this.warm;

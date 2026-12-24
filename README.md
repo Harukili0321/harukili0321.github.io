@@ -65,7 +65,7 @@
 
 ## 屋里的东西
 
-点了有什么反应写在 `src/toys.js`，每样东西一条：`TAPS` 是点了以后做什么，`MOVES` 是怎么晃，`LAMPS` 是能关的灯。掌机、地球仪、扫地机器人这些要现场画的在 `src/gadgets.js`。
+点了有什么反应写在 `src/toys.js`，每样东西一条：`TAPS` 是点了以后做什么，`MOVES` 是怎么晃，`LAMPS` 是能关的灯。画在底图里的东西想让它晃，先在 `room/props.py` 的 `SWAY` 里登记，再渲染一遍 `props`（见下面），网页才知道它的轮廓和它背后是什么样，晃的时候不会把后面的墙一起拉歪。掌机、地球仪、扫地机器人这些要现场画的在 `src/gadgets.js`。
 
 ## 本地运行
 
@@ -88,6 +88,7 @@ npm run dev
 | `render_room.py` `pack.py` | 出图、打包成网页要的文件 |
 | `day.py` `pack_day.py` | 白天的光：窗外的天光、傍晚斜射进来的太阳，还有六边形灯落在墙上的光；出图、打包 |
 | `cutouts.py` | 把白底角色图抠成透明底，给桌上的灯牌和全息图用 |
+| `props.py` `pack_props.py` | 会晃的东西有哪些、各由哪些零件组成；把它们的轮廓和背后的样子拼成两张图 |
 | `spots.py` | 把建模脚本再走一遍，记下每本书和能点的东西在哪儿、吊兰每片叶子的形状，再从底图里反推书脊上的光 |
 
 重新渲染要有 Blender 4.5 和一张 NVIDIA 显卡：
@@ -101,12 +102,14 @@ for f in front fg right back left up down; do
 done
 blender -b --factory-startup -P room/render_room.py -- clean vine 320   # 书架上那盆吊兰背后的样子：它单独一层，晃起来不带着后面的东西
 blender -b --factory-startup -P room/render_room.py -- proxy
+blender -b --factory-startup -P room/render_room.py -- props 320        # 会晃的东西各自的轮廓和背后的样子，约 3 分钟
 python room/pack.py
 blender -b --factory-startup -P room/city.py -- final day       # 白天的城市
-for f in front fg right back left up down vine; do
+for f in front fg right back left up down vine props; do
   blender -b --factory-startup -P room/day.py -- $f 256         # 白天的光
 done
 python room/pack_day.py     # 要在 pack.py 后面跑，它会往位置表里补几个数
+python room/pack_props.py   # 也会改位置表，放在最后
 python room/spots.py        # 不用显卡，要先 pip install numpy scipy pillow mathutils
 node tools/poster.mjs       # 重拍四个时段的开场海报
 ```
