@@ -64,9 +64,6 @@ void main() {
       x.font = `${size}px ${FONT}`;
       x.textBaseline = "alphabetic";
     });
-    x.font = `36px ${FONT}`;
-    x.fillStyle = "#6f61b8";
-    x.fillText("外面还在下雨", 28, 586);
     this.tex.needsUpdate = true;
     this.minute = now.getMinutes();
   }

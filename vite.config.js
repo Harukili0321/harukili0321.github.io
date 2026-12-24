@@ -9,7 +9,7 @@ const works = {
   transformIndexHtml(html) {
     const items = JSON.parse(fs.readFileSync("src/channels.json", "utf8")).filter(c => c.href);
     return html.replace("<!--works-->", items.map(c =>
-      `<li><a href="/${c.href}"><img src="/${c.clip}.webp" alt="" loading="lazy" width="512" height="384"><div><strong>${c.title}</strong><span>${c.text}</span></div></a></li>`).join(""));
+      `<li><a href="/${c.href}"><img src="/${c.clip}.webp" alt="" loading="lazy" width="512" height="384"><strong>${c.title}</strong></a></li>`).join(""));
   },
 };
 

@@ -343,10 +343,7 @@ export class Monitor {
     c.textAlign = "left";
     c.fillStyle = PALE;
     c.font = `132px ${FONT}`;
-    c.fillText("等待接入", 50, 262);
-    c.font = `42px ${FONT}`;
-    c.fillStyle = "#b8a9ea";
-    c.fillText("下一个网页做好后，会出现在这里", 54, 336);
+    c.fillText("等待接入", 50, 316);
     c.lineWidth = 5;
     c.setLineDash([26, 18]);
     for (let i = 0; i < 3; i++) {

@@ -23,10 +23,10 @@ function paint() {
   const c = channels[now], first = channels.findIndex(x => x.href);
   $("now-title").textContent = c.title;
   $("now-title").hidden = now === 0; // 主页的名字显示器上已经够大了
-  $("now-text").textContent = c.text;
+  root.classList.toggle("titled", now !== 0);
   const go = $("go");
   if (c.href) { go.textContent = c.action; go.href = "/" + c.href; }
-  else if (now === 0 && root.classList.contains("flat")) { go.textContent = "看全部网页"; $("now-text").textContent = "这台设备开不了 3D 房间，网页照样能看。"; }
+  else if (now === 0 && root.classList.contains("flat")) go.textContent = "看全部网页";
   else if (now === 0) { go.textContent = `换到${channels[first].title}`; go.href = "#" + channels[first].id; }
   else { go.textContent = "回主页"; go.href = "#home"; }
 }
@@ -69,7 +69,6 @@ $("prev").addEventListener("click", () => tune(now - 1));
 $("next").addEventListener("click", () => tune(now + 1));
 $("wall-go").addEventListener("click", e => { if (stage && plain(e)) { e.preventDefault(); show(stage.facing()); } });
 $("return").addEventListener("click", () => stage.look.face(0));
-$("wall-text").textContent = `一共 ${pictures.length} 张。点一张，它会飞到你面前。`;
 
 // ---- 投影图库：在房间里直接看，不跳页面
 let shown = false, pushed = false, shot = -1;
@@ -78,7 +77,6 @@ const spot = i => "#gallery/" + encodeURIComponent(pictures[i].id), link = p => 
 function label(i) {
   const p = pictures[shot = i];
   $("show-title").textContent = p.title || p.file;
-  $("show-count").textContent = `第 ${i + 1} 张，共 ${pictures.length} 张`;
   $("show-down").href = p.url;
   $("show-down").download = p.file;
   for (const b of document.querySelectorAll(".copied")) b.classList.remove("copied");

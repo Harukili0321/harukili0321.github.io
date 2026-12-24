@@ -117,14 +117,13 @@ async function planPage(input) {
   if (!dir && /(?:src|href)\s*=\s*["'](?!https?:|data:|#|\/\/|mailto:|javascript:|blob:)[^"']+\.(?:js|css|png|jpe?g|webp|mp4|json)/i.test(html)) say(`提醒：${index} 还引用了旁边的文件，只发这一个可能打不开。这种情况请直接发送整个文件夹。`);
   const pick = r => (html.match(r)?.[1] ?? "").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "’").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
   const base = path.basename(input, dir ? "" : path.extname(input)), { slug } = naming(base, "page"), full = pick(/<title[^>]*>([^<]*)/i) || base;
-  let title = full.split(/\s*[|｜·–—:：_]\s*|\s+-\s+/)[0].slice(0, 12), text = pick(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i).slice(0, 48);
+  let title = full.split(/\s*[|｜·–—:：_]\s*|\s+-\s+/)[0].slice(0, 12);
   say(`\n网页：${full}`);
   title = await ask(`频道叫什么名字？越短越好，直接回车用“${title}”：`, title);
-  text = await ask(`一句话介绍${text ? `，直接回车用“${text}”` : "，可以直接回车跳过"}：`, text);
   const channels = json("src/channels.json");
   let id = slug;
   for (let n = 2; channels.some(c => c.id === id) || fs.existsSync(path.join(ROOT, "public/works", id)); n++) id = `${slug}-${n}`;
-  return { kind: "page", from, files, index, id, title, text, note: `${files.length} 个文件，${(files.reduce((s, f) => s + fs.statSync(path.join(from, f)).size, 0) / 1e6).toFixed(1)} MB` };
+  return { kind: "page", from, files, index, id, title, note: `${files.length} 个文件，${(files.reduce((s, f) => s + fs.statSync(path.join(from, f)).size, 0) / 1e6).toFixed(1)} MB` };
 }
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".woff2": "font/woff2", ".wasm": "application/wasm" };
@@ -201,7 +200,7 @@ async function addPage(p) {
   }
   say(`正在给“${p.title}”录预告……`);
   const clip = await record(p.id), channels = json("src/channels.json"), at = channels.findIndex(c => c.screen === "idle");
-  const c = { id: p.id, title: p.title, text: p.text, href: `works/${p.id}/`, action: `打开${p.title}`, screen: "clip", clip: `clips/${p.id}`, holo: `clips/${p.id}` };
+  const c = { id: p.id, title: p.title, href: `works/${p.id}/`, action: `打开${p.title}`, screen: "clip", clip: `clips/${p.id}`, holo: `clips/${p.id}` };
   channels.splice(at < 0 ? channels.length : at, 0, c);
   save("src/channels.json", channels);
   if (!clip) say(`没有预告画面。可以自己放 public/clips/${p.id}.webp（1280x540），有视频再放同名 .mp4。`);

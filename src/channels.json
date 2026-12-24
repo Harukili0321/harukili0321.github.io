@@ -2,14 +2,12 @@
   {
     "id": "home",
     "title": "主页",
-    "text": "我做的网页都在这台电脑里，拧旋钮换台。按住画面拖动，可以转身看看。",
     "screen": "home",
     "holo": "cloud"
   },
   {
     "id": "puzzle",
     "title": "拼图",
-    "text": "23 幅画，和 Claude 比谁拼得快。",
     "href": "works/puzzle/",
     "action": "打开拼图",
     "screen": "clip",
@@ -19,7 +17,6 @@
   {
     "id": "gallery",
     "title": "图库",
-    "text": "能看大图，也能复制链接贴到别处。向右转身，它们就投在墙上。",
     "href": "gallery/",
     "action": "打开图库",
     "screen": "reel",
@@ -29,7 +26,6 @@
   {
     "id": "next",
     "title": "空频道",
-    "text": "下一个网页做好后，会在这里播出。",
     "screen": "idle",
     "holo": "lost"
   }

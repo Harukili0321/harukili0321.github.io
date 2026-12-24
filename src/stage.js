@@ -97,7 +97,7 @@ export class Stage {
     const bin = this.loader.bytes("room.bin", 400000).then(b => b.arrayBuffer());
     const city = this.loader.texture("city", { guess: 90000 }), depth = this.loader.texture("city-depth", { guess: 41000 });
     const first = Promise.all([this.fetchFace("front"), this.fetchFace("fg")]);
-    const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页风起云涌0123456789:月日星期外面还在下雨" + this.monitor.channels.map(c => c.title).join("")), rest(4000)]).catch(() => {});
+    const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页风起云涌0123456789:月日星期" + this.monitor.channels.map(c => c.title).join("")), rest(4000)]).catch(() => {});
     const buf = await bin;
     this.meshes = {};
     for (const key of [...SIDES, "fg"]) {

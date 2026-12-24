@@ -120,14 +120,6 @@ button {
     0 0 58px rgb(138 98 242 / .20);
 }
 
-.lead {
-  margin-top: clamp(16px, 2vw, 28px);
-  max-width: 44em;
-  font-size: 17px;
-  line-height: 1.65;
-  color: var(--ink-soft);
-}
-
 /* ---- 等高行投影排布 */
 main {
   margin-top: clamp(40px, 5vw, 76px);
