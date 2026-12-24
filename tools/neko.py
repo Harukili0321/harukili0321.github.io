@@ -5,7 +5,7 @@
 <立绘>-shut.png 闭眼，-happy.png 眯眼笑，-idle.png 小猫嘴，-iris.png 眼珠（要画完整，被眼皮挡住的部分也画），-hole.png 眼眶（不透明的地方才看得见眼珠）。
 睡着的姿势不用这些。同一个地方换着用的几个姿势，画布要一样大、身子在同一个位置；把其他几张也写在后面，就会按同一个框裁，换的时候身子不会挪。
 趴着的姿势再配一张 <立绘>-front.png（白色是手臂和袖子），网页会把这部分搭在东西上面，其余留在背后。
-输出 public/neko/：<名>.webp 立绘，<名>-face.webp 脸（从上到下就是上面那五格），<名>-front.webp 手臂。
+输出 public/neko/：<名> 立绘，<名>-face 脸（从上到下就是上面那五格），<名>-front 手臂。每张存 AVIF 和 WebP 两份：AVIF 不到一半大，浏览器不认才用 WebP。
 最后打印的 face 是这几格盖在哪儿，填进 src/neko-spots.js。要装 pillow numpy scipy
 """
 import pathlib
@@ -35,13 +35,20 @@ y0, y1, x0, x1 = max(0, ys.min() - 8), min(al.shape[0], ys.max() + 9), max(0, xs
 size = (round((x1 - x0) * H / (y1 - y0)), H)
 fit = lambda im: im.crop((x0, y0, x1, y1)).resize(size, Image.LANCZOS)
 
+
+def put(im, name):
+    im.save(out / f"{name}.webp", quality=92, method=6, exact=True)
+    im.save(out / f"{name}.avif", quality=64, subsampling="4:4:4", speed=3)
+
+
+
 al = np.clip((al - 0.03) / 0.90, 0, 1)                                                # 主体压实，背后的灯不会透过来
 i = nd.distance_transform_edt(al <= 0.96, return_distances=False, return_indices=True)
 rgb = rgb * al[..., None] + rgb[i[0], i[1]] * (1 - al[..., None])                     # 半透明的边往里借颜色，不带底色
-fit(Image.fromarray((np.dstack([rgb, al]).clip(0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")).save(out / f"{name}.webp", quality=92, method=6, exact=True)
+put(fit(Image.fromarray((np.dstack([rgb, al]).clip(0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")), name)
 
 if (f := src.with_name(f"{src.stem}-front.png")).exists():
-    fit(Image.open(f).convert("L")).convert("RGB").save(out / f"{name}-front.webp", quality=90, method=6)
+    put(fit(Image.open(f).convert("L")).convert("RGB"), f"{name}-front")
 
 faces = [src.with_name(f"{src.stem}-{k}.png") for k in ("shut", "happy", "idle", "iris", "hole")]
 if any(f.exists() for f in faces):
@@ -53,6 +60,6 @@ if any(f.exists() for f in faces):
     sheet = Image.new("RGBA", (box[2] - box[0], (box[3] - box[1]) * len(ims)))
     for k, im in enumerate(ims):
         sheet.paste(im.crop(box), (0, k * (box[3] - box[1])))
-    sheet.save(out / f"{name}-face.webp", quality=92, method=6, exact=True)
+    put(sheet, f"{name}-face")
     print("face:", [round(v / H, 4) for v in (box[0], box[1], box[2] - box[0], box[3] - box[1])])
-print(name, size, sum(f.stat().st_size for f in out.glob(f"{name}*.webp")) // 1024, "KB")
+print(name, size, sum(f.stat().st_size for f in out.glob(f"{name}*.avif")) // 1024, "KB")

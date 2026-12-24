@@ -85,11 +85,10 @@ function chain(pts, r) {
 }
 
 /** 把轮廓读回来，好知道点没点到她。way：看哪个通道，立绘看透明度，手臂那张看红色 */
-async function outline(name, way = 3) {
-  const W = 96, H = 144, b = await createImageBitmap(await (await fetch(`/neko/${name}.webp`)).blob()), c = Object.assign(document.createElement("canvas"), { width: W, height: H }), x = c.getContext("2d", { willReadFrequently: true });
+function outline(image, way = 3) {
+  const W = 96, H = 144, x = Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d", { willReadFrequently: true });
   x.imageSmoothingQuality = "high";
-  x.drawImage(b, 0, 0, W, H);
-  b.close();
+  x.drawImage(image, 0, 0, W, H);
   const d = x.getImageData(0, 0, W, H).data;
   return (u, v) => d[(clamp(v * H | 0, 0, H - 1) * W + clamp(u * W | 0, 0, W - 1)) * 4 + way] / 255;
 }
@@ -131,16 +130,19 @@ export class Neko {
     this.away = this.flip = 0; this.bored = 10;  // 换的那个姿势还要待多久；正换到哪一步；多久以后自己换一次
   }
 
-  /** 下载一张画。没下成（或者 20 秒还没下完）就过几秒再试，不会一直重来 */
-  art(name) {
-    const s = ARTS[name], file = k => picture(`/neko/${name}${k}.webp`);
-    return this.arts[name] ??= Promise.race([
-      Promise.all([file(""), outline(name), s.face ? file("-face") : null, s.front ? file("-front") : null, s.front ? outline(`${name}-front`, 0) : null]),
-      new Promise((_, no) => setTimeout(no, 2e4, new Error(`${name} 下得太慢`))),
-    ])
-      .then(([map, solid, face, front, arms]) => (this.ready[name] = { name, map, solid, face, front, arms, ratio: map.userData.ratio, rest: this.bind(s, map.userData.ratio) }))
+  /** 下载一张画。没下成（或者一分半还没下完）就过几秒再试，不会一直重来 */
+  art(name, priority = "high") {
+    const load = async () => {
+      const s = ARTS[name], { ext } = await window.early, file = k => picture(`/neko/${name}${k}.${ext}`, priority);
+      const [map, face, front] = await Promise.all([file(""), s.face ? file("-face") : null, s.front ? file("-front") : null]), ratio = map.userData.ratio;
+      this.ready[name] = { name, map, face, front, ratio, solid: outline(map.image), arms: front && outline(front.image, 0), rest: this.bind(s, ratio) };
+    };
+    return this.arts[name] ??= Promise.race([load(), new Promise((_, no) => setTimeout(no, 9e4, new Error(`${name} 下得太慢`)))])
       .catch(e => { console.warn(e); setTimeout(() => delete this.arts[name], 4000); });
   }
+
+  /** 还没进屋就先下第一眼要用的那张 */
+  prepare(slim) { this.art(SPOTS[this.want(0, slim)].art); }
 
   /** 每个顶点受哪几条骨头影响。每张图只算一次 */
   bind(s, R) {
@@ -246,7 +248,7 @@ export class Neko {
   }
 
   /** 空闲时把别的立绘也下好，转过去、换姿势都不用等 */
-  async warm() { for (const name of Object.keys(ARTS)) { await this.art(name); await new Promise(r => setTimeout(r, 200)); } }
+  async warm() { for (const name of Object.keys(ARTS)) { await this.art(name, "low"); await new Promise(r => setTimeout(r, 200)); } }
 
   /** 点到的是不是她：头、身子，或者没点到 */
   touch(uv) {

@@ -641,7 +641,6 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         stage.loadToys(sound, deeds);
-        if (!lite) setTimeout(() => stage.neko.warm(), 4000);
         const { pic, book } = where();
         if (pic >= 0) show(pic, false);
         greet();
