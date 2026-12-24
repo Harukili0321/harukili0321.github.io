@@ -1,6 +1,6 @@
 # harukili0321.github.io
 
-我的个人网站：一间赛博朋克风格的雨夜小屋，可以原地转一整圈。桌上的带鱼屏一个频道放一个网页，图库是右边墙前的一排全息投影，点开会环绕在面前。
+我的个人网站：一间赛博朋克风格的雨夜小屋，可以原地转一整圈。桌上的带鱼屏一个频道放一个网页，图库是右边墙前的一排全息投影，点开会环绕在面前。书架上的书能抽出来看，屋里的东西大多点一下都有反应。
 
 线上地址：<https://harukili0321.github.io/>
 
@@ -36,6 +36,26 @@
 - 播放方式有随机播放、列表循环、单曲循环，音量管歌和雨声，两样都记在浏览器里。显示器上、左下角和右上角都能调，键盘按 `-` `=` 调音量，`M` 静音，空格暂停。
 - 打开频道里的网页时，网页是盖在房间上面的（`src/main.js` 里的 `open`），房间和歌都留着，所以音乐不断，回来也不用重新加载。直接输网址打开的网页没有这一层。
 
+## 换书架上的书
+
+书都写在 `src/books.json`，一层一段，一本一行，从左往右排：
+
+```json
+{ "title": "挪威的森林", "author": "村上春树", "year": 1987, "art": "trees", "note": "封底上的一两句介绍" }
+```
+
+- 书脊、封面、封底都是网页现场画的，不用准备图片。`art` 是图案，可选的在 `src/jacket.js` 的 `ART` 里，名字就是画的东西。
+- `face` 是书名的字体：不写是宋体，`slim` 小薇体，`brush` 毛笔字，`clean` 得意黑。写在一层上，整层都用。
+- `year` 是首次出版的年份。只知道写成的年份，就加引号写，比如 `"1598"`、`"约1008"`，封底上不会说成“首次出版”。
+- `volumes` 是一套有几本，会连着排。
+- 每层放几本、每本多厚多高，跟着房间的模型走。写少了会从头再排一遍，写多了后面的放不下。
+- 每本书有自己的链接：`https://harukili0321.github.io/#shelf/挪威的森林`，打开就是抽出来的样子。
+- 改完跑一次 `python tools/font.py`。不跑也不会缺字，只是第一次看书架要多下载 1 MB。
+
+## 屋里的东西
+
+点了有什么反应写在 `src/toys.js`，每样东西一条：`TAPS` 是点了以后做什么，`MOVES` 是怎么晃，`LAMPS` 是能关的灯。掌机、地球仪、扫地机器人这些要现场画的在 `src/gadgets.js`。
+
 ## 本地运行
 
 ```bash
@@ -43,7 +63,7 @@ npm install
 npm run dev
 ```
 
-标题用的得意黑只打包了网站用到的字，别的字会自动改从完整字库取。加了很多新文字的话，跑一次 `python tools/font.py` 重新裁剪，打开会快一点。
+标题用的得意黑只打包了网站用到的字，别的字会自动改从完整字库取。加了很多新文字的话，跑一次 `python tools/font.py` 重新裁剪，打开会快一点。书架上另外几种字体的原件第一次跑时会自动下载。
 
 ## 房间是怎么做的
 
@@ -56,6 +76,7 @@ npm run dev
 | `city.py` | 窗外的城市 |
 | `render_room.py` `pack.py` | 出图、打包成网页要的文件 |
 | `cutouts.py` | 把白底角色图抠成透明底，给桌上的灯牌和全息图用 |
+| `spots.py` | 把建模脚本再走一遍，记下每本书和能点的东西在哪儿，再从底图里反推书脊上的光 |
 
 重新渲染要有 Blender 4.5 和一张 NVIDIA 显卡：
 
@@ -68,6 +89,7 @@ for f in front fg right back left up down; do
 done
 blender -b --factory-startup -P room/render_room.py -- proxy
 python room/pack.py
+python room/spots.py        # 不用显卡，要先 pip install numpy scipy pillow mathutils
 ```
 
 全部重渲约 65 分钟。底图打包成三套：`lo` 给手机，`hi` 是电脑上先看到的，`max` 是渲染原尺寸。显卡够好、没开省流量的时候，进屋以后在后台逐面换成 `max`，凑近看才清楚；`hi` 要等它下完才能进屋，别再加大。
@@ -80,4 +102,6 @@ python room/pack.py
 
 ## 授权
 
-页面字体裁剪自[得意黑](https://github.com/atelier-anchor/smiley-sans)，SIL OFL 1.1，许可证在 `public/fonts/OFL.txt`。
+页面字体裁剪自[得意黑](https://github.com/atelier-anchor/smiley-sans)，书架上的字还用了[思源宋体](https://fonts.google.com/noto/specimen/Noto+Serif+SC)、[站酷小薇体](https://fonts.google.com/specimen/ZCOOL+XiaoWei)和[马善政毛笔楷书](https://fonts.google.com/specimen/Ma+Shan+Zheng)。都是 SIL OFL 1.1，许可证在 `public/fonts/` 的 `OFL.txt` 和 `OFL-books.txt`。
+
+书架上的书名、作者和年份都是真的，封面是自己画的图案，和原书的封面没有关系。

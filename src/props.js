@@ -8,7 +8,7 @@ import { tokyo } from "./tokyo.js";
 const TAU = Math.PI * 2, two = n => String(n).padStart(2, "0");
 
 /** 按位置表里的矩阵摆好 */
-const place = (mesh, m) => { new THREE.Matrix4().fromArray(m).decompose(mesh.position, mesh.quaternion, mesh.scale); return mesh; };
+export const place = (mesh, m) => { new THREE.Matrix4().fromArray(m).decompose(mesh.position, mesh.quaternion, mesh.scale); return mesh; };
 
 /** 透明玻璃屏上的频道表；点哪行就换到哪个台 */
 export class Guide {
@@ -133,7 +133,7 @@ void main() {
 }
 
 const STEAM = /* glsl */ `
-uniform float uTime, uNeon; uniform vec3 uAvg;
+uniform float uTime, uNeon, uMore; uniform vec3 uAvg;
 void main() {
   vec2 p = vec2(vUv.x - .5, vUv.y);
   p.x += (vnoise(vec2(p.y * 3.4 - uTime * .55, uTime * .13)) - .5) * .42 * p.y;
@@ -141,7 +141,7 @@ void main() {
   float w = .10 + .24 * p.y;
   float a = smoothstep(.10, .42, body) * smoothstep(w, w * .2, abs(p.x)) * smoothstep(0., .10, p.y) * smoothstep(1., .30, p.y);
   vec3 c = vec3(.30, .20, .13) + vec3(.34, .035, .025) * uNeon + uAvg * .14;
-  o = vec4(c * a * .55, 0.);
+  o = vec4(c * a * (.55 + uMore * 1.5), 0.);
 }`;
 
 const CLOCK = /* glsl */ `
@@ -163,8 +163,11 @@ export class Props {
   constructor() {
     this.group = new THREE.Group();
     this.level = 0;
+    this.mode = 0;        // 时钟显示什么：时间、日期、星期几
+    this.rush = 0;        // 机柜被点了一下，指示灯闪得更快
+    this.steamy = 0;      // 面碗的热气有多浓
 
-    const st = new THREE.Mesh(new THREE.PlaneGeometry(.17, .30), world(STEAM, { uTime: { value: 0 }, uNeon: { value: 1 }, uAvg: { value: new THREE.Color() } }, { ...ADD }));
+    const st = new THREE.Mesh(new THREE.PlaneGeometry(.17, .30), world(STEAM, { uTime: { value: 0 }, uMore: { value: 0 }, uNeon: { value: 1 }, uAvg: { value: new THREE.Color() } }, { ...ADD }));
     st.position.set(room.steam[0], room.steam[1] + .145, room.steam[2]);
     this.steam = st;
 
@@ -243,7 +246,8 @@ void main() { o = vec4((vec3(.10, .14, .20) + uAvg * .5) * vA * smoothstep(.5, .
     const s = `${now.hour}${now.second % 2 ? " " : ":"}${now.minute}`, full = x.measureText("00:00").width;
     if (full > w * .92) { size *= w * .92 / full; x.font = `${size}px ${FONT}`; }
     const each = x.measureText("0").width;
-    [...s].forEach((c, i) => x.fillText(c, w / 2 + (i - 2) * each * 1.02 + (i < 2 ? each * .22 : i > 2 ? -each * .22 : 0), h * .54));
+    if (this.mode) x.fillText(this.mode === 1 ? `${now.month}.${now.day}` : now.week, w / 2, h * .54, w * .92);
+    else [...s].forEach((c, i) => x.fillText(c, w / 2 + (i - 2) * each * 1.02 + (i < 2 ? each * .22 : i > 2 ? -each * .22 : 0), h * .54));
     this.faceTex.needsUpdate = true;
     this.second = now.second;
   }
@@ -252,7 +256,9 @@ void main() { o = vec4((vec3(.10, .14, .20) + uAvg * .5) * vA * smoothstep(.5, .
     const b = this.steam.material.uniforms, c = this.leds.material.uniforms, d = this.dust.material.uniforms, p = this.pump.material.uniforms;
     this.level += (on - this.level) * Math.min(1, dt * 2.4);
     b.uTime.value = c.uTime.value = d.uTime.value = p.uTime.value = t;
-    c.uBusy.value = monitor.glitch;
+    this.rush = Math.max(0, this.rush - dt * .35);
+    c.uBusy.value = Math.max(monitor.glitch, this.rush);
+    b.uMore.value += (this.steamy - b.uMore.value) * Math.min(1, dt * 4);
     b.uNeon.value = neon;
     b.uAvg.value.copy(monitor.light);
     d.uAvg.value.copy(monitor.light);

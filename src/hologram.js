@@ -297,6 +297,8 @@ export class Hologram {
   async prepare(kinds, compile) {
     for (const k of kinds) if (k && !this.cache[k]) { await new Promise(r => setTimeout(r, 60)); await compile(this.make(k)); }
   }
+  /** 被戳了一下：抖一抖，转一圈 */
+  poke() { this.open = Math.min(this.open, .30); this.kick = 1; }
 
   update(t, dt, cam) {
     if (this.next && this.next !== this.shown) { // 先收起旧的
@@ -312,6 +314,8 @@ export class Hologram {
     this.body.scale.set(.25 + .75 * e, Math.max(.012, e), .25 + .75 * e);
     const flick = .86 + .14 * Math.sin(t * 31) * Math.sin(t * 17.3) - (Math.random() < .015 ? .4 : 0);
     this.level = flick * (.25 + .75 * e);
+    this.kick = Math.max(0, (this.kick ?? 0) - dt / 1.3);
+    this.body.rotation.y = -Math.PI * 2 * this.kick ** 3;
     this.body.children[0]?.userData.tick(t);
     this.group.traverse(o => {
       const u = o.material?.uniforms;
