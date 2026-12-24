@@ -94,17 +94,24 @@ if MODE == "face":
 
 if MODE == "proxy":
     # 前景、背景各合成一个只有顶点的简模；坐标换成网页用的 y 朝上
+    import bmesh
     import numpy as np
 
     dg = bpy.context.evaluated_depsgraph_get()
     parts = {}
     for key, col in (("fg", kit.FG), ("bg", kit.BG)):
-        vs, fs, n = [], [], 0
+        vs, fs, shut, n = [], [], [], 0
         for ob in col.objects:
             if ob.get("skip_proxy") or ob.type not in {"MESH", "CURVE"}:
                 continue
             ev = ob.evaluated_get(dg)
             me = ev.to_mesh()
+            bm = bmesh.new()  # 法线统一朝外，并记下是不是封闭的：封闭物体的背面打包时可以剔掉
+            bm.from_mesh(me)
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            closed = all(e.is_manifold for e in bm.edges)
+            bm.to_mesh(me)
+            bm.free()
             me.calc_loop_triangles()
             v = np.empty(len(me.vertices) * 3, np.float32)
             me.vertices.foreach_get("co", v)
@@ -114,9 +121,10 @@ if MODE == "proxy":
             v = v.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
             vs.append(np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1))
             fs.append(f + n)
+            shut.append(np.full(len(f) // 3, closed))
             n += len(v)
             ev.to_mesh_clear()
-        parts[key] = (np.concatenate(vs), np.concatenate(fs))
+        parts[key] = (np.concatenate(vs), np.concatenate(fs), np.concatenate(shut))
         print("PROXY", key, len(parts[key][0]), "verts", len(parts[key][1]) // 3, "tris")
-    np.savez(OUT / "proxy.npz", **{f"{k}_{n}": a for k, (v, f) in parts.items() for n, a in (("v", v), ("f", f))})
+    np.savez(OUT / "proxy.npz", **{f"{k}_{n}": a for k, (v, f, s) in parts.items() for n, a in (("v", v), ("f", f), ("s", s))})
     json.dump({"eye": room.EYE, "faces": {k: v[2] for k, v in FACES.items()}, "city": info, "marks": marks}, open(OUT / "marks.json", "w"))

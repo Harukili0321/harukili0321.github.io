@@ -47,6 +47,13 @@ const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 
 const SIDES = ["front", "right", "back", "left", "up", "down"];
 const rest = ms => new Promise(r => setTimeout(r, ms));
 
+/** 还原 pack.py 里 squeeze 存的数：高低字节分开放，每个数是和前面第 step 个的差 */
+function unpack(buf, at, n, step) {
+  const b = new Uint8Array(buf, at, n * 2), out = new Uint16Array(n);
+  for (let i = 0; i < n; i++) { const z = b[i] | b[i + n] << 8; out[i] = (i < step ? 0 : out[i - step]) + ((z >>> 1) ^ -(z & 1)); }
+  return out;
+}
+
 export class Stage {
   constructor(canvas, channels, { calm, lite }) {
     this.calm = calm;
@@ -102,8 +109,8 @@ export class Stage {
     this.meshes = {};
     for (const key of [...SIDES, "fg"]) {
       const m = room.geo[key], f = room.faces[key], g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(new Uint16Array(buf, m.at, m.verts * 3), 3, true));
-      g.setIndex(new THREE.BufferAttribute(m.wide ? new Uint32Array(buf, m.index, m.tris * 3) : new Uint16Array(buf, m.index, m.tris * 3), 1));
+      g.setAttribute("position", new THREE.BufferAttribute(unpack(buf, m.at, m.verts * 3, 3), 3, true));
+      g.setIndex(new THREE.BufferAttribute(unpack(buf, m.at + m.verts * 6, m.tris * 3, 1), 1));
       const mat = world(ROOM, {
         ...this.shared, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
         uF: { value: new THREE.Vector3(...f.f) }, uR: { value: new THREE.Vector3(...f.r) }, uU: { value: new THREE.Vector3(...f.u) }, uRect: { value: new THREE.Vector4(...f.rect) },

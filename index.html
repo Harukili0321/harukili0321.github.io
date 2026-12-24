@@ -15,6 +15,19 @@
 <meta property="og:image" content="https://harukili0321.github.io/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+// 房间的文件现在就开始下，不等脚本：手机和弱机器用小一号的底图
+window.lite = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4;
+window.early = new Promise(done => {
+  const i = new Image();
+  i.onload = () => done(i.width === 2 ? "avif" : "webp");
+  i.onerror = () => done("webp");
+  i.src = "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=";
+}).then(ext => {
+  const plates = ["front", "fg"].flatMap(f => ["base", "tv", "lamp", "gal"].map(k => `${lite ? "lo" : "hi"}/${f}-${k}.${ext}`));
+  return { ext, get: Object.fromEntries(["room.bin", `city.${ext}`, `city-depth.${ext}`, ...plates].map(f => [f, fetch("/room/" + f)])) };
+});
+</script>
 <noscript><style>html, body { height: auto; overflow: auto; } #list { position: static; visibility: visible; opacity: 1; } main, #poster, #tools, #load, #list-close { display: none; }</style></noscript>
 </head>
 <body>

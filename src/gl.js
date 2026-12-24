@@ -104,14 +104,8 @@ export const OVER = { transparent: true, depthWrite: false, blending: THREE.Cust
 export const ADD = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor };
 
 // ---- 加载
-const AVIF_PROBE = "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=";
-let avif;
-const canAvif = () => (avif ??= new Promise(done => {
-  const im = new Image();
-  im.onload = () => done(im.width === 2);
-  im.onerror = () => done(false);
-  im.src = AVIF_PROBE;
-}));
+// 开场要用的文件在 index.html 里就开始下了，这里直接接着用
+const early = window.early;
 
 const bitmap = async (blob, opt) => createImageBitmap(blob, opt).catch(() => createImageBitmap(blob));
 
@@ -130,7 +124,7 @@ export function bitmapTexture(bmp, mip = false) {
 
 /** 普通图片（图库的图、立绘）→ 贴图。颜色已经乘过透明度，这样缩放时边缘不会发黑发白 */
 export async function picture(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { priority: "low" });
   if (!r.ok || r.headers.get("content-type")?.startsWith("text/html")) throw new Error(`${url}: ${r.status}`);
   const t = bitmapTexture(await bitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "premultiply" }), true);
   t.anisotropy = 8;
@@ -141,7 +135,9 @@ export class Loader {
   constructor(base, onProgress) { this.base = base; this.got = 0; this.need = 0; this.tell = onProgress; }
 
   async bytes(path, guess) {
-    const r = await fetch(this.base + path);
+    const { get } = await early, first = get[path];
+    delete get[path];
+    const r = await (first ?? fetch(this.base + path));
     if (!r.ok || r.headers.get("content-type")?.startsWith("text/html")) throw new Error(`${path}: ${r.status}`);
     const size = Number(r.headers.get("content-length")) || guess;
     this.need += size;
@@ -161,7 +157,7 @@ export class Loader {
 
   /** folders 按顺序试，前一个没有就用后一个 */
   async texture(name, { folders = [""], guess = 200000, red = false } = {}) {
-    const ext = (await canAvif()) ? "avif" : "webp";
+    const { ext } = await early;
     let raw;
     for (const [i, f] of folders.entries()) {
       try { raw = await this.bytes(`${f}${name}.${ext}`, guess); break; } catch (e) { if (i === folders.length - 1) throw e; }

@@ -130,20 +130,41 @@ eye = np.array([meta["eye"][0], meta["eye"][2], -meta["eye"][1]], np.float64)
 blob, geo = b"", {}
 
 
+def squeeze(a, step):
+    """存和前一个的差，高低字节分开放：数据变得很有规律，服务器一压就小了。网页里 stage.js 的 unpack 还原。"""
+    a = a.astype(np.int64).reshape(-1)
+    d = a.copy()
+    d[step:] -= a[:-step]
+    d = (d + 32768) % 65536 - 32768
+    z = np.where(d < 0, -2 * d - 1, 2 * d).astype("<u2").view(np.uint8)
+    return z[0::2].tobytes() + z[1::2].tobytes()
+
+
 def pack(name, tri, lo, hi):
     global blob
     q = np.round((tri.reshape(-1, 3) - lo) / (hi - lo) * 65535).astype(np.uint16)
     uq, inv = np.unique(q, axis=0, return_inverse=True)
     f = inv.reshape(-1, 3)
-    f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])].astype(np.uint16 if len(uq) < 65536 else np.uint32).reshape(-1)
-    pad = lambda b: b + b"\0" * (-len(b) % 4)  # noqa: E731
-    geo[name] = dict(lo=lo.tolist(), hi=hi.tolist(), verts=len(uq), tris=len(f) // 3, wide=f.dtype == np.uint32, at=len(blob))
-    blob += pad(uq.tobytes())
-    geo[name]["index"] = len(blob)
-    blob += pad(f.tobytes())
+    f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])].reshape(-1)
+    used, first = np.unique(f, return_index=True)
+    order = used[np.argsort(first)]  # 顶点按第一次用到的先后排，挨着的顶点位置也挨着
+    where = np.zeros(len(uq), np.int64)
+    where[order] = np.arange(len(order))
+    uq, f = uq[order], where[f]
+    assert len(uq) < 65536, "这一面顶点太多了，简模要再简化"
+    geo[name] = dict(lo=lo.tolist(), hi=hi.tolist(), verts=len(uq), tris=len(f) // 3, at=len(blob))
+    blob += squeeze(uq, 3) + squeeze(f, 1)
 
 
-bg, fg = (z[f"{k}_v"].astype(np.float64)[z[f"{k}_f"].reshape(-1, 3)] for k in ("bg", "fg"))
+def seen(k):
+    """封闭物体背对镜头的面永远看不到，剔掉。镜头会在桌前小幅移动，所以快要侧过来的留着。"""
+    t, shut = z[f"{k}_v"].astype(np.float64)[z[f"{k}_f"].reshape(-1, 3)], z[f"{k}_s"]
+    nrm, view = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), eye - t.mean(1)
+    cos = (nrm * view).sum(1) / np.maximum(np.linalg.norm(nrm, axis=1) * np.linalg.norm(view, axis=1), 1e-12)
+    return t[~shut | (cos > -0.35)]
+
+
+bg, fg = seen("bg"), seen("fg")
 lo, hi = bg.reshape(-1, 3).min(0), bg.reshape(-1, 3).max(0)
 for face, (F, R, U) in AXES.items():
     t = bg

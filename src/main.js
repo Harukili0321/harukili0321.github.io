@@ -7,7 +7,7 @@ import { Sound } from "./sound.js";
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const lite = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4;
+const { lite } = window;
 const sound = new Sound();
 const GALLERY = channels.findIndex(c => c.id === "gallery"), ORIGIN = "https://harukili0321.github.io";
 

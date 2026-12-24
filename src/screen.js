@@ -123,7 +123,7 @@ function curved({ w, h, R }) {
   return g;
 }
 
-const image = src => { const i = new Image(); i.decoding = "async"; i.src = src; return i; };
+const image = src => { const i = new Image(); i.decoding = "async"; i.fetchPriority = "low"; i.src = src; return i; };
 const ready = i => i && (i.videoWidth ? i.readyState >= 2 : i.naturalWidth > 0);
 
 /** 等比铺满，多出来的裁掉；fy 是竖直方向保留哪里（0 顶、1 底） */

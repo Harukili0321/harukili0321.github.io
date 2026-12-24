@@ -42,9 +42,10 @@ for c in codes:  # 连着的字合成一段
         spans[-1][1] = c
     else:
         spans.append([c, c])
-ranges = ",".join(f"U+{a:X}" if a == b else f"U+{a:X}-{b:X}" for a, b in spans)
-(ROOT / "src/fonts.css").write_text(f'''/* 由 tools/font.py 生成。后声明的优先：小字库里有的字用小的，没有的才去取全字库 */
-@font-face {{ font-family: "HK Display"; src: url("/fonts/display-full.woff2") format("woff2"); font-display: swap; }}
-@font-face {{ font-family: "HK Display"; src: url("/fonts/display.woff2") format("woff2"); font-display: swap; unicode-range: {ranges}; }}
+gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *spans], [*spans, [0x110000, 0]]) if b - a > 1]
+css = lambda r: ",".join(f"U+{a:X}" if a == b else f"U+{a:X}-{b:X}" for a, b in r)  # noqa: E731
+(ROOT / "src/fonts.css").write_text(f'''/* 由 tools/font.py 生成。用到的字在小字库里，遇到别的字才去取全字库；两边的范围不能重叠，否则全字库会被提前下载 */
+@font-face {{ font-family: "HK Display"; src: url("/fonts/display.woff2") format("woff2"); font-display: swap; unicode-range: {css(spans)}; }}
+@font-face {{ font-family: "HK Display"; src: url("/fonts/display-full.woff2") format("woff2"); font-display: swap; unicode-range: {css(gaps)}; }}
 ''', encoding="utf-8", newline="\n")
 shutil.copy(ROOT / "tools/fonts/OFL.txt", OUT / "OFL.txt")

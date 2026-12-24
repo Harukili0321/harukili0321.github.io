@@ -13,8 +13,20 @@ const works = {
   },
 };
 
+// 3D 主程序是用到才加载的，在 HTML 里先打个招呼，省一次来回
+const preload = {
+  name: "preload-stage",
+  transformIndexHtml: {
+    order: "post",
+    handler(_, ctx) {
+      const stage = ctx.path === "/index.html" && Object.values(ctx.bundle ?? {}).find(f => f.type === "chunk" && f.name === "stage");
+      return stage ? [{ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: "/" + stage.fileName }, injectTo: "head" }] : [];
+    },
+  },
+};
+
 export default defineConfig({
-  plugins: [works, gallery()],
+  plugins: [works, gallery(), preload],
   build: {
     target: "es2022",
     assetsInlineLimit: 0,
