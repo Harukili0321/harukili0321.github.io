@@ -32,13 +32,15 @@ async function person(img, w, h) {
   const S = 1024, n = S * S, { ort, run: [a, b] } = models, page = sharp(img, { raw: { width: w, height: h, channels: 4 } }).removeAlpha(), x = new Float32Array(3 * n);
   const grey = v => Buffer.from(v.map(k => Math.max(0, Math.min(255, k * 255)))), back = (buf, box) => { const m = sharp(buf, { raw: { width: S, height: S, channels: 1 } }); return (box ? m.extract(box) : m).toBuffer({ resolveWithObject: true }).then(({ data, info }) => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }).resize(w, h, { fit: "fill" }).extractChannel(0).raw().toBuffer()); };
   // 前一个要拉成正方形；后一个保持比例，四周补黑
-  const full = await page.clone().resize(S, S, { fit: "fill" }).raw().toBuffer();
-  for (const [c, mean, std] of [[0, .485, .229], [1, .456, .224], [2, .406, .225]]) for (let i = 0; i < n; i++) x[c * n + i] = (full[i * 3 + c] / 255 - mean) / std;
-  const one = await back(grey((await a.run({ image: new ort.Tensor("float32", x, [1, 3, S, S]) })).mask.data));
-  const k = S / Math.max(w, h), W = Math.round(w * k), H = Math.round(h * k), left = (S - W) >> 1, top = (S - H) >> 1, fit = await page.clone().resize(W, H, { fit: "fill" }).raw().toBuffer();
-  x.fill(0);
-  for (let c = 0; c < 3; c++) for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) x[c * n + (j + top) * S + i + left] = fit[(j * W + i) * 3 + c] / 255;
-  return [one, await back(grey((await b.run({ img: new ort.Tensor("float32", x, [1, 3, S, S]) })).mask.data), { left, top, width: W, height: H })];
+  try {
+    const full = await page.clone().resize(S, S, { fit: "fill" }).raw().toBuffer();
+    for (const [c, mean, std] of [[0, .485, .229], [1, .456, .224], [2, .406, .225]]) for (let i = 0; i < n; i++) x[c * n + i] = (full[i * 3 + c] / 255 - mean) / std;
+    const one = await back(grey((await a.run({ image: new ort.Tensor("float32", x, [1, 3, S, S]) })).mask.data));
+    const k = S / Math.max(w, h), W = Math.round(w * k), H = Math.round(h * k), left = (S - W) >> 1, top = (S - H) >> 1, fit = await page.clone().resize(W, H, { fit: "fill" }).raw().toBuffer();
+    x.fill(0);
+    for (let c = 0; c < 3; c++) for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) x[c * n + (j + top) * S + i + left] = fit[(j * W + i) * 3 + c] / 255;
+    return [one, await back(grey((await b.run({ img: new ort.Tensor("float32", x, [1, 3, S, S]) })).mask.data), { left, top, width: W, height: H })];
+  } catch (e) { console.log("抠图的模型出错了，这次只按颜色抠：" + e.message); models = null; return null; }
 }
 
 /** 连成一片的分成一块一块，返回每个像素的编号和每块的情况 */
@@ -148,13 +150,17 @@ export async function cutout(buf, { also, keep } = {}) {
     const lo = Math.min(data[p], data[p + 1], data[p + 2]), hi = Math.max(data[p], data[p + 1], data[p + 2]);
     white[i] = lo >= 236 && hi - lo < 14 ? 1 : 0;
   }
-  const deep = depth(white, w, h), { lab, list } = areas(white, deep, w, h, 7 * unit);
+  // 画面最外面两圈的描边常常发虚，白底会从那儿漏进衣服和翅膀里：分块时先不算，最后跟着里面一格走
+  const pure = white.slice(), E = 2, inside = i => { const x = i % w, y = (i - x) / w; return x >= E && y >= E && x < w - E && y < h - E; };
+  const deep = depth(white.map((v, i) => (inside(i) ? v : 1)), w, h); // 量宽窄时画面外面照旧当成空着的，贴边的白才不会显得窄
+  for (let i = 0; i < n; i++) if (!inside(i)) white[i] = deep[i] = 0;
+  const { lab, list } = areas(white, deep, w, h, 7 * unit);
   for (const p of list) if (p) Object.assign(p, { top: 0, side: 0, edge: 0, wide: 0, m: 0, c: [0, 0, 0], who: 0, alt: 0, rim: 0, held: 0, touch: new Map() });
   for (let i = 0; i < n; i++) if (lab[i]) {
-    const p = list[lab[i]], x = i % w;
-    if (i < w) p.top++;
-    if (!x || x === w - 1) p.side++;
-    if (i < w || i >= n - w || !x || x === w - 1) p.edge++;
+    const p = list[lab[i]], x = i % w, y = (i - x) / w, top = y === E, side = x === E || x === w - 1 - E;
+    if (top) p.top++;
+    if (side) p.side++;
+    if (top || side || y === h - 1 - E) p.edge++;
     p.wide = Math.max(p.wide, deep[i]);
   }
   const main = list.filter(p => p && p.top > w * .1).sort((a, b) => b.n - a.n)[0];
@@ -181,10 +187,15 @@ export async function cutout(buf, { also, keep } = {}) {
   for (const p of list) if (p) p.off = Math.min(...tones.map(t => Math.max(...t.map((v, c) => Math.abs(v - p.c[c])))));
   // 这张画里的白衣服是不是和白底一模一样。多数画的衣服会带一点点色，一比就知道；一模一样的，颜色就帮不上忙
   const cloth = list.filter(p => p && p.who > .9 && p.alt > .9 && p.wide >= 8), sum = ps => ps.reduce((s, p) => s + p.n, 0), plain = sum(cloth.filter(p => p.off <= .6)) >= Math.max(1, sum(cloth)) * .75 || sum(cloth) < 2000 * unit * unit;
-  const at = ps => new Set((ps ?? []).map(([x, y]) => lab[Math.min(h - 1, Math.floor(y * h)) * w + Math.min(w - 1, Math.floor(x * w))])), more = at(also), less = at(keep);
+  const at = ps => new Set((ps ?? []).map(([x, y]) => { // 点在描边上也没关系，找离得最近的那片白
+    const X = Math.floor(x * w), Y = Math.floor(y * h);
+    for (let r = 0; r < 12 * unit; r++) for (let b = Math.max(0, Y - r); b <= Math.min(h - 1, Y + r); b++) for (let a = Math.max(0, X - r); a <= Math.min(w - 1, X + r); a++) if (lab[b * w + a]) return lab[b * w + a];
+    return 0;
+  })), more = at(also), less = at(keep);
   const back = list.map(p => {
     if (!p || less.has(p.id)) return false;
     if (p === main || more.has(p.id)) return true;
+    if (mask && p.edge && p.n < 250 * unit * unit && p.off < 2 && p.alt < .5) return true; // 头发之间的空当被画面边切出来的一小角，模型在边上看不准
     if (!mask) return (p.top && p.off < 1.5) || (p.side && p.off < .7); // 没有模型：只认从上面和两侧连进来、颜色又和白底一样的
     // 圈在里面的：四周得是人物，才是头发或身体之间的缝；装饰物里的白留着
     if (!p.edge && !(p.n > 14 * unit * unit && p.held > .5)) return false;
@@ -253,11 +264,22 @@ export async function cutout(buf, { also, keep } = {}) {
     for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
       if (j < 0 || j >= n || left[j]) continue;
       const p = crumbs.list[crumbs.lab[j]];
+      if (less.has(lab[j])) continue;
       if (p ? p.n < 40 * unit * unit : left[i] > 1 && Math.min(data[j * 4], data[j * 4 + 1], data[j * 4 + 2]) > 200) { left[j] = p ? 4 : left[i] - 1; q[tail++] = j; if (p) bg[j] = 1; }
     }
   }
   if (process.env.CUT_DEBUG > 1) for (const p of list) if (p && p.n > 60 * unit * unit && p !== main && (back[p.id] || p.who < .97)) console.log(`  ${back[p.id] ? "抠" : "留"} ${(p.from % w / w * 100).toFixed(0)}%,${(Math.floor(p.from / w) / h * 100).toFixed(0)}% 大小 ${p.n} 半宽 ${p.wide.toFixed(0)} 人物 ${p.who.toFixed(2)} / ${p.alt.toFixed(2)} 四周人物 ${p.held.toFixed(2)} 色差 ${p.off.toFixed(1)} ${p.edge ? "边" : ""}${p.sides ? ` 对面是背景 ${(p.across / p.sides).toFixed(2)}` : ""}${p.kept ? " 装饰" : ""}`);
   if (process.env.CUT_DEBUG) console.log({ 白衣服和白底同色: plain });
+
+  const beside = i => { // 贴着画面边的一点，跟离它最近的那片白走：旁边是背景就是背景，旁边是衣服就是衣服
+    const x = i % w, y = (i - x) / w, X = Math.min(w - 1 - E, Math.max(E, x)), Y = Math.min(h - 1 - E, Math.max(E, y)), flat = Math.min(y, h - 1 - y) < Math.min(x, w - 1 - x);
+    for (let d = 0; d < 90 * unit; d++) for (const s of [d, -d]) {
+      const u = flat ? X + s : X, v = flat ? Y : Y + s, j = v * w + u;
+      if (u >= E && v >= E && u < w - E && v < h - E && white[j]) return bg[j];
+    }
+    return mask && (mask[i] > 127 || other[i] > 127) ? 0 : 1;
+  };
+  for (let i = 0; i < n; i++) if (pure[i] && !inside(i)) bg[i] = beside(i); // 最外面两圈
 
   let area = 0, open = 0;
   for (let i = 0; i < n; i++) if (bg[i]) { area++; if (deep[i] > 40 * unit) open++; }
@@ -300,6 +322,13 @@ export async function cutout(buf, { also, keep } = {}) {
   // 边上几个像素是画和白底混出来的：从附近最深的颜色反推它有多透明，换回画本来的颜色，不留白边。
   // 从外往里一路越来越深的才算混出来的，过了描边又变浅的是画自己的颜色
   const near = depth(fg, w, h), out = Buffer.from(data), R = Math.max(3, Math.round(3 * unit)), dark = i => (255 - data[i * 4]) ** 2 + (255 - data[i * 4 + 1]) ** 2 + (255 - data[i * 4 + 2]) ** 2, mixed = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { // 描边贴着画面边的地方，外面那点发虚的浅色也算混出来的
+    const x = i % w, y = (i - x) / w, out = Math.min(x, y, w - 1 - x, h - 1 - y);
+    const lo = Math.min(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]), hi = Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
+    if (out >= R || !fg[i] || near[i] <= out + 1 || lo < 120 || hi - lo > 40) continue;
+    const j = (Math.min(h - 1 - R, Math.max(R, y)) * w + Math.min(w - 1 - R, Math.max(R, x))) * 4; // 往里几步就是深色的描边，才算发虚；浅色的头发不算
+    if (Math.min(data[j], data[j + 1], data[j + 2]) < 90 && beside(i)) near[i] = out + 1;
+  }
   for (let d = 1; d <= R; d++) for (let i = 0; i < n; i++) {
     if (near[i] !== d) continue;
     const x = i % w, k = dark(i) * 1.2 + 300;
@@ -363,6 +392,11 @@ if (isMainThread && process.argv[1] && path.resolve(process.argv[1]) === fileURL
     let to = path.join(dir, name + ".webp");
     if (path.resolve(to) === path.resolve(f)) to = path.join(dir, name + "-抠好.webp"); // 别盖掉原图
     if (r.cut) fs.writeFileSync(to, r.cut);
+    const root = path.join(HOME, "../.."), list = path.join(root, "src/plain.json"); // 直接抠进网站里的：以前选过用原图的，现在不算数了
+    if (r.cut && path.resolve(dir) === path.join(root, "public/holo") && fs.existsSync(list)) {
+      const all = JSON.parse(fs.readFileSync(list, "utf8"));
+      if (all.includes(path.basename(f))) { fs.writeFileSync(list, JSON.stringify(all.filter(x => x !== path.basename(f)), null, 2) + "\n"); console.log(`${path.basename(f)} 原来记着用原图，已经从 src/plain.json 去掉`); }
+    }
     console.log(`${path.basename(f)}: ${r.cut ? `${(r.cut.length / 1024).toFixed(0)} KB` : "保持原样"}${r.sure ? "" : "（没用模型）"} ${Date.now() - t}ms`);
   }
 }
