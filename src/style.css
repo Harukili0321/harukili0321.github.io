@@ -33,12 +33,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #stage { opacity: 0; transition: opacity 1.1s ease; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .live #stage { opacity: 1; }
 .live #poster { visibility: hidden; transition: visibility 0s 1.2s; }
-#scrim { pointer-events: none; background: linear-gradient(to bottom, rgb(5 5 14 / .60), rgb(5 5 14 / 0) 17%); }
+#scrim { pointer-events: none; background: linear-gradient(to bottom, rgb(5 5 14 / calc(.60 + .16 * var(--sun, 0))), rgb(5 5 14 / 0) calc(17% + 5% * var(--sun, 0))); } /* --sun：白天窗外很亮，上沿压深一点，字才清楚 */
 #scrim::after { /* 左下角有标题时才压暗那一角 */
   content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity .3s;
   background: radial-gradient(38% 24% at 0 100%, rgb(5 5 14 / .80) 12%, rgb(5 5 14 / 0));
 }
 .titled:not(.away) #scrim::after, .away:is(.wall, .shelf) #scrim::after { opacity: 1; }
+@media (min-aspect-ratio: 1/1) { /* 横屏时频道名在显示器和频道牌上已经有了，左下角不再写一遍，免得压到桌上的东西。换播放方式时闪出来的字照样看得到 */
+  :root:not(.flat).titled:not(.away) #scrim::after { opacity: 0; }
+  :root:not(.flat) #front { justify-content: flex-end; }
+  :root:not(.flat, .flash) #now-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 /* 鼠标指着的书：名牌浮在书的上方 */
 #tag {

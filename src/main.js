@@ -44,14 +44,16 @@ function paint() {
   else if (now === 0 && root.classList.contains("flat")) go.textContent = "看全部网页";
   else if (now === 0) { go.textContent = `换到${channels[first].title}`; go.href = "#" + channels[first].id; }
   else { go.textContent = "回主页"; go.href = "#home"; }
+  measure();
 }
 
 /** 标题那里闪一下别的字，比如刚换成了哪种播放方式 */
 let flashing = 0;
 function flash(text) {
   $("now-title").textContent = text;
+  root.classList.add("flash");
   clearTimeout(flashing);
-  flashing = setTimeout(() => { flashing = 0; paint(); }, 1100);
+  flashing = setTimeout(() => { flashing = 0; root.classList.remove("flash"); paint(); }, 1100);
 }
 
 const address = () => "/" + (now === MUSIC && player.started ? "#music/" + encodeURIComponent(player.song.id) : now ? "#" + channels[now].id : "");
@@ -64,6 +66,7 @@ function tune(to, quick) {
   now = i;
   clearTimeout(flashing);
   flashing = 0;
+  root.classList.remove("flash");
   const c = channels[i];
   stage?.tune(i, quick, step);
   if (!quick) sound.tune(i);
@@ -262,12 +265,14 @@ async function copy(text, button) {
 $("copy-link").addEventListener("click", e => copy(link(pictures[shot]), e.currentTarget));
 $("copy-md").addEventListener("click", e => copy(`![${pictures[shot].title}](${link(pictures[shot])})`, e.currentTarget));
 
-/** 操作条占了画面多高，投影和书要让开 */
+/** 操作条占了画面多高，显示器、投影和书要让开 */
 function measure() {
+  const deck = $("deck").getBoundingClientRect(), skip = $("skip").hidden ? deck : $("skip").getBoundingClientRect();
+  if (stage && deck.width) stage.deck = { left: Math.min(deck.left, skip.left) / innerWidth, low: (innerHeight - deck.top) / innerHeight };
   if (stage) stage.gallery.bar = (innerHeight - $("show").getBoundingClientRect().top) / innerHeight;
   if (stage?.shelf) stage.shelf.bar = (innerHeight - $("read").getBoundingClientRect().top) / innerHeight;
 }
-addEventListener("resize", () => { if (shown || reading) measure(); });
+addEventListener("resize", measure);
 
 // ---- 书架：抽一本出来看，后退键也能放回去
 let reading = false, pulled = false, which = -1; // which：手里是第几本。pulled：抽书的时候加了一条历史
@@ -541,6 +546,19 @@ const deeds = {
 };
 $("photo").addEventListener("click", () => setTimeout(() => $("photo").classList.remove("on"), 400));
 
+/** 第一次来：镜头往右带一眼，露出墙上的图库再回来。有人先动手了就不带；网慢、右墙还没下完就先等着 */
+function welcome() {
+  const memo = v => { try { return v ? localStorage.setItem("been", v) : localStorage.getItem("been"); } catch { return null; } };
+  if (memo()) return;
+  const kinds = ["pointerdown", "keydown", "wheel"], quit = () => { clearInterval(wait); stage?.look.stop(); for (const k of kinds) removeEventListener(k, quit, true); };
+  const wait = setInterval(() => {
+    if (document.hidden || !stage?.shown("right")) return;
+    clearInterval(wait);
+    if (free() && now === 0) { stage.look.glance(); memo(1); }
+  }, 900);
+  for (const k of kinds) addEventListener(k, quit, true);
+}
+
 function zone(z) {
   root.classList.toggle("away", z !== "front");
   if (z !== "front") for (const k of ["wall", "shelf"]) root.classList.toggle(k, z === k); // 转回桌前时先留着，等那一栏淡出去
@@ -577,6 +595,7 @@ addEventListener("hashchange", route);
     const ms = stage.probe();
     if (ms > 160) throw new Error(`3D 太慢（每帧 ${Math.round(ms)} 毫秒），改用静态画面`);
     stage.onzone = zone;
+    measure();
     stage.onshelf = () => {
       $("pull").disabled = false;
       stage.shelf.onback = () => sound.thud();
@@ -590,9 +609,10 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         stage.loadToys(sound, deeds);
-        const { pic } = where();
+        const { pic, book } = where();
         if (pic >= 0) show(pic, false);
         greet();
+        if (now === 0 && pic < 0 && !book && !page) welcome();
       }, calm ? 0 : 700);
     }));
     addEventListener("pageshow", e => { if (e.persisted) { stage.leave(); root.classList.remove("diving"); } });

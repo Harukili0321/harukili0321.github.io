@@ -218,7 +218,7 @@ void main() {
   vec3 col = mix(vec3(.025, .023, .155), vec3(.42, .27, .64), land * (.80 + .20 * n3(s * 14.)));
   vec3 l = vec3(.12, .08, .20) + vec3(.95, .42, 1.15) * pow(max(n.y * .8 + n.z * .25, 0.), 1.6) * .62 + vec3(.9, .85, 1.) * pow(max(dot(n, normalize(vec3(.35, .1, .93))), 0.), 2.) * .24;
   float gloss = pow(max(dot(n, normalize(vec3(.55, .80, .15))), 0.), 26.);
-  o = vec4(dimmed(col * l + vec3(.55, .28, .70) * gloss * .16, vec3(uRoom)) * uDim, 1.);
+  o = vec4((dimmed(col * l + vec3(.55, .28, .70) * gloss * .16, vec3(uRoom)) + col * window(n)) * uDim, 1.);
 }`;
 export class Globe {
   constructor(shared) {
@@ -237,7 +237,7 @@ void main() {
   vec3 n = normalize(vN), a = vec3(.006);
   if (k > .5) a = mix(a, uCol[int(k - .5)], smoothstep(.45, .42, max(p.x, p.y)) * smoothstep(.62, .58, p.x + p.y > .8 ? 1. : 0.));
   vec3 l = vec3(.20, .16, .30) + vec3(1., .62, .55) * max(n.y, 0.) * .42 + vec3(.55, .42, .80) * max(dot(n, normalize(vec3(.8, .1, -.6))), 0.) * .42;
-  o = vec4(dimmed(a * l, vec3(uRoom)) * uDim, 1.);
+  o = vec4((dimmed(a * l, vec3(uRoom)) + a * window(n)) * uDim, 1.);
 }`;
 export class Cube {
   constructor(shared) {
@@ -385,7 +385,7 @@ void main() {
     a = mix(a, vec3(.03), smoothstep(.006 + px, .006, length(max(b, 0.))));
   }
   vec3 l = vec3(.055, .045, .105) + vec3(.40, .28, .80) * max(n.y, 0.) * .50 + vec3(.10, .07, .20) * max(-n.z, 0.);
-  o = vec4((dimmed(a * l, vec3(uRoom)) + e) * uDim, 1.);
+  o = vec4((dimmed(a * l, vec3(uRoom)) + a * window(n) + e) * uDim, 1.);
 }`;
 /** 平铺在地上的长圆形，两头圆心在 a、b，半径 r。uv 从边上的 0 到中间的 .5，给补丁的边化开用 */
 function capsule(a, b, r, n = 48) {

@@ -66,7 +66,7 @@ void main() {
       x.textBaseline = "alphabetic";
     });
     this.tex.needsUpdate = true;
-    this.minute = now.minute;
+    this.minute = now.clock;
   }
 
   update(t, dt, on) {
@@ -74,7 +74,7 @@ void main() {
     this.level += (on - this.level) * Math.min(1, dt * 3);
     u.uTime.value = t;
     u.uLevel.value = this.level;
-    if (tokyo().minute !== this.minute) this.draw();
+    if (tokyo().clock !== this.minute) this.draw();
   }
 }
 

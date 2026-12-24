@@ -1,6 +1,6 @@
 # harukili0321.github.io
 
-我的个人网站：一间赛博朋克风格的雨夜小屋，可以原地转一整圈。桌上的带鱼屏一个频道放一个网页，图库是右边墙前的一排全息投影，点开会环绕在面前。书架上的书能抽出来看，屋里的东西大多点一下都有反应。
+我的个人网站：一间赛博朋克风格的小屋，窗外下着雨，天色跟着东京的日出日落变，可以原地转一整圈。桌上的带鱼屏一个频道放一个网页，图库是右边墙前的一排全息投影，点开会环绕在面前。书架上的书能抽出来看，屋里的东西大多点一下都有反应。
 
 线上地址：<https://harukili0321.github.io/>
 
@@ -53,6 +53,16 @@
 - 每本书有自己的链接：`https://harukili0321.github.io/#shelf/挪威的森林`，打开就是抽出来的样子。
 - 改完跑一次 `python tools/font.py`。不跑也不会缺字，只是第一次看书架要多下载 1 MB。
 
+## 白天和晚上
+
+屋里的钟走东京时间，天色也按东京现在太阳有多高来定：夜里、清晨、白天、傍晚连着变，冬天天黑得早。会跟着变的有窗外的城市、照进屋里的光、显示器主页的天空，还有开场的海报。傍晚太阳从窗口斜射进来，落在桌面和床上。
+
+想马上看别的时刻，网址后面加 `?at=17:00`，屋里的钟和天色都从那一刻开始走。
+
+- 太阳的高度在 `src/sun.js` 里算，每个高度是什么颜色、多亮写在 `src/sky.js`，一行一个时刻，改完刷新就能看到。
+- 主页天空的四种颜色在 `src/screen.js` 的 `AIR`。
+- 夜里不会下载白天的光，不多花流量。
+
 ## 屋里的东西
 
 点了有什么反应写在 `src/toys.js`，每样东西一条：`TAPS` 是点了以后做什么，`MOVES` 是怎么晃，`LAMPS` 是能关的灯。掌机、地球仪、扫地机器人这些要现场画的在 `src/gadgets.js`。
@@ -76,6 +86,7 @@ npm run dev
 | `front.py` `right.py` `back.py` `left.py` `shell.py` | 四面墙，地面和天花板 |
 | `city.py` | 窗外的城市 |
 | `render_room.py` `pack.py` | 出图、打包成网页要的文件 |
+| `day.py` `pack_day.py` | 白天的光：窗外的天光、傍晚斜射进来的太阳，还有六边形灯落在墙上的光；出图、打包 |
 | `cutouts.py` | 把白底角色图抠成透明底，给桌上的灯牌和全息图用 |
 | `spots.py` | 把建模脚本再走一遍，记下每本书和能点的东西在哪儿、吊兰每片叶子的形状，再从底图里反推书脊上的光 |
 
@@ -91,10 +102,16 @@ done
 blender -b --factory-startup -P room/render_room.py -- clean vine 320   # 书架上那盆吊兰背后的样子：它单独一层，晃起来不带着后面的东西
 blender -b --factory-startup -P room/render_room.py -- proxy
 python room/pack.py
+blender -b --factory-startup -P room/city.py -- final day       # 白天的城市
+for f in front fg right back left up down vine; do
+  blender -b --factory-startup -P room/day.py -- $f 256         # 白天的光
+done
+python room/pack_day.py     # 要在 pack.py 后面跑，它会往位置表里补几个数
 python room/spots.py        # 不用显卡，要先 pip install numpy scipy pillow mathutils
+node tools/poster.mjs       # 重拍四个时段的开场海报
 ```
 
-全部重渲约 65 分钟。底图打包成三套：`lo` 给手机，`hi` 是电脑上先看到的，`max` 是渲染原尺寸。显卡够好、没开省流量的时候，进屋以后在后台逐面换成 `max`，凑近看才清楚；`hi` 要等它下完才能进屋，别再加大。
+全部重渲约 80 分钟，其中白天的光约 15 分钟。底图打包成三套：`lo` 给手机，`hi` 是电脑上先看到的，`max` 是渲染原尺寸。显卡够好、没开省流量的时候，进屋以后在后台逐面换成 `max`，凑近看才清楚；`hi` 要等它下完才能进屋，别再加大。
 
 只想看看效果时用 `preview`，十秒出一张，参数说明在 `render_room.py` 开头。
 

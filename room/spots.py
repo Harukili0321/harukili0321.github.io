@@ -293,7 +293,7 @@ lo, hi = P.min(0), P.max(0)
 uq, inv = np.unique(np.concatenate([np.round((P - lo) / (hi - lo) * 65535), np.repeat(ids, 3)[:, None]], 1).astype(np.uint16), axis=0, return_inverse=True)
 (ROOT / "src/vine.json").write_text(json.dumps(dict(lo=nums(lo, 5), hi=nums(hi, 5), top=round(top, 4), v=b64(uq[:, :3]), id=b64(uq[:, 3].astype(np.uint8)), f=b64(inv.reshape(-1).astype(np.uint16))), separators=(",", ":")), encoding="utf-8")
 print("吊兰三角形", len(tris), "顶点", len(uq))
-plates = {}
+plates, LUM = {}, np.array([0.2126, 0.7152, 0.0722])
 
 
 def plate(face):
@@ -301,7 +301,13 @@ def plate(face):
         def hdr(k):
             x = (np.asarray(Image.open(ROOT / f"public/room/hi/{face}-{k}.webp").convert("RGB")).astype(np.float32) / 255) ** room["gamma"]
             return room["knee"] * x / (1.0005 - x)
-        plates[face] = {k: hdr(k) for k in ("base", "tv", "lamp", "gal")}
+        raw = lambda k, s=None: np.asarray((lambda i: i.resize(s, Image.BILINEAR) if s else i)(Image.open(ROOT / f"public/room/hi/{face}-{k}.webp").convert("RGB"))).astype(np.float32) / 255  # noqa: E731
+        day = {}
+        for k in ("day", "sun"):  # 白天的两层：亮度一张，颜色合用一张（pack_day.py）
+            y = raw(k)
+            x = np.clip(3 * y * raw("hue", (y.shape[1], y.shape[0])), 0, 1) ** room["gamma"]
+            day[k] = (room["knee"] * x / (1.0005 - x)) @ LUM.astype(np.float32)[:, None]
+        plates[face] = {**{k: hdr(k) for k in ("base", "tv", "lamp", "gal")}, **day}
     return plates[face]
 
 
@@ -325,8 +331,8 @@ def visible(b, P):
     return ok
 
 
-# 底图 = 原来书脊的颜色 × 光 + 一点反光。颜色是已知的，反过来就能求出光：每本书 4 档高度、8 路光
-KN, LUM = 4, np.array([0.2126, 0.7152, 0.0722])
+# 底图 = 原来书脊的颜色 × 光 + 一点反光。颜色是已知的，反过来就能求出光：每本书 4 档高度、8 路光，再加白天的 2 路
+KN, CH = 4, 10
 rows = []
 for b in BOOKS:
     d = b["p"] + b["u"] * b["h"] / 2 - eye
@@ -342,12 +348,12 @@ for b in BOOKS:
     px = np.linalg.norm(d) / (1500 if face == "front" else 1100)   # 底图一个像素在书上有多大
     im = np.stack([gaussian_filter(albedo[y0:y0 + h, x0:x0 + w, k], [px / b["h"] * h / 2, px / b["t"] * w / 2], mode="nearest") for k in range(3)], -1)
     A = np.stack([map_coordinates(im[..., k], [(1 - v) * h - 0.5, s * w - 0.5], order=1, mode="nearest") for k in range(3)], -1)
-    B, T, L, G = (sample(pl[k], q) for k in ("base", "tv", "lamp", "gal"))
-    rows.append((ok, v, [(A[:, 0], B[:, 0]), (A[:, 1], B[:, 1]), (A[:, 2], B[:, 2]), (A @ LUM, T @ LUM), (A[:, 0], L[:, 0]), (A[:, 1:].mean(1), L[:, 1]), (A @ LUM, L[:, 2]), (A @ LUM, G[:, 0])]))
+    B, T, L, G, D, U = (sample(pl[k], q) for k in ("base", "tv", "lamp", "gal", "day", "sun"))
+    rows.append((ok, v, [(A[:, 0], B[:, 0]), (A[:, 1], B[:, 1]), (A[:, 2], B[:, 2]), (A @ LUM, T @ LUM), (A[:, 0], L[:, 0]), (A[:, 1:].mean(1), L[:, 1]), (A @ LUM, L[:, 2]), (A @ LUM, G[:, 0]), (A @ LUM, D[:, 0]), (A @ LUM, U[:, 0])]))
 
 
 def fit(prior=None):
-    E, S, info = np.zeros((len(BOOKS), 8, KN)), np.zeros((len(BOOKS), 8)), np.zeros((len(BOOKS), 8))
+    E, S, info = np.zeros((len(BOOKS), CH, KN)), np.zeros((len(BOOKS), CH)), np.zeros((len(BOOKS), CH))
     for n, (ok, v, chans) in enumerate(rows):
         if ok.sum() < 12:
             if prior:
@@ -379,7 +385,8 @@ for n, b in enumerate(BOOKS):  # 深色的书自己定不准，拿左右邻居�
     w = np.array([math.exp(-((o["p"] - b["p"]) ** 2).sum() / 0.07 ** 2) if o["zone"] == b["zone"] and o is not b else 0 for o in BOOKS])[:, None] * info + 1e-12
     E0[n], S0[n] = (E * w[..., None]).sum(0) / w.sum(0)[:, None], (S * w).sum(0) / w.sum(0)
 E, S, info = fit((E0, S0))
-light = np.maximum(np.concatenate([E.transpose(0, 2, 1).reshape(len(BOOKS), -1), S[:, :3]], 1), 0)
+each = lambda a, b: E[:, a:b].transpose(0, 2, 1).reshape(len(BOOKS), -1)  # noqa: E731
+light = np.maximum(np.concatenate([each(0, 8), S[:, :3], each(8, CH)], 1), 0)
 
 
 zones, colors, out = list(dict.fromkeys(b["zone"] for b in BOOKS)), sorted({b["bg"] for b in BOOKS}), []

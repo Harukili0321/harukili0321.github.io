@@ -9,12 +9,14 @@ import { Look } from "./look.js";
 import { Post } from "./post.js";
 import { Dial, Guide, Props } from "./props.js";
 import { Monitor } from "./screen.js";
+import { sky } from "./sky.js";
 
 // 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
 // 把底图按原来的机位投回去：原地转身时严丝合缝，小幅平移时有真实的前后遮挡
 const BENDS = 4, LAMPS = 8;
 const ROOM = LIT + /* glsl */ `
 uniform sampler2D tBase, tTint, tTv, tLamp, tGal;   // uSplit 为 1 时底图拆成两张：tBase 只有亮度，tTint 是颜色
+uniform sampler2D tDay, tHue, tSun; uniform float uLight;   // 白天的光：天光多亮、颜色、傍晚的太阳多亮；uLight 是亮起来的过程，夜里是 0
 uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uBendA[${BENDS}], uBendB[${BENDS}], uBendC[${BENDS}], uHotA, uHotB, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit, uBendD[${BENDS}];
 /** 视线 d 落在一张正对镜头的平面上的哪儿。a：平面中心的方向，和离镜头多远 */
 vec3 onto(vec3 d, vec4 a, out vec3 R, out vec3 U) {
@@ -47,6 +49,10 @@ void main() {
     if (uLampAt[i].w > 2.5) base = mix(base, min(base, vec3(.26, .15, .30)), m * (1. - uLampK[i].x)); else dark *= mix(vec3(1.), uLampK[i], m);
   }
   vec3 c = lit(dimmed(base, min(dark, 1.)), hdr(texture(tTv, uv).rgb), hdr(uFine > .5 ? fine(tLamp, uv, dx, dy) : texture(tLamp, uv).rgb), hdr(texture(tGal, uv).rrr).r, vW, uSky);
+  if (uLight > 0.) {
+    vec2 h = texture(tHue, uv).rg;
+    c += (hdr(join((uFine > .5 ? fine(tDay, uv, dx, dy) : texture(tDay, uv).rgb).r, h)) * uDay + hdr(join(texture(tSun, uv).r, h)) * uBeam) * uLight * uDim;
+  }
   o = vec4(c * (1. + .42 * hot) * uShow, 1.);
 }`;
 // 从底图别处借一小块盖住原来的东西：取样时挪开 uShift，边上化开
@@ -75,7 +81,7 @@ const SCHEMES = [
 ];
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
-const SIDES = ["front", "right", "back", "left", "up", "down"];
+const SIDES = ["front", "right", "back", "left", "up", "down"], SKINS = ["city", ...SIDES, "fg", "vine"];
 const vectors = (name, n) => ({ [name]: { value: [...Array(n)].map(() => new THREE.Vector4(0, 0, 0, 0)) } }); // 全 0 表示没用上
 const ones = n => [...Array(n)].map(() => new THREE.Vector3(1, 1, 1));
 const rest = ms => new Promise(r => setTimeout(r, ms));
@@ -119,11 +125,17 @@ export class Stage {
     this.pin = [0, 0];                       // 缩放时屏幕上哪一点不动
     this.panX = this.panY = 0;
     this.base = { h: 1, cy: 0 };
+    this.deck = { left: .75, low: .1 };      // 右下角的按钮从画面多宽处开始、占多高，main.js 量好给
     this.scaleDown = 1;
     this.slow = 0;
     this.zone = "front";
+    this.sky = sky();
+    this.lights = {};                        // 每一面白天的光下到哪一步了
+    this.none = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    this.none.needsUpdate = true;
     this.shared = {
       uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
+      uDay: { value: new THREE.Color(0, 0, 0) }, uBeam: { value: new THREE.Color(0, 0, 0) },
       uRoom: { value: 1 },                   // 屋里的灯开着多少。下面几组由 toys.js 来填：掰弯哪几处、哪几盏灯关了、指着哪儿
       ...vectors("uBendA", BENDS), ...vectors("uBendB", BENDS), ...vectors("uBendC", BENDS), uBendD: { value: Array(BENDS).fill(0) },
       ...vectors("uLampAt", LAMPS), uLampK: { value: ones(LAMPS) }, uLampR: { value: ones(LAMPS) },
@@ -149,7 +161,7 @@ export class Stage {
     this.loader = new Loader(file, tell);
     const bin = this.loader.bytes("room.bin", 400000).then(b => b.arrayBuffer());
     const city = this.loader.texture("city", { guess: 90000 }), depth = this.loader.texture("city-depth", { guess: 41000 });
-    const first = Promise.all([this.fetchFace("front"), this.fetchFace("fg")]);
+    const first = Promise.all([this.fetchFace("front"), this.fetchFace("fg")]), day = this.sky.lit ? Promise.all(["front", "fg", "city"].map(k => this.fetchLight(k))) : [];
     const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页风起云涌0123456789:月日星期" + this.monitor.channels.map(c => c.title).join("")), rest(4000)]).catch(() => {});
     const buf = await bin;
     this.meshes = {};
@@ -158,7 +170,7 @@ export class Stage {
       g.setAttribute("position", new THREE.BufferAttribute(unpack(buf, m.at, m.verts * 3, 3), 3, true));
       g.setIndex(new THREE.BufferAttribute(unpack(buf, m.at + m.verts * 6, m.tris * 3, 1), 1));
       const mat = world(ROOM, {
-        ...this.shared, ...(key === "fg" ? this.loose() : {}), uSplit: { value: 0 }, tTint: { value: null }, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
+        ...this.shared, ...(key === "fg" ? this.loose() : {}), uSplit: { value: 0 }, tTint: { value: null }, tBase: { value: null }, tTv: { value: null }, tLamp: { value: null }, tGal: { value: null }, tDay: { value: null }, tHue: { value: null }, tSun: { value: null }, uLight: { value: 0 }, uShow: { value: 0 }, uSky: { value: key === "front" || key === "fg" ? 1 : .3 },
         uF: { value: new THREE.Vector3(...f.f) }, uR: { value: new THREE.Vector3(...f.r) }, uU: { value: new THREE.Vector3(...f.u) }, uRect: { value: new THREE.Vector4(...f.rect) },
       }, { side: THREE.DoubleSide, ...(key === "fg" ? { vertexShader: MOVING } : {}) });
       const mesh = new THREE.Mesh(g, mat);
@@ -177,6 +189,7 @@ export class Stage {
     this.monitor.redress();
     this.showFace("front", front, 1);
     this.showFace("fg", fg, 1);
+    for (const l of await day) this.showLight(l, 1);
     this.guide.draw();
     this.props.tick();
     this.resize();
@@ -195,7 +208,7 @@ export class Stage {
   /** 从某一面底图里单独拿出来的一层：光照和那面墙一样，形状、贴图和动法是自己的 */
   layer(name, vertexShader, more) {
     const { face, rect } = room.layers[name], [tBase, tTv, tLamp, tGal] = this.layers[name].map(value => ({ value }));
-    return world(ROOM, { ...this.meshes[face].material.uniforms, ...this.loose(), tBase, tTv, tLamp, tGal, uSplit: { value: 0 }, uRect: { value: new THREE.Vector4(...rect) }, ...more }, { side: THREE.DoubleSide, vertexShader });
+    return world(ROOM, { ...this.meshes[face].material.uniforms, ...this.loose(), tBase, tTv, tLamp, tGal, tDay: { value: null }, tHue: { value: null }, tSun: { value: null }, uLight: { value: 0 }, uSplit: { value: 0 }, uRect: { value: new THREE.Vector4(...rect) }, ...more }, { side: THREE.DoubleSide, vertexShader });
   }
 
   /** 一块补丁，shape 是 [宽, 高]（米）或者现成的形状。shift 去多远的地方借，least 最多借到哪儿为止；flat 哪几个方向固定从 from 那里借；depth 为 false 时盖在模型上面 */
@@ -229,6 +242,36 @@ export class Stage {
     await this.compile(vine.mesh);
     this.scene.add(vine.mesh);
     this.vine = vine;
+    if (this.sky.lit) this.showLight(await this.fetchLight("vine"), 1);
+  }
+
+  /** 白天的光：天光一张、颜色一张，太阳斜射进来的时候再加一张。夜里用不着，不下。pace 每等一次传一张 */
+  async fetchLight(key, pace = async () => {}) {
+    const has = this.lights[key] ??= {}, need = [...(has.day ? [] : ["day", "hue"]), ...(this.sky.slant && !has.sun ? ["sun"] : [])], one = key === "city" || key === "vine"; // 这两样大小屏都用同一套
+    for (const k of need) has[k] = true;
+    const got = {};
+    try {
+      await Promise.all(need.map(async k => { got[k] = await this.loader.texture(`${key}-${k}`, { folders: one ? [""] : this.lite ? ["lo/"] : ["hi/", "lo/"], guess: 60000, red: k !== "hue" }); }));
+      for (const k of need) { await pace(); this.renderer.initTexture(got[k]); }
+    } catch (e) { has.miss = (has.miss ?? 0) + 1; for (const k of need) has[k] = false; console.warn(e); return [key, {}]; } // 过一会儿再试，最多四次
+    return [key, got];
+  }
+  /** 受白天的光照的东西：每面墙、桌面、窗外、吊兰。还没准备好的返回 undefined */
+  skin(key) { return key === "city" ? this.city.pass.u : key === "vine" ? this.vine?.mesh.material.uniforms : this.meshes[key].userData.ready && this.meshes[key].material.uniforms || undefined; }
+  showLight([key, got], level) {
+    const u = this.skin(key);
+    for (const [k, t] of Object.entries(got)) u[{ day: "tDay", hue: "tHue", sun: "tSun" }[k]].value = t;
+    u.tSun.value ??= this.none;   // 还没到傍晚：太阳那张先用黑的
+    if (level !== undefined) u.uLight.value = level;
+  }
+  /** 天亮了、太阳照进来了，才去下用得着的那几张；先下离视线最近的 */
+  async daylight() {
+    if (this.lighting || !this.sky.lit) return;
+    this.lighting = true;
+    const all = SKINS.filter(k => this.skin(k) && !(this.lights[k]?.miss > 3) && (!this.lights[k]?.day || this.sky.slant && !this.lights[k].sun)), city = all.includes("city");
+    for (const left = all.filter(k => k !== "city"), first = city ? ["city"] : []; first.length || left.length;) this.showLight(await this.fetchLight(first.pop() ?? this.nearest(left), () => new Promise(requestAnimationFrame)));
+    this.lighting = false;
+    if (all.length) this.finer();
   }
 
   /** 开场后再取其余几个方向，先取离视线最近的；一张张传给显卡，不卡画面 */
@@ -238,22 +281,44 @@ export class Stage {
     while (left.length) {
       const key = this.nearest(left);
       try {
-        const vine = key === "left" ? this.loadVine().catch(e => console.warn(e)) : null, tex = await this.fetchFace(key);
-        for (const [i, t] of tex.entries()) tex[i] = await stream(this.renderer, t.image, t.format, false, () => new Promise(requestAnimationFrame));
+        const pace = () => new Promise(requestAnimationFrame), vine = key === "left" ? this.loadVine().catch(e => console.warn(e)) : null;
+        const [tex, light] = await Promise.all([this.fetchFace(key), this.sky.lit ? this.fetchLight(key, pace) : null]); // 白天的光和墙一起露面，不会先暗后亮
+        for (const [i, t] of tex.entries()) tex[i] = await stream(this.renderer, t.image, t.format, false, pace);
         await vine;
         this.showFace(key, tex);
+        if (light) this.showLight(light, 1);
       } catch (e) { console.warn(e); }
     }
     this.monitor.buildReel();
     await this.holo.prepare(this.monitor.channels.map(c => c.holo), g => this.compile(g));
     await this.loadShelf();
     await this.refine().catch(e => console.warn(e));
+    await this.finer();
+  }
+
+  /** 白天的光也换成细的，凑近看木纹和书名才清楚。底图换细了、显存还有富余才换 */
+  async finer() {
+    if (this.spare === undefined || this.fining) return;
+    this.fining = true;
+    for (const left = SKINS.filter(k => this.lights[k]?.day && !this.lights[k].fine && this.skin(k)?.tDay.value && k !== "vine"); left.length;) {
+      const key = this.nearest(left), mb = room.max[key]?.day ?? 8, u = this.skin(key);
+      if (mb > this.spare) continue;
+      this.lights[key].fine = true;
+      try {
+        const t = await this.loader.big(this.renderer, `${key}-day`, this.pace, { format: THREE.RedFormat, mip: key !== "city" }), old = u.tDay.value;
+        u.tDay.value = t;
+        old.dispose();
+        this.spare -= mb;
+      } catch (e) { console.warn(e); }
+    }
     this.loader.worker?.stop();
+    this.loader.worker = null;
+    this.fining = false;
   }
 
   /** 从 list 里取走离视线最近的一面 */
   nearest(list) {
-    const h = this.look.heading, dir = { front: [0, -1], fg: [0, -1.01], right: [1, 0], left: [-1, 0], back: [0, 1], up: [0, 0], down: [0, 0] };
+    const h = this.look.heading, dir = { front: [0, -1], city: [0, -1], fg: [0, -1.01], right: [1, 0], left: [-1, 0], vine: [-1, 0], back: [0, 1], up: [0, 0], down: [0, 0] };
     list.sort((a, b) => dir[b][0] * Math.sin(h) - dir[b][1] * Math.cos(h) - dir[a][0] * Math.sin(h) + dir[a][1] * Math.cos(h));
     return list.shift();
   }
@@ -262,7 +327,7 @@ export class Stage {
   async refine() {
     const { renderer, loader } = this, net = navigator.connection, gl = renderer.getContext(), info = gl.getExtension("WEBGL_debug_renderer_info");
     // 每帧最多做一步；正要打开网页、上面盖着网页、或者歌还没缓冲够的时候先等着
-    const pace = async () => { do await new Promise(requestAnimationFrame); while (this.diving || this.asleep || this.player.playing && this.player.audio.readyState < 4); };
+    const pace = this.pace = async () => { do await new Promise(requestAnimationFrame); while (this.diving || this.asleep || this.player.playing && this.player.audio.readyState < 4); };
     await pace();
     if (!this.quick) this.measure(); // 刚打开时显卡可能还没提速，再量一次
     if (!this.quick || this.scaleDown < 1 || (await window.early).ext !== "avif" || renderer.capabilities.maxTextureSize < 8192 || net?.saveData || net?.effectiveType?.includes("2g")) return; // 浏览器说的 3g 多半只是延迟高（走代理就会），不算慢
@@ -281,6 +346,7 @@ export class Stage {
       } catch (e) { fresh.forEach(([, t]) => t.dispose()); console.warn(e); } // 没下全就还用先前那套
     }
     if (spare > 40) this.city.sharpen(await get("city", "light", { format: THREE.RedFormat }), await get("city", "tint"));
+    this.spare = spare;
   }
 
   /** 书架上的书名现场排，字体和书单也到这时才下 */
@@ -321,11 +387,15 @@ export class Stage {
     const yaw = L.heading, pitch = L.tilt, away = this.away = Math.max(smoothstep(Math.abs(yaw), .28, .85), smoothstep(Math.abs(pitch), .24, .62));
     let h, cx = 0, cy, x = 0, y = eye[1], z = eye[2];
     const half = s.R * Math.sin(s.w / 2 / s.R), lip = s.c[2] + s.R * (1 - Math.cos(s.w / 2 / s.R)); // 弧面两边离镜头更近
-    if (wide) { // 选了频道就推近，让显示器占到画面宽的六成多；文字和按钮在屏幕下沿以下
+    if (wide) { // 选了频道就放大，让显示器占到画面宽的六成。主要是收窄视野，镜头只往前挪一点点：走近了，显示器会挡住墙上的霓虹字
       h = Math.min(.97, 2.1 / a);
-      z = lerp(z, clamp(lip + 2 * half / Math.min(1.11, h * a * .93), 1.02, z), f);
-      y = lerp(y, 1.275, f);
-      cy = lerp(-.100, -.062, f);
+      const near = z - .04, eyes = y - .02, w = 2 * half / (near - lip), first = Math.max(w / (.62 * a), .78), right = .5 + w / first / a / 2;
+      const low = right > this.deck.left - .01 ? this.deck.low + .014 : .04;   // 显示器下沿刚好落在按钮上面；够宽、碰不到按钮的时候可以再低一点
+      const foot = (s.c[1] - s.h / 2 - eyes) / (near - lip), sign = (room.neon[1] + .48 - eyes) / (near - room.neon[2]), tight = Math.min(h, Math.max(first, (sign - foot) / (.985 - low))); // 上面要放得下整块霓虹字
+      cy = lerp(-.100, foot + (.5 - low) * tight, f);
+      z = lerp(z, near, f);
+      y = lerp(y, eyes, f);
+      h = lerp(h, tight, f * (1 - away));      // 转开看别处时视野照旧
     } else { // 竖屏：整块显示器正好占满屏宽，下面留给文字
       h = Math.min(2.0, 2 * half / (z - lip) / .95 / a);
       cy = -.075 - h * 84 / innerHeight;
@@ -464,6 +534,7 @@ export class Stage {
     ["uA", "uB", "uC"].forEach((key, i) => s[key].value.lerp(new THREE.Vector3(...SCHEMES[this.scheme][i]), 1 - Math.exp(-dt * 4)));
     const w = .5 + .5 * Math.sin(t * .55), rgb = w < .5 ? s.uA.value.clone().lerp(s.uB.value, w * 2) : s.uB.value.clone().lerp(s.uC.value, w * 2 - 1);
     monitor.on = this.started;
+    monitor.air = this.sky;
     monitor.update(renderer, t, dt, this.neon);
     this.holo.update(t, on ? dt : 0, cam);
     this.guide.update(t, dt, on);
@@ -473,8 +544,13 @@ export class Stage {
     this.toys?.update(t, dt, px);
     this.vine?.update(dt);
     this.props.update(t, dt, on, monitor, this.neon, new THREE.Color(rgb.x, rgb.y, rgb.z), px);
-    this.city.update(renderer, t, dt, cam, monitor.light, this.neon, this.calm, monitor.mode === "home" ? 0 : .5);
+    this.city.update(renderer, t, dt, cam, monitor.light, this.neon, this.calm, monitor.mode === "home" ? 0 : .5, this.sky);
 
+    if (t > (this.skyAt ?? 0)) { this.skyAt = t + 1; this.sky = sky(); document.documentElement.style.setProperty("--sun", (1 - this.sky.night).toFixed(2)); if (on) this.daylight(); }
+    const day = this.sky, lit = m => { const u = m.uLight; u.value = day.lit && m.tDay.value ? Math.min(1, u.value + dt * .6) : 0; };
+    s.uDay.value.setRGB(...day.room);
+    s.uBeam.value.setRGB(...day.beam);
+    for (const key of SKINS) { const u = this.skin(key); if (u) lit(u); }
     s.uTime.value = t;
     s.uTv.value.copy(monitor.light).multiplyScalar(1.5 + this.dive * 2);
     s.uNeon.value = this.neon;
@@ -604,6 +680,9 @@ export class Stage {
     const d = this.camera.getWorldDirection(new THREE.Vector3()), all = [...Array(this.shelf.count).keys()], seen = all.filter(i => this.shelf.toward(i, d) > .93), from = seen.length > 5 ? seen : all;
     return from[Math.floor(Math.random() * from.length)];
   }
+
+  /** 这一面墙已经完整露面了 */
+  shown(key) { const m = this.meshes[key]; return !!m.userData.ready && m.material.uniforms.uShow.value >= 1; }
 
   /** 墙上离视线最近的那张 */
   facing() { return this.gallery.nearest(this.camera.getWorldDirection(new THREE.Vector3())); }

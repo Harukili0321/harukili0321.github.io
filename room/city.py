@@ -1,6 +1,6 @@
 """窗外的雨夜城市。输出一张 HDR 城市底图和一张深度图。
 
-用法: blender -b -P room/city.py -- preview|final
+用法: blender -b -P room/city.py -- preview|final [day]     day 是白天：同一座城，灯都关掉，只算天光和傍晚的太阳
 """
 import json
 import math
@@ -11,15 +11,16 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bpy  # noqa: E402
 from blendkit import BUILD, Mat, emitter, link, mesh_from, reset, srgb, tan_camera  # noqa: E402
+from mathutils import Vector  # noqa: E402
 
-FINAL = "final" in sys.argv
+FINAL, DAY = "final" in sys.argv, "day" in sys.argv
 OUT = BUILD / "city"
 X0, X1, Z0, Z1 = -0.32, 0.68, -0.34, 0.52  # 画面范围（正切坐标），比窗户略大，留给相机晃动
 EYE = 150.0                                # 房间在 150 米高
 rnd = random.Random(77)
 
 scene = reset()
-tan_camera(scene, (0, 0, EYE), X0, X1, Z0, Z1, 3200 if FINAL else 800)
+tan_camera(scene, (0, 0, EYE), X0, X1, Z0, Z1, (2400 if DAY else 3200) if FINAL else 800)
 scene.cycles.samples = 400 if FINAL else 128
 scene.cycles.max_bounces = 5
 scene.cycles.volume_bounces = 1
@@ -241,6 +242,59 @@ mesh_from("fog", [(-S, -20, B), (S, -20, B), (S, 4300, B), (-S, 4300, B), (-S, -
 mesh_from("ground", [(-S, 0, 0), (S, 0, 0), (S, 4300, 0), (-S, 4300, 0)], [(0, 1, 2, 3)], [Mat("ground").pbr(base=(0.03, 0.03, 0.035), rough=0.2)])
 bg = scene.world.node_tree.nodes["Background"].inputs
 bg[0].default_value, bg[1].default_value = (*srgb("#14506a"), 1), 0.11
+
+SUN = (0.150, 0.110)  # 傍晚的太阳在窗外哪儿（正切坐标）：中央巨塔和「春树」那栋楼之间的空当
+
+
+def daylight():
+    """把夜里的灯全关掉，换成天光（白光，颜色由网页按时间给）和一个低低的太阳，各算一层。"""
+    for m in bpy.data.materials:
+        for n in m.node_tree.nodes if m.use_nodes else ():
+            for s in n.inputs:
+                if s.name == "Emission Strength" or (n.type == "EMISSION" and s.name == "Strength"):
+                    for k in list(s.links):
+                        m.node_tree.links.remove(k)
+                    s.default_value = 0
+    for li in bpy.data.lights:
+        li.energy = 0
+    vl = bpy.context.view_layer
+    for g in ("sky", "sun"):
+        vl.lightgroups.add(name=g)
+    bg[0].default_value, bg[1].default_value = (1, 1, 1, 1), 1.0
+    scene.world.lightgroup = "sky"
+    li = bpy.data.lights.new("sun", "SUN")
+    li.energy, li.angle = 9.0, math.radians(1.6)
+    ob = bpy.data.objects.new("sun", li)
+    ob.rotation_euler = Vector((SUN[0], 1, SUN[1])).to_track_quat("Z", "Y").to_euler()  # 灯朝自己的 -Z 照，所以 +Z 对着太阳
+    ob.lightgroup = "sun"
+    scene.collection.objects.link(ob)
+
+
+def split():
+    """天光和太阳各存一张，分开降噪。"""
+    vl = bpy.context.view_layer
+    scene.cycles.use_denoising, vl.cycles.denoising_store_passes = False, True
+    scene.render.compositor_denoise_device = "GPU"
+    scene.use_nodes = True
+    nt = scene.node_tree
+    nt.nodes.clear()
+    rl, fo = nt.nodes.new("CompositorNodeRLayers"), nt.nodes.new("CompositorNodeOutputFile")
+    fo.base_path, fo.format.file_format, fo.format.color_depth = str(OUT), "OPEN_EXR", "16"
+    fo.file_slots.clear()
+    for g in ("sky", "sun"):
+        dn = nt.nodes.new("CompositorNodeDenoise")
+        for a, b in ((f"Combined_{g}", "Image"), ("Denoising Normal", "Normal"), ("Denoising Albedo", "Albedo")):
+            nt.links.new(rl.outputs[a], dn.inputs[b])
+        fo.file_slots.new(f"day_{g}_")
+        nt.links.new(dn.outputs[0], fo.inputs[-1])
+
+
+if DAY:
+    daylight()
+    split()
+    bpy.ops.render.render(write_still=False)
+    print("CITY DAY DONE")
+    sys.exit()
 
 # ---- 输出
 bpy.context.view_layer.use_pass_z = True

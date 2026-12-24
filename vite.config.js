@@ -16,6 +16,12 @@ const works = {
   },
 };
 
+// 开场的脚本不等模块，它也要知道东京现在是白天还是晚上，所以把 src/sun.js 直接写进 HTML
+const sun = {
+  name: "sun-inline",
+  transformIndexHtml: { order: "pre", handler: html => html.replace("/*sun*/", () => `const { high, pm, lit, slant } = (() => { ${fs.readFileSync("src/sun.js", "utf8").replace(/^export /gm, "").replace(/^\/[/*].*$/gm, "").replace(/ +\/\/ .*$/gm, "").replace(/\s*\n\s*/g, " ")} return solar(now()); })();`) },
+};
+
 // 3D 主程序是用到才加载的，在 HTML 里先打个招呼，省一次来回
 const preload = {
   name: "preload-stage",
@@ -29,7 +35,7 @@ const preload = {
 };
 
 export default defineConfig({
-  plugins: [works, gallery(), music(), back(), preload, fresh(), stamp()],
+  plugins: [works, sun, gallery(), music(), back(), preload, fresh(), stamp()],
   build: {
     target: "es2022",
     assetsInlineLimit: 0,

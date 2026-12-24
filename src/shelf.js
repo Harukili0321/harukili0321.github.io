@@ -33,7 +33,7 @@ precision highp sampler2D;
 uniform mat4 viewMatrix, projectionMatrix; uniform sampler2D tLight;
 in vec3 position; in vec2 k;                       // k.x：0 书脊，1 侧面，2 上下两头；k.y：第几档高度
 in vec3 aP, aS, aBg; in vec4 aQ, aUv; in float aOut;
-out vec3 vW, vBg, vGloss, vUv; out vec4 vBase, vMore;
+out vec3 vW, vBg, vGloss, vUv; out vec4 vBase, vMore; out vec2 vDay;
 vec3 turn(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main() {
   vW = aP + turn(aQ, vec3(position.xy * aS.xy, position.z * max(aOut, 0.) + .0007));
@@ -41,18 +41,20 @@ void main() {
   vBase = texelFetch(tLight, ivec2(at, gl_InstanceID), 0);
   vMore = texelFetch(tLight, ivec2(at + 1, gl_InstanceID), 0);
   vGloss = texelFetch(tLight, ivec2(8, gl_InstanceID), 0).rgb;
+  vec4 day = texelFetch(tLight, ivec2(9 + at / 4, gl_InstanceID), 0);
+  vDay = at % 4 == 0 ? day.xy : day.zw;              // 白天的两路：天光，傍晚的太阳
   vUv = vec3(mix(aUv.xy, aUv.zw, vec2(position.x + .5, position.y)), k.x);
   vBg = aBg;
   gl_Position = aOut < 0. ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * vec4(vW, 1.);   // 被抽走的不画
 }`;
 const SPINE_F = COMMON + LIT + /* glsl */ `
-in vec3 vW, vBg, vGloss, vUv; in vec4 vBase, vMore;
+in vec3 vW, vBg, vGloss, vUv; in vec4 vBase, vMore; in vec2 vDay;
 uniform sampler2D tMap; uniform float uIn;
 out vec4 o;
 void main() {
   vec3 a = vUv.z < .5 ? toLinear(texture(tMap, vUv.xy).rgb) : vUv.z < 1.5 ? vBg * .85 : vec3(.52, .46, .37);
   float l = dot(a, ${LUM});
-  vec3 c = lit(a * vBase.rgb + vGloss, a * vBase.a, vec3(a.r * vMore.x, (a.g + a.b) * .5 * vMore.y, l * vMore.z), l * vMore.w, vW, .3);
+  vec3 c = lit(a * vBase.rgb + vGloss, a * vBase.a, vec3(a.r * vMore.x, (a.g + a.b) * .5 * vMore.y, l * vMore.z), l * vMore.w, vW, .3) + a * (uDay * vDay.x + uBeam * vDay.y) * uDim;
   o = vec4(c * uIn, uIn);
 }`;
 
@@ -151,10 +153,10 @@ export class Shelf {
     this.wants = new Float32Array(N);
   }
 
-  buildLight() { // 每本书 4 档高度 × 8 路光，再加一点反光
-    const b = bytes(data.light), f = new Float32Array(N * 36);
-    for (let i = 0; i < N; i++) for (let k = 0; k < 35; k++) { const x = (b[i * 35 + k] / 255) ** 2.2; f[i * 36 + k] = 2 * x / (1.0005 - x); }
-    const t = new THREE.DataTexture(f, 9, N, THREE.RGBAFormat, THREE.FloatType);
+  buildLight() { // 每本书 4 档高度 × 8 路光，再加一点反光（3 个数，空 1 个），最后是 4 档高度 × 白天的 2 路
+    const b = bytes(data.light), n = 43, f = new Float32Array(N * 44);
+    for (let i = 0; i < N; i++) for (let k = 0; k < n; k++) { const x = (b[i * n + k] / 255) ** 2.2; f[i * 44 + k + (k > 34)] = 2 * x / (1.0005 - x); }
+    const t = new THREE.DataTexture(f, 11, N, THREE.RGBAFormat, THREE.FloatType);
     t.needsUpdate = true;
     this.lights = f;
     return t;
@@ -337,8 +339,8 @@ export class Shelf {
       f.u.uCam.value.copy(camera.position);
       f.u.uKey.value.copy(key);
       f.u.uE.value = smoothstep(f.e, .10, .62);
-      const i = f.slot.i * 36, L = this.lights, lift = 1 + go * 2; // 还在书架上时，用书架上的光
-      f.u.uShelf.value.set(L[i + 16], L[i + 17], L[i + 18]).multiplyScalar(s.uRoom.value).addScaledVector(V3(...s.uTv.value.toArray()), L[i + 19]).multiplyScalar(s.uDim.value * lift);
+      const i = f.slot.i * 44, L = this.lights, lift = 1 + go * 2; // 还在书架上时，用书架上的光
+      f.u.uShelf.value.set(L[i + 16], L[i + 17], L[i + 18]).multiplyScalar(s.uRoom.value).addScaledVector(V3(...s.uTv.value.toArray()), L[i + 19]).addScaledVector(V3(...s.uDay.value.toArray()), L[i + 40]).addScaledVector(V3(...s.uBeam.value.toArray()), L[i + 41]).multiplyScalar(s.uDim.value * lift);
       f.u.uShelf.value.x += L[i + 20] * s.uNeon.value * s.uDim.value;
       f.hole.material.uniforms.uDim.value = s.uDim.value;
     }

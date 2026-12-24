@@ -10,11 +10,12 @@ const FIT = (board[1] - board[0]) / (board[3] - board[2]) / (SW / SH);   // 广�
 const RECT = new THREE.Vector4((board[0] - x0) / W, (board[1] - x0) / W, (board[2] - z0) / H, (board[3] - z0) / H);
 
 const CITY = /* glsl */ `
-uniform sampler2D tCity, tTint, tScreen;
+uniform sampler2D tCity, tTint, tScreen, tDay, tHue, tSun;
 uniform float uTime, uScale, uBoardOn, uFlash, uPan, uSplit, uRain;
 uniform vec4 uBoard;
-uniform vec3 uAvg;
-uniform vec2 uRes;
+uniform vec3 uAvg, uLo, uHi, uGlow;   // 天边、头顶的颜色，和太阳
+uniform vec2 uRes, uSunAt;
+uniform float uLight, uLamps;
 
 vec3 sky(vec2 uv) { vec3 e = texture(tCity, uv).rgb; return dec(uSplit > .5 ? join(e.r, texture(tTint, uv).rg) : e, uScale); }
 
@@ -29,7 +30,7 @@ float streaks(vec2 p, float t, float dens, float len) {
 
 void main() {
   vec2 fuv = vec2(vUv.x, 1. - vUv.y);
-  vec3 c = sky(fuv);
+  vec3 c = sky(fuv) * uLamps;
 
   // 住户开关灯、招牌接触不良
   vec2 cell = floor(vUv * vec2(330., 285.));
@@ -41,6 +42,15 @@ void main() {
   float lamp = smoothstep(.02, .10, dot(c - around, vec3(.33)));  // 只动窗灯，不动天空和雾
   c = mix(c, around * .7, off * lamp);
   c *= 1. - buzz * smoothstep(.25, .8, max(c.r, max(c.g, c.b))) * .75;
+
+  // 白天：同一座城只照着天光的样子叠上来，颜色从天边到头顶慢慢变；傍晚再加上雾里透出来的太阳
+  if (uLight > 0.) {
+    vec2 h = texture(tHue, fuv).rg;
+    vec3 day = hdr(join(texture(tDay, fuv).r, h)), sun = hdr(join(texture(tSun, fuv).r, h));
+    float open = smoothstep(.56, .78, day.g), d = length((vUv - uSunAt) * vec2(${W.toFixed(4)}, ${H.toFixed(4)})), cloud = fbm(vec2(vUv.x * 2.6 - uTime * .010, vUv.y * 6.4 + 3.) + fbm(vUv * 3. + uTime * .006) * .8);   // open：看得到天的地方
+    vec3 tone = mix(uLo, uHi, smoothstep(.34, .98, vUv.y + (cloud - .5) * .30 * open)) * mix(1., .72 + .56 * cloud, open);
+    c += (day * tone + (sun * mix(1., .80 + .40 * cloud, open) + (smoothstep(.0175, .0150, d) * 2.4 + exp(-d * 26.) * .85 + exp(-d * 8.) * .26) * open) * uGlow) * uLight;
+  }
 
   // 巨幅广告牌播的就是显示器里的画面
   vec2 b = (vUv - uBoard.xz) / (uBoard.yw - uBoard.xz);
@@ -58,7 +68,7 @@ void main() {
   // 雾慢慢飘，远处闪电
   float high = smoothstep(.35, 1., vUv.y);
   float mist = fbm(vec2(vUv.x * 3.2 - uTime * .018, vUv.y * 4.6 + uTime * .010));
-  c = mix(c, vec3(.045, .135, .175) * (1.25 - .7 * vUv.y), smoothstep(.42, .92, mist) * .34);
+  c = mix(c, vec3(.045, .135, .175) * (1.25 - .7 * vUv.y) * uLamps + mix(uLo, uHi, vUv.y) * .62, smoothstep(.42, .92, mist) * .34);
   c += vec3(.42, .66, 1.) * uFlash * (.12 + .5 * high * fbm(vUv * 5. + 3.));
 
   // 雨
@@ -125,7 +135,7 @@ void main() {
 
 const GLASS = /* glsl */ `
 uniform sampler2D tCity, tWipe;
-uniform vec3 uCam, uAvg, uNeonPos;
+uniform vec3 uCam, uAvg, uNeonPos, uAir;   // uAir：白天水珠里映着的天光
 uniform vec4 uRect;
 uniform float uTime, uNeon, uDrops, uDim, uLod;   // uLod：城市画布比 1152 宽时，模糊的级数跟着加
 
@@ -184,7 +194,7 @@ void main() {
   c += textureLod(tCity, uv, 4.6 + uLod).rgb * .10 * fog;
   float edge = clamp(dot(n, normalize(vec2(-.4, .9))), 0., 1.);
   c = max(c, 0.);
-  c += edge * max(clear, bz * .5) * (vec3(.09, .22, .26) + uAvg * .10);
+  c += edge * max(clear, bz * .5) * (vec3(.09, .22, .26) + uAir * .30 + uAvg * .10);
   c += w * (1. - w) * 4. * vec3(.020, .045, .055) * uDrops;   // 擦痕边上堆着一点水
 
   // 室内在玻璃上的淡淡倒影：左边的霓虹、屏幕的反光
@@ -199,6 +209,7 @@ export class City {
     this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false });
     this.pass = new Pass(CITY, {
       tCity: { value: tex }, tTint: { value: null }, uSplit: { value: 0 }, tScreen: { value: screen }, uTime: { value: 0 }, uScale: { value: room.cityScale }, uBoardOn: { value: 1 }, uFlash: { value: 0 }, uPan: { value: .5 }, uRain: { value: 1 },
+      tDay: { value: null }, tHue: { value: null }, tSun: { value: null }, uLight: { value: 0 }, uLamps: { value: 1 }, uLo: { value: new THREE.Color() }, uHi: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uSunAt: { value: new THREE.Vector2() },
       uBoard: { value: RECT }, uAvg: { value: new THREE.Color() }, uRes: { value: new THREE.Vector2(w, h) },
     });
     this.cars = makeCars();
@@ -214,7 +225,7 @@ export class City {
     const g = new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]);
     this.glass = new THREE.Mesh(g, world(GLASS, {
       tCity: { value: this.rt.texture }, uCam: { value: new THREE.Vector3() }, uAvg: { value: new THREE.Color() }, uNeonPos: { value: new THREE.Vector3(...room.neon) },
-      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 }, uLod: { value: 0 }, tWipe: { value: this.paneTex },
+      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uAir: { value: new THREE.Color() }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 }, uLod: { value: 0 }, tWipe: { value: this.paneTex },
     }));
     this.glass.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]);
     this.nextFlash = 14;
@@ -245,7 +256,7 @@ export class City {
   /** 打一次闪 */
   strike() { this.flash = 1; setTimeout(() => { this.flash = .8; }, 130); }
 
-  update(renderer, time, dt, cam, avg, neon, calm, pan) {
+  update(renderer, time, dt, cam, avg, neon, calm, pan, air) {
     this.rain += clamp(this.wantRain - this.rain, -dt / 2.6, dt / 1.8);
     if (this.wiped > 0 && (this.dry = (this.dry ?? 0) + dt) > .12) { // 擦痕慢慢蒙回去
       const c = this.pane.getContext("2d");
@@ -262,6 +273,10 @@ export class City {
     const u = this.pass.u, g = this.glass.material.uniforms;
     u.uTime.value = g.uTime.value = this.cars.material.uniforms.uTime.value = time;
     u.uFlash.value = this.flash * this.flash;
+    u.uLo.value.setRGB(...air.lo); u.uHi.value.setRGB(...air.hi); u.uGlow.value.setRGB(...air.glow);
+    u.uSunAt.value.set((.150 - x0) / W, (Math.tan(air.high * Math.PI / 180) - z0) / H);   // 傍晚的太阳落在中央巨塔右边的空当里，和 room/city.py 的 SUN 一致
+    u.uLamps.value += (1 + (air.lamps - 1) * u.uLight.value - u.uLamps.value) * Math.min(1, dt * 3);
+    g.uAir.value.setRGB(...air.hi).multiplyScalar(u.uLight.value);
     u.uPan.value += (pan - u.uPan.value) * Math.min(1, dt * 6);
     u.uAvg.value.copy(avg);
     g.uAvg.value.copy(avg);

@@ -17,7 +17,9 @@
 <link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
 <script>
 try { if (parent !== window && parent.room) { parent.room.leave(); stop(); } } catch { /* 被别的网站嵌进去了，照常显示 */ } // 网页是盖在房间上打开的，它自己跳回首页时收起来就行，不用在里面再开一间房
-// 房间的文件现在就开始下，不等脚本：手机和弱机器用小一号的底图
+/*sun*/ // 东京的太阳现在有多高，见 src/sun.js
+window.when = high > 9 ? "-day" : high > -6 ? (pm ? "-dusk" : "-dawn") : ""; // 海报分四张：夜里、清晨、白天、傍晚
+// 房间的文件现在就开始下，不等脚本：手机和弱机器用小一号的底图。天亮着的时候多下几张白天的光
 window.lite = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4;
 window.early = new Promise(done => {
   const i = new Image();
@@ -26,18 +28,19 @@ window.early = new Promise(done => {
   i.src = "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQ0MAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgANogQEAwgMg8f8D///8WfhwB8+ErK42A=";
 }).then(ext => {
   const plates = ["front", "fg"].flatMap(f => ["base", "tv", "lamp", "gal"].map(k => `${lite ? "lo" : "hi"}/${f}-${k}.${ext}`));
+  if (lit) for (const f of [lite ? "lo/front" : "hi/front", lite ? "lo/fg" : "hi/fg", "city"]) for (const k of slant ? ["day", "hue", "sun"] : ["day", "hue"]) plates.push(`${f}-${k}.${ext}`);
   return { ext, get: Object.fromEntries(["room.bin", `city.${ext}`, `city-depth.${ext}`, ...plates].map(f => [f, fetch("/room/" + f + "__ROOM__")])) };
 });
 </script>
 <noscript><style>html, body { height: auto; overflow: auto; } #list { position: static; visibility: visible; opacity: 1; } main, #poster, #tools, #load, #list-close { display: none; }</style></noscript>
 </head>
 <body>
-<picture id="poster" aria-hidden="true">
-  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.avif__ROOM__" type="image/avif">
-  <source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall.webp__ROOM__" type="image/webp">
-  <source srcset="/room/poster-wide.avif__ROOM__" type="image/avif">
-  <img src="/room/poster-wide.webp__ROOM__" alt="" fetchpriority="high">
-</picture>
+<picture id="poster" aria-hidden="true"></picture>
+<script>
+document.getElementById("poster").innerHTML = `<source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall${when}.avif__ROOM__" type="image/avif">
+<source media="(max-aspect-ratio: 1/1)" srcset="/room/poster-tall${when}.webp__ROOM__" type="image/webp">
+<source srcset="/room/poster-wide${when}.avif__ROOM__" type="image/avif"><img src="/room/poster-wide${when}.webp__ROOM__" alt="" fetchpriority="high">`;
+</script>
 <canvas id="stage" aria-hidden="true"></canvas>
 <div id="scrim" aria-hidden="true"></div>
 <p id="tag" aria-hidden="true"></p>

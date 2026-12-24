@@ -2,6 +2,7 @@
 const TAU = Math.PI * 2, UP = .87;                 // 上下最多约 50 度
 const FOLLOW_X = .165, FOLLOW_Y = .075;            // 鼠标移到边上时偏多少（弧度）
 const DRAG_DECAY = 3.6, SNAP = .24;
+const PEEK = .57, OUT = 1.5, STAY = .3, BACK = 1.7; // 进门时往右带多少（刚好露出图库，又不算转身），去、停、回各几秒
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const wrap = a => a - TAU * Math.round(a / TAU);
 
@@ -24,15 +25,21 @@ export class Look {
     this.weight = 1;
     this.aim = null;
     this.held = false;
+    this.peek = 0; this.tour = null; // 进门时带的那一眼
   }
 
   /** 实际朝向，yaw 收在正负半圈之内 */
-  get heading() { return wrap(this.yaw + this.fx); }
+  get heading() { return wrap(this.yaw + this.fx + this.peek); }
   get tilt() { return this.pitch + this.fy; }
 
   mouse(x, y) { this.mx = x; this.my = y; }
 
+  /** 第一次来的人不知道能转身：往右带一眼再回来。中途有人动手就提前回来，要是拖着转就从那儿接着 */
+  glance() { if (!this.calm) this.tour = 0; }
+  stop() { if (this.tour !== null) this.face(0); }
+
   hold() {
+    this.stop();
     this.held = true;
     this.aim = null;
     this.vy = this.vp = 0;
@@ -71,6 +78,7 @@ export class Look {
 
   /** 转向某个方向，走近的那一边 */
   face(yaw, pitch = 0) {
+    this.yaw += this.peek; this.peek = 0; this.tour = null;
     this.aim = { yaw: this.yaw + wrap(yaw - this.yaw), pitch };
     if (this.calm) { this.yaw = this.aim.yaw; this.pitch = pitch; this.aim = null; this.vy = this.vp = 0; }
   }
@@ -80,6 +88,11 @@ export class Look {
   lean() { return this.calm || !this.weight ? [0, 0] : [this.mx * FOLLOW_X * this.weight, this.my * FOLLOW_Y * this.weight]; }
 
   update(dt) {
+    if (this.tour !== null) {
+      const t = this.tour += dt, ease = k => k * k * k * (k * (k * 6 - 15) + 10);
+      this.peek = PEEK * (t < OUT + STAY ? ease(Math.min(1, t / OUT)) : 1 - ease(Math.min(1, (t - OUT - STAY) / BACK)));
+      if (t > OUT + STAY + BACK) { this.peek = 0; this.tour = null; }
+    }
     if (this.held) return;
     const [x, y] = this.lean(), k = 1 - Math.exp(-dt * 4.2);
     this.fx += (x - this.fx) * k;

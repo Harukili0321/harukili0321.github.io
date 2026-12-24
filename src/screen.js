@@ -17,7 +17,7 @@ const MOON = "vec2(.93, .47)";
 
 // 云很软，低清算好再放大就行；四层由远到近，朝着月亮的一面被照亮，边上透出一圈光
 const CLOUDS = /* glsl */ `
-uniform float uTime;
+uniform float uTime; uniform vec3 uP[10];
 const mat2 ROT = mat2(.8, .6, -.6, .8);
 float puff(vec2 p) { float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = ROT * p * 2.03 + 11.7; a *= .5; } return s; }
 float mass(vec2 p, float t) {
@@ -37,24 +37,32 @@ void main() {
     vec2 l = (moon - p) / (d + .30) * .20;
     float lit = clamp((n - mass(q + l * z, w)) * 4.6 + .36 + .30 * exp(-d * 2.2), 0., 1.);
     lit = lit * lit * (3. - 2. * lit);
-    vec3 dark = mix(vec3(.36, .21, .68), vec3(.085, .055, .27), k / 3.), glow = mix(vec3(1., .74, .84), vec3(.66, .40, .93), k / 3.);
-    vec3 v = min(mix(dark, glow, lit) + vec3(1., .62, .80) * smoothstep(.16, .0, h) * exp(-d * 2.6) * .55, 1.);
+    vec3 dark = mix(uP[3], uP[4], k / 3.), glow = mix(uP[5], uP[6], k / 3.);
+    vec3 v = min(mix(dark, glow, lit) + uP[7] * smoothstep(.16, .0, h) * exp(-d * 2.6) * .55, 1.);
     o = vec4(mix(o.rgb, v, a), o.a + (1. - o.a) * a);
   }
 }`;
 
+// 主页的天空跟着东京的天走。每种天色：天边、中间、头顶，远云近云的暗面、亮面，云边，光晕，月亮或太阳；最后是星星有多亮
+const AIR = {
+  night: [[1, .55, .72], [.55, .30, .84], [.115, .085, .36], [.36, .21, .68], [.085, .055, .27], [1, .74, .84], [.66, .40, .93], [1, .62, .80], [1, .58, .80], [1, .94, .96], 1],
+  dusk: [[1, .66, .38], [.98, .42, .44], [.32, .16, .50], [.66, .28, .50], [.22, .08, .30], [1, .82, .56], [.96, .46, .46], [1, .74, .46], [1, .62, .34], [1, .93, .78], .15],
+  dawn: [[1, .80, .74], [.80, .62, .88], [.24, .27, .62], [.58, .44, .74], [.18, .16, .43], [1, .88, .84], [.80, .60, .86], [1, .82, .78], [1, .80, .74], [1, .96, .92], .25],
+  day: [[.78, .90, .98], [.44, .70, .95], [.13, .36, .78], [.52, .66, .90], [.12, .28, .62], [1, 1, 1], [.48, .68, .95], [1, .98, .92], [1, .96, .84], [1, .99, .92], 0],
+};
+
 const COMPOSE = /* glsl */ `
-uniform sampler2D tUi, tReel, tClouds; uniform float uTime, uMode, uReel;
+uniform sampler2D tUi, tReel, tClouds; uniform float uTime, uMode, uReel, uStars; uniform vec3 uP[10];
 vec3 sky(vec2 uv) {
   float t = uTime, y = uv.y;
   vec2 p = vec2(uv.x * 2.37, y);
-  vec3 c = mix(vec3(1., .55, .72), vec3(.55, .30, .84), smoothstep(-.05, .36, y));
-  c = mix(c, vec3(.115, .085, .36), smoothstep(.26, .98, y));
+  vec3 c = mix(uP[0], uP[1], smoothstep(-.05, .36, y));
+  c = mix(c, uP[2], smoothstep(.26, .98, y));
   vec2 g = floor(p * 64.), f = fract(p * 64.) - .5;
   float r = hash2(g), d = length(p - ${MOON}), px = fwidth(d);
-  c += vec3(.9, .9, 1.) * step(.972, r) * smoothstep(.16, .0, length(f)) * smoothstep(.42, .8, y) * (.55 + .45 * sin(t * (1. + 3. * r) + r * 90.));
-  c += vec3(1., .58, .80) * exp(-d * 4.2) * .42;
-  c = mix(c, vec3(1., .94, .96), smoothstep(.134 + px, .134 - px, d) * .96);
+  c += uStars * vec3(.9, .9, 1.) * step(.972, r) * smoothstep(.16, .0, length(f)) * smoothstep(.42, .8, y) * (.55 + .45 * sin(t * (1. + 3. * r) + r * 90.));
+  c += uP[8] * exp(-d * 4.2) * .42;
+  c = mix(c, uP[9], smoothstep(.134 + px, .134 - px, d) * .96);
   vec4 k = texture(tClouds, uv);
   return c * (1. - k.a) + k.rgb;
 }
@@ -201,8 +209,9 @@ export class Monitor {
     this.rt.texture.anisotropy = 8;
     this.tex = this.rt.texture;
     this.sky = new THREE.WebGLRenderTarget(lite ? 384 : 576, lite ? 162 : 243, { depthBuffer: false });
-    this.clouds = new Pass(CLOUDS, { uTime: { value: 0 } });
-    this.compose = new Pass(COMPOSE, { tUi: { value: this.uiTex }, tReel: { value: texOf(canvas(8, 8)) }, tClouds: { value: this.sky.texture }, uTime: { value: 0 }, uMode: { value: 0 }, uReel: { value: 1000 } });
+    const uP = { value: [...Array(10)].map(() => new THREE.Vector3()) };
+    this.clouds = new Pass(CLOUDS, { uTime: { value: 0 }, uP });
+    this.compose = new Pass(COMPOSE, { tUi: { value: this.uiTex }, tReel: { value: texOf(canvas(8, 8)) }, tClouds: { value: this.sky.texture }, uTime: { value: 0 }, uMode: { value: 0 }, uReel: { value: 1000 }, uP, uStars: { value: 1 } });
     this.tiny = new THREE.WebGLRenderTarget(8, 4, { depthBuffer: false });
     this.shrink = new Pass(SMALL, { tSrc: { value: this.tex } });
     this.pixels = new Uint8Array(8 * 4 * 4);
@@ -210,6 +219,7 @@ export class Monitor {
     this.index = 0;
     this.glitch = this.power = this.label = 0;
     this.hovered = -1;
+    this.air = { night: 1, dusk: 0, dawn: 0, day: 0 };   // 天色，由 stage.js 每帧给
     this.tiles = channels.map((ch, i) => ({ ch, i })).filter(t => t.ch.href || t.ch.screen === "music").slice(-4).map(t => ({ ...t, w: 1, zoom: 0, art: t.ch.screen === "reel" ? pictures.slice(0, 6).map(p => image(p.thumb)) : t.ch.screen === "music" ? player.songs.slice(0, 6).map(s => this.art(s)) : [image(`/${t.ch.clip}.webp`)] }));
     this.videos = new Map();
     this.drawnAt = this.composedAt = this.probedAt = -9;
@@ -573,9 +583,16 @@ export class Monitor {
     }).catch(() => {}).finally(() => { this.reading = false; });
   }
 
+  /** 几种天色按比例调在一起 */
+  tint() {
+    const u = this.compose.u, mix = (i, j) => Object.entries(AIR).reduce((s, [k, c]) => s + this.air[k] * (j === undefined ? c[i] : c[i][j]), 0);
+    u.uP.value.forEach((v, i) => v.set(mix(i, 0), mix(i, 1), mix(i, 2)));
+    u.uStars.value = mix(10);
+  }
+
   update(renderer, t, dt, neon) {
     this.renderer = renderer;
-    const u = this.mesh.material.uniforms, q = this.compose.u, minute = new Date().getMinutes();
+    const u = this.mesh.material.uniforms, q = this.compose.u, minute = tokyo().clock;
     this.label -= dt;
     if (this.mode === "home" && (this.hovered !== this.lastHover || minute !== this.minute)) { this.dirty = true; this.lastHover = this.hovered; this.minute = minute; }
     // 图库磁贴轮播时每隔几秒才需要重画
@@ -589,7 +606,7 @@ export class Monitor {
     if (t - this.composedAt > (this.mode === "reel" ? 0 : this.rate)) {
       q.uTime.value = t;
       q.uMode.value = MODE[this.mode];
-      if (this.mode === "home") { this.clouds.u.uTime.value = t; this.clouds.render(renderer, this.sky); }
+      if (this.mode === "home") { this.tint(); this.clouds.u.uTime.value = t; this.clouds.render(renderer, this.sky); }
       this.compose.render(renderer, this.rt);
       this.composedAt = t;
     }

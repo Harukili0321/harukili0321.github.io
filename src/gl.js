@@ -60,13 +60,15 @@ vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4))
 
 /** 几组光怎么叠：底图和现场画的书脊、摆设用同一套，换台、关灯、放歌时才会一起变 */
 export const LIT = /* glsl */ `
-uniform vec3 uTv, uGal, uPc, uA, uB, uC; uniform float uTime, uNeon, uHolo, uFlash, uDim, uBeat, uRoom;
+uniform vec3 uTv, uGal, uPc, uA, uB, uC, uDay, uBeam; uniform float uTime, uNeon, uHolo, uFlash, uDim, uBeat, uRoom;
 // 机箱和键盘的灯光：颜色沿着机箱流动，离得越远越均匀，墙上不会出现彩虹条纹
 vec3 rgbAt(vec3 p) {
   vec3 d = p - uPc;
   float r = length(d), s = .5 + .5 * sin(uTime * .55 + dot(d, vec3(3.4, 6.2, 1.8)) / (1. + r * 1.6));
   return s < .5 ? mix(uA, uB, s * 2.) : mix(uB, uC, s * 2. - 1.);
 }
+/** 单独做的摆设没有渲染好的日光，按朝向估一个：窗在 -z 那头 */
+vec3 window(vec3 n) { return uDay * (.22 + .50 * max(dot(n, vec3(.12, .30, -.94)), 0.)); }
 /** 关灯：照到的地方按比例变暗，灯本身（特别亮的地方）几乎全灭 */
 vec3 dimmed(vec3 c, vec3 k) { return c * k / (1. + c * (1. - k) * 1.5); }
 /** base 常亮的灯，tv 显示器，k 霓虹、全息、机箱，gal 图库投影；sky 是窗外闪电照得到多少 */
