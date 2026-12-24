@@ -16,13 +16,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC, OUT = ROOT / "tools/fonts/SmileySans-Oblique.ttf", ROOT / "public/fonts"
 OUT.mkdir(parents=True, exist_ok=True)
 
-pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(ROOT / "src").rglob("*.js"), ROOT / "src/channels.json", ROOT / "src/captions.json"]
+pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(ROOT / "src").rglob("*.js"), *(ROOT / f"src/{n}.json" for n in ("channels", "captions", "songs"))]
 text = "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
 used = {ord(c) for c in text if c.isprintable()} | set(range(0x20, 0x7F))
 
 
 def make(name, codes):
-    font = TTFont(SRC)
+    font = TTFont(SRC, recalcTimestamp=False)
     opt = subset.Options(flavor="woff2", layout_features=["kern"], name_IDs=["*"], notdef_outline=True)
     s = subset.Subsetter(opt)
     s.populate(unicodes=codes or font.getBestCmap().keys())

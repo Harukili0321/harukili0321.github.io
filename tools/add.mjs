@@ -1,6 +1,6 @@
-// 把图片、歌、网页放上网站：清掉隐私信息、起名、录预告、提交、推送，直链放进剪贴板。
+// 把图片、歌、网页放上网站：清掉隐私信息、起名、找封面、录预告、提交、推送，直链放进剪贴板。
 //
-//   node tools/add.mjs 文件...      弹出一个小页面，看着缩略图起名字，点发布
+//   node tools/add.mjs 文件...      弹出一个小页面，看着缩略图起名字，点发布。传完页面自己关掉，网站更新好了弹一条系统通知
 //   --yes      不弹页面，直接发布    --names "名字1|名字2"  按顺序起名，歌写成“歌名/歌手”，空着就用默认的
 //   --no-push  只放进仓库，不提交也不发布
 //   --menu on  在资源管理器右键“发送到”里加一项（--menu off 去掉）
@@ -11,6 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { find } from "./covers.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), SITE = "https://harukili0321.github.io";
 const args = process.argv.slice(2), flag = n => args.includes(n), windows = process.platform === "win32", quiet = flag("--yes") || flag("--no-push");
@@ -89,56 +90,87 @@ async function clean(buf, ext) {
   return buf;
 }
 
+// ---- 缩略图和封面：每张一个代号，小页面按代号来取
+const art = new Map();
+async function keep(buf, full = async () => buf) {
+  const { default: sharp } = await import("sharp"), small = await sharp(buf).rotate().resize(520, 520, { fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer(); // 打得开才算数
+  const key = crypto.createHash("sha1").update(small).digest("hex").slice(0, 12);
+  if (!art.has(key)) art.set(key, { small, full });
+  return key;
+}
+
 async function planImage(file) {
-  const raw = path.extname(file).toLowerCase(), ext = raw === ".jpeg" ? ".jpg" : raw, buf = await clean(fs.readFileSync(file), ext), dir = at("public/img");
-  const { default: sharp } = await import("sharp"), small = await sharp(buf).resize(520, 520, { fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer(); // 打得开才算数
+  const raw = path.extname(file).toLowerCase(), ext = raw === ".jpeg" ? ".jpg" : raw, buf = await clean(fs.readFileSync(file), ext), dir = at("public/img"), cover = await keep(buf);
   if (buf.length > 90e6) stop(`${path.basename(file)} 太大了（${(buf.length / 1e6).toFixed(0)} MB），GitHub 单个文件最多 100 MB。`);
   const twin = fs.existsSync(dir) && fs.readdirSync(dir).find(f => { const s = fs.statSync(path.join(dir, f)); return s.isFile() && s.size === buf.length && fs.readFileSync(path.join(dir, f)).equals(buf); });
-  if (twin) return { kind: "image", same: true, name: twin, title: json("src/captions.json", {})[twin] ?? "", small, url: `${SITE}/img/${encodeURIComponent(twin)}` }; // 传过的图不重复传，但可以改名
+  if (twin) return { kind: "image", same: true, name: twin, title: json("src/captions.json", {})[twin] ?? "", cover, url: `${SITE}/img/${encodeURIComponent(twin)}` }; // 传过的图不重复传，但可以改名
   const { slug, title } = naming(path.basename(file, path.extname(file)), "pic"), name = vacant("public/img", slug, ext);
-  return { kind: "image", name, title, buf, small, url: `${SITE}/img/${name}` };
+  return { kind: "image", name, title, buf, cover, url: `${SITE}/img/${name}` };
 }
 
 // ---- 歌：清掉附加信息，过大的或浏览器放不了的转成 AAC，封面单独存
 async function planSong(file) {
-  const from = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 12), old = json("src/songs.json", []).find(s => s.from === from);
-  if (old && fs.existsSync(at("public/music", old.file))) { // 传过的歌不重复传，但可以改名
-    const id = path.parse(old.file).name, cover = at("public/music", id + ".webp");
-    return { kind: "song", same: true, id, name: old.file, title: old.title, artist: old.artist, small: fs.existsSync(cover) ? fs.readFileSync(cover) : undefined, url: `${SITE}/#music/${id}` };
-  }
+  const from = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 12);
   let info;
   try { info = JSON.parse(await run("ffprobe", ["-v", "error", "-show_format", "-show_streams", "-of", "json", file])); } catch (e) { stop(e.code === "ENOENT" ? "加歌要用到 ffmpeg，先装上：winget install Gyan.FFmpeg" : `${path.basename(file)} 打不开，可能不是音频，或者是加密过的格式。`); }
-  const a = info.streams.find(s => s.codec_type === "audio"), pic = info.streams.find(s => s.codec_type === "video"), tag = Object.fromEntries(Object.entries({ ...a?.tags, ...info.format.tags }).map(([k, v]) => [k.toLowerCase(), String(v).trim()]));
+  const a = info.streams.find(s => s.codec_type === "audio"), tag = Object.fromEntries(Object.entries({ ...a?.tags, ...info.format.tags }).map(([k, v]) => [k.toLowerCase(), String(v).trim()]));
   if (!a) stop(`${path.basename(file)} 里没有声音。`);
-  const base = path.basename(file, path.extname(file)), [, by, name] = base.match(/^(.+?)\s+-\s+(.+)$/) ?? [, "", base], title = tag.title || name.trim(), artist = tag.artist || by.trim();
-  const rate = +(a.bit_rate || info.format.bit_rate || 0), copy = a.codec_name === "mp3" ? rate <= 262000 : a.codec_name === "aac" && rate <= 262000, ext = a.codec_name === "mp3" && copy ? ".mp3" : ".m4a";
-  let cover, small;
-  if (pic) try {
-    const { default: sharp } = await import("sharp"), png = await run("ffmpeg", ["-v", "error", "-i", file, "-map", `0:${pic.index}`, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"], { encoding: "buffer" });
-    cover = await sharp(png).resize(800, 800, { fit: "cover" }).webp({ quality: 84 }).toBuffer();
-    small = await sharp(cover).resize(360).webp().toBuffer();
-  } catch { /* 没有能用的封面 */ }
-  const id = path.parse(vacant("public/music", naming(title, "song").slug, ext)).name;
-  return { kind: "song", file, from, id, name: id + ext, copy, cover, small, title: title.slice(0, 60), artist: artist.slice(0, 60), url: `${SITE}/#music/${id}` };
+  const base = path.basename(file, path.extname(file)), [, by, name] = base.match(/^(.+?)\s+-\s+(.+)$/) ?? [, "", base], mid = base.match(/^[A-Z][A-Z\d]{3}(\w{14})$/)?.[1]; // QQ 音乐的文件名是歌的编号
+  const code = mid || (/^\S+$/.test(base) && !/[\u3040-\u9fff]/.test(base) && base.replace(/\D/g, "").length > 5); // 一串乱码不当歌名
+  const p = { kind: "song", file, from, mid, seconds: +(a.duration || info.format.duration), album: tag.album ?? "", title: (tag.title || (code ? "" : name.trim())).slice(0, 60), artist: (tag.artist || (code ? "" : by.trim())).slice(0, 60) };
+  const old = json("src/songs.json", []).find(s => s.from === from);
+  if (old && fs.existsSync(at("public/music", old.file))) { // 传过的歌不重复传，但可以改名、换封面
+    const id = path.parse(old.file).name, pic = at("public/music", id + ".webp"), had = fs.existsSync(pic) ? await keep(fs.readFileSync(pic)) : "";
+    return { ...p, same: true, id, name: old.file, title: old.title, artist: old.artist, cover: had || await ownCover(file, info), had, url: `${SITE}/#music/${id}` };
+  }
+  const rate = +(a.bit_rate || info.format.bit_rate || 0), copy = a.codec_name === "mp3" ? rate <= 262000 : a.codec_name === "aac" && rate <= 262000;
+  return { ...p, copy, ext: a.codec_name === "mp3" && copy ? ".mp3" : ".m4a", cover: await ownCover(file, info), had: "" };
+}
+
+/** 歌自己带的封面：先看文件里面，再看旁边有没有同名的图或 cover.jpg */
+async function ownCover(file, info) {
+  const pics = info.streams.filter(s => s.codec_type === "video"), pic = pics.find(s => /front/i.test(s.tags?.comment ?? "")) ?? pics[0];
+  if (pic) try { return await keep(await run("ffmpeg", ["-v", "error", "-i", file, "-map", `0:${pic.index}`, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"], { encoding: "buffer" })); } catch { /* 封面是坏的 */ }
+  const dir = path.dirname(file), title = path.parse(file).name.toLowerCase(), near = fs.readdirSync(dir).filter(f => IMAGE.has(path.extname(f).toLowerCase())).map(f => [path.parse(f).name.toLowerCase(), f]);
+  const f = (near.find(([n]) => n === title) ?? near.find(([n]) => /^(cover|folder|front|albumart)$/.test(n)))?.[1];
+  try { return f ? await keep(fs.readFileSync(path.join(dir, f))) : ""; } catch { return ""; }
+}
+
+/** 去公开曲库里找封面 */
+async function lookup(p, title, artist) {
+  const r = await find({ title, artist, album: p.album, seconds: p.seconds, mid: p.mid }), list = [];
+  for (const c of r.list) list.push({ key: await keep(c.small, c.full), artist: c.artist, label: [c.album, c.artist].filter(Boolean).join("，"), sure: c.sure });
+  return { title: r.title, artist: r.artist, down: r.down, list };
+}
+
+/** 存成网站用的封面：正方形，最大 1000 像素 */
+async function sleeve(key) {
+  const { default: sharp } = await import("sharp"), { small, full } = art.get(key), buf = await full().catch(() => small), { width, height } = await sharp(buf).metadata(), n = Math.min(1000, width, height);
+  return sharp(buf).rotate().resize(n, n, { fit: "cover" }).webp({ quality: 86 }).toBuffer();
 }
 
 async function addSong(p) {
-  const songs = json("src/songs.json", []);
-  if (p.same) {
-    const s = songs.find(s => s.file === p.name);
-    if (s.title === p.title && s.artist === p.artist) return [];
-    Object.assign(s, { title: p.title, artist: p.artist });
-    save("src/songs.json", songs);
-    return ["src/songs.json"];
-  }
+  const songs = json("src/songs.json", []), paths = [];
   fs.mkdirSync(at("public/music"), { recursive: true });
-  const out = at("public/music", p.name), mp3 = p.name.endsWith(".mp3");
-  await run("ffmpeg", ["-y", "-v", "error", "-i", p.file, "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", ...(p.copy ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]), ...(mp3 ? ["-id3v2_version", "3"] : ["-movflags", "+faststart"]), "-metadata", `title=${p.title}`, "-metadata", `artist=${p.artist}`, out]);
-  if (fs.statSync(out).size > 95e6) { fs.rmSync(out); stop(`${p.title} 转完还是超过 95 MB，太长了，得先剪短。`); }
-  const paths = [`public/music/${p.name}`];
-  if (p.cover) { fs.writeFileSync(at("public/music", p.id + ".webp"), p.cover); paths.push(`public/music/${p.id}.webp`); }
-  save("src/songs.json", [...songs, { file: p.name, title: p.title, artist: p.artist, from: p.from }]);
-  return [...paths, "src/songs.json"];
+  if (!p.same) {
+    p.id = path.parse(vacant("public/music", naming(p.title, "song").slug, p.ext)).name;
+    Object.assign(p, { name: p.id + p.ext, url: `${SITE}/#music/${p.id}` });
+    const out = at("public/music", p.name), mp3 = p.ext === ".mp3";
+    await run("ffmpeg", ["-y", "-v", "error", "-i", p.file, "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", ...(p.copy ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]), ...(mp3 ? ["-id3v2_version", "3"] : ["-movflags", "+faststart"]), "-metadata", `title=${p.title}`, "-metadata", `artist=${p.artist}`, out]);
+    if (fs.statSync(out).size > 95e6) { fs.rmSync(out); stop(`${p.title} 转完还是超过 95 MB，太长了，得先剪短。`); }
+    paths.push(`public/music/${p.name}`);
+  }
+  if (p.cover !== p.had) { // 选了新封面，或者不要原来的了
+    const pic = at("public/music", p.id + ".webp");
+    if (p.cover) fs.writeFileSync(pic, await sleeve(p.cover)); else fs.rmSync(pic, { force: true });
+    paths.push(`public/music/${p.id}.webp`);
+  }
+  const old = songs.find(s => s.file === p.name);
+  p.renamed = p.same && (old.title !== p.title || old.artist !== p.artist);
+  if (p.renamed) Object.assign(old, { title: p.title, artist: p.artist });
+  if (!p.same) songs.push({ file: p.name, title: p.title, artist: p.artist, from: p.from });
+  if (p.renamed || !p.same) { save("src/songs.json", songs); paths.push("src/songs.json"); }
+  return paths;
 }
 
 // ---- 网页：整个放进 works，录一段预告，加一个频道
@@ -252,6 +284,7 @@ async function publish(plans, tell) {
     fs.mkdirSync(at("public/img"), { recursive: true });
     for (const p of fresh) { fs.writeFileSync(at("public/img", p.name), p.buf); paths.add(`public/img/${p.name}`); }
     const old = json("src/captions.json", {}), now = { ...old };
+    for (const p of pics) p.renamed = p.same && p.title !== (old[p.name] ?? "");
     for (const p of pics) if (p.title) now[p.name] = p.title; else delete now[p.name];
     if (JSON.stringify(old) !== JSON.stringify(now)) { save("src/captions.json", now); paths.add("src/captions.json"); }
   }
@@ -261,7 +294,8 @@ async function publish(plans, tell) {
   if (flag("--no-push")) return true;
   tell("正在上传");
   await git("add", "--", ...paths);
-  const added = songs.filter(p => !p.same), renamed = pics.length - fresh.length + songs.length - added.length, what = [fresh.length && `图库加 ${fresh.length} 张图`, added.length && `加 ${added.length} 首歌`, renamed && `改 ${renamed} 个名字`, ...pages.map(p => `加网页《${p.title}》`)].filter(Boolean).join("，");
+  const added = songs.filter(p => !p.same), renamed = [...pics, ...songs].filter(p => p.renamed), dressed = songs.filter(p => p.same && p.cover !== p.had);
+  const what = [fresh.length && `图库加 ${fresh.length} 张图`, added.length && `加 ${added.length} 首歌`, renamed.length && `改 ${renamed.length} 个名字`, dressed.length && `换 ${dressed.length} 张封面`, ...pages.map(p => `加网页《${p.title}》`)].filter(Boolean).join("，");
   await git("commit", "-m", `feat: ${what}`, "--", ...paths);
   for (let i = 0; ; i++) {
     try {
@@ -276,22 +310,54 @@ async function publish(plans, tell) {
   }
 }
 
-/** 等到新内容真的能打开：看网站上的文件，歌看音频本身 */
-async function online(p) {
-  const url = p.kind === "song" ? `${SITE}/music/${p.name}` : p.url;
-  let proxy = "";
+// ---- 等网站更新好
+const REPO = "Harukili0321/harukili0321.github.io", quickly = { timeout: 20000 };
+/** GitHub 这次发布走到哪了；查不到返回空 */
+async function deployment(sha, env) {
+  const api = `repos/${REPO}/actions/runs?head_sha=${sha}&per_page=1`;
+  for (const [cmd, ...a] of [["gh", "api", api], ["curl", "-sf", "-m", "10", ...(env.HTTPS_PROXY ? ["-x", env.HTTPS_PROXY] : []), `https://api.github.com/${api}`]]) try { return JSON.parse(await run(cmd, a, { env, ...quickly })).workflow_runs[0]; } catch { /* 换一种问法 */ }
+}
+/** 网站上写着自己是哪次提交发布的（build.txt），等到它是这一次或者更新的。GitHub 忙的时候要排几分钟队 */
+async function online(sha, tell = () => {}) {
+  let proxy = "", said;
   try { proxy = (await git("config", "--get", "http.proxy")).trim(); } catch { /* 没设代理 */ }
-  for (const t = Date.now(); Date.now() - t < 300000; await rest(4000)) {
-    try { if (await run("curl", ["-sI", "-m", "10", "-o", os.devNull, "-w", "%{http_code}", ...(proxy ? ["-x", proxy] : []), `${url}?${Date.now()}`]) === "200") return true; } catch { /* 再等等 */ }
+  const env = { ...process.env, ...(proxy && { HTTPS_PROXY: proxy }) };
+  for (let k = 0, t = Date.now(); Date.now() - t < 2700000; k++, await rest(5000)) {
+    try {
+      const v = (await run("curl", ["-sf", "-m", "10", ...(proxy ? ["-x", proxy] : []), `${SITE}/build.txt?${Date.now()}`], quickly)).trim();
+      if (v === sha || (/^[0-9a-f]{40}$/.test(v) && await git("merge-base", "--is-ancestor", sha, v).then(() => true, () => false))) return "ok";
+    } catch { /* 再等等 */ }
+    if (k % 6 !== 1) continue;
+    const d = await deployment(sha, env), now = d?.status === "completed" ? "" : d?.status === "in_progress" ? "正在更新网站" : d ? "GitHub 在排队" : "";
+    if (d?.conclusion === "failure") return "failed";
+    if (now && now !== said) tell(said = now);
   }
-  return false;
+  return "slow";
+}
+
+/** 小页面关掉以后，留一个看不见的进程等网站更新好，弹一条系统通知就退出 */
+function watch(sha, what, url) { spawn(process.execPath, [fileURLToPath(import.meta.url), "--watch", sha, what, url], { cwd: ROOT, detached: true, stdio: "ignore", windowsHide: true }).unref(); }
+async function notify(sha, what, url) {
+  const r = await online(sha), ok = r === "ok", text = ok ? `${what}上线了` : r === "failed" ? `${what}没发布成功，点开看原因` : `${what}还没更新好，GitHub 可能卡住了`, to = ok ? url : `https://github.com/${REPO}/actions`;
+  if (!windows) { if (process.platform === "darwin") await run("osascript", ["-e", `display notification ${JSON.stringify(text)} with title "个人网站"`]); return; }
+  const x = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), q = s => `'${s.replace(/'/g, "''")}'`, key = "HKCU:\\Software\\Classes\\AppUserModelId\\Harukili.Site";
+  const script = `if(!(Test-Path ${q(key)})){[void](New-Item ${q(key)} -Force)};Set-ItemProperty ${q(key)} DisplayName '个人网站';Set-ItemProperty ${q(key)} IconUri ${q(at("public", "favicon.ico"))}
+[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime];[void][Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]
+$x=New-Object Windows.Data.Xml.Dom.XmlDocument;$x.LoadXml(${q(`<toast activationType="protocol" launch="${x(to)}"><visual><binding template="ToastGeneric"><text>${x(text)}</text></binding></visual></toast>`)})
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Harukili.Site').Show((New-Object Windows.UI.Notifications.ToastNotification $x))`;
+  await run("powershell", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")]);
 }
 
 // ---- 右键“发送到”
 function menu(on) {
   const link = path.join(process.env.APPDATA, "Microsoft/Windows/SendTo/放到个人网站.lnk"), plain = path.join(os.tmpdir(), "add-to-site.lnk"); // 建快捷方式的接口认不全中文，先用英文名建好再改名
-  if (!on) { fs.rmSync(link, { force: true }); console.log("已从“发送到”里去掉。"); return; }
-  const q = s => `'${s.replace(/'/g, "''")}'`, script = `$s=(New-Object -ComObject WScript.Shell).CreateShortcut(${q(plain)});$s.TargetPath=${q(process.execPath)};$s.Arguments=${q(`"${at("tools", "add.mjs")}"`)};$s.WorkingDirectory=${q(ROOT)};$s.IconLocation=${q(at("public", "favicon.ico"))};$s.WindowStyle=7;$s.Save()`;
+  if (!on) {
+    fs.rmSync(link, { force: true });
+    try { execFileSync("reg", ["delete", "HKCU\\Software\\Classes\\AppUserModelId\\Harukili.Site", "/f"], { stdio: "ignore", windowsHide: true }); } catch { /* 没登记过通知 */ }
+    console.log("已从“发送到”里去掉。");
+    return;
+  }
+  const q = s => `'${s.replace(/'/g, "''")}'`, script = `$s=(New-Object -ComObject WScript.Shell).CreateShortcut(${q(plain)});$s.TargetPath=${q(path.join(process.env.SystemRoot, "System32", "conhost.exe"))};$s.Arguments=${q(`--headless "${process.execPath}" "${at("tools", "add.mjs")}"`)};$s.WorkingDirectory=${q(ROOT)};$s.IconLocation=${q(at("public", "favicon.ico"))};$s.Save()`; // 用 conhost 垫一层，就不会弹出黑窗口
   execFileSync("powershell", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { stdio: "ignore" });
   fs.copyFileSync(plain, link);
   fs.rmSync(plain, { force: true });
@@ -305,13 +371,23 @@ const PAGE = /* html */ `<!doctype html><html lang="zh-CN"><meta charset="utf-8"
 ::selection { background: #ff9fd0; color: #120b2e; }
 body { min-height: 100vh; padding: clamp(24px, 5vw, 64px) clamp(18px, 5vw, 72px) 130px; color: #f6f1ff; color-scheme: dark; font: 18px/1.5 "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   background: #0b0717 repeating-linear-gradient(90deg, rgb(185 168 255 / .05) 0 14px, transparent 14px 24px); }
-h1, button, .link a { font-family: "HK Display", "MiSans", "Microsoft YaHei UI", sans-serif; font-weight: 400; }
+h1, button { font-family: "HK Display", "MiSans", "Microsoft YaHei UI", sans-serif; font-weight: 400; }
 h1 { font-size: clamp(40px, 6vw, 72px); line-height: 1.05; margin-bottom: clamp(24px, 4vw, 48px); }
 main { display: grid; gap: 34px; max-width: 980px; }
 .item { display: grid; grid-template-columns: 220px 1fr 44px; gap: 26px; align-items: center; transition: opacity .2s; }
-.art { height: 165px; display: grid; place-items: center; }
+.art { height: 165px; display: grid; place-items: center start; }
 .art img { max-width: 100%; max-height: 165px; display: block; }
 .art b { width: 165px; height: 165px; display: grid; place-items: center; background: linear-gradient(135deg, #2a1c5e, #8d6cf0); font: 84px/1 "HK Display", sans-serif; }
+.seek > * { animation: seek .8s ease-in-out infinite alternate; }
+@keyframes seek { to { opacity: .4; } }
+.strip { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+.pick { width: 60px; height: 60px; padding: 0; border: 0; display: grid; place-items: center; background: #221a4a; color: #b9a8ff; cursor: pointer; opacity: .6; transition: opacity .15s; }
+.pick img, .pick b { width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; }
+.pick b { background: linear-gradient(135deg, #2a1c5e, #8d6cf0); color: #f6f1ff; font: 32px/1 "HK Display", sans-serif; }
+.pick svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
+.pick:hover, .pick:focus-visible { opacity: 1; }
+.pick[aria-pressed="true"] { opacity: 1; outline: 3px solid #ff9fd0; outline-offset: 2px; }
+.busy .strip, .done .strip { display: none; }
 .item input { display: block; width: 100%; padding: 8px 0 9px; border: 0; border-bottom: 2px solid #4b3d8f; border-radius: 0; background: none; color: inherit; font: 26px/1.3 "HK Display", "MiSans", "Microsoft YaHei UI", sans-serif; }
 .item input + input { margin-top: 10px; font-size: 21px; }
 .item input:focus { outline: 0; border-color: #ff9fd0; }
@@ -320,10 +396,6 @@ main { display: grid; gap: 34px; max-width: 980px; }
 .x { width: 44px; height: 44px; border: 0; background: none; color: #b9a8ff; cursor: pointer; }
 .x svg, .go svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
 .x:hover { color: #ff9fd0; }
-.link { display: none; margin-top: 14px; gap: 6px; }
-.done .link { display: flex; }
-.link button, .link a { height: 42px; padding: 0 20px; border: 0; display: grid; place-items: center; background: #221a4a; color: #f6f1ff; font-size: 20px; line-height: 1; text-decoration: none; cursor: pointer; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
-.link button:hover, .link a:hover { background: #3a2d7c; }
 footer { position: fixed; inset: auto 0 0; display: flex; align-items: center; gap: 24px; padding: 22px clamp(18px, 5vw, 72px); background: linear-gradient(to top, #0b0717 62%, rgb(11 7 23 / 0)); }
 #go { height: 60px; padding: 0 42px; border: 0; background: #b9a8ff; color: #120b2e; font-size: 29px; line-height: 1; cursor: pointer; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); transition: background .15s; }
 #go:hover { background: #ff9fd0; }
@@ -333,27 +405,95 @@ footer { position: fixed; inset: auto 0 0; display: flex; align-items: center; g
 .busy #say::after { content: "…"; }
 .failed #say { color: #ffb3a0; }
 :focus-visible { outline: 3px solid #ff9fd0; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .seek > * { animation: none; } }
 @media (max-width: 640px) { .item { grid-template-columns: 110px 1fr 36px; gap: 14px; } .art, .art b { height: 110px; } .art b { width: 110px; } .art img { max-height: 110px; } }
 </style><h1>放到个人网站</h1><main></main><footer><button id="go" type="button">公开发布</button><p id="say" role="status"></p></footer><script>
 const items = __ITEMS__, main = document.querySelector("main"), say = document.getElementById("say"), go = document.getElementById("go"), root = document.documentElement;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const svg = d => { const e = document.createElementNS("http://www.w3.org/2000/svg", "svg"); e.setAttribute("viewBox", "0 0 24 24"); e.innerHTML = '<path d="' + d + '"/>'; return e; };
 const rows = items.map((p, i) => {
-  const name = el("input", { value: p.title, placeholder: { image: "名字，可以留空", song: "歌名", page: "频道名" }[p.kind], maxLength: 60, autocomplete: "off" }), by = p.kind === "song" && el("input", { value: p.artist, placeholder: "歌手", maxLength: 60, autocomplete: "off" });
-  const x = el("button", { className: "x", type: "button", ariaLabel: "这个不发" }); x.innerHTML = '<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>';
-  const copy = el("button", { type: "button", textContent: "复制链接", onclick() { navigator.clipboard.writeText(p.url).then(() => { copy.textContent = "已复制"; setTimeout(() => { copy.textContent = "复制链接"; }, 1500); }); } });
-  const row = el("div", { className: "item" }, el("div", { className: "art" }, p.art ? el("img", { src: "art/" + i, alt: "" }) : el("b", { textContent: [...(p.title || "?")][0] })), el("div", {}, name, ...(by ? [by] : []), ...(p.warn ? [el("p", { className: "warn", textContent: p.warn })] : []), el("div", { className: "link" }, copy, el("a", { href: p.url, target: "_blank", rel: "noopener", textContent: "打开" }))), x);
-  x.onclick = () => { row.remove(); row.gone = true; if (rows.every(r => r.row.gone)) window.close(); };
-  main.append(row);
-  return { row, name, by };
+  const song = p.kind === "song", name = el("input", { value: p.title, placeholder: { image: "名字，可以留空", song: "歌名", page: "频道名" }[p.kind], required: song, maxLength: 60, autocomplete: "off" }), by = song && el("input", { value: p.artist, placeholder: "歌手", maxLength: 60, autocomplete: "off" });
+  const x = el("button", { className: "x", type: "button", ariaLabel: "这个不发" }, svg("m6 6 12 12M18 6 6 18")), warn = el("p", { className: "warn", textContent: p.warn, hidden: !p.warn });
+  const me = { name, by, cover: p.cover }, art = el("div", { className: "art" }), strip = el("div", { className: "strip" });
+  const face = key => key ? el("img", { src: "pic/" + key, alt: "" }) : el("b", { textContent: [...(name.value.trim() || "♪")][0] });
+  const paint = () => { art.replaceChildren(face(me.cover)); for (const b of strip.children) if (b.dataset.key !== undefined) b.setAttribute("aria-pressed", b.dataset.key === me.cover); };
+  me.row = el("div", { className: "item" }, art, el("div", {}, name, ...(song ? [by, strip] : []), warn), x);
+  x.onclick = () => { me.row.remove(); me.gone = true; if (rows.every(r => r.gone)) window.close(); };
+  main.append(me.row);
+  if (!song) { paint(); return me; }
+
+  // 封面：歌里带的、曲库里找到的、按歌名画的、自己选的，点哪张用哪张
+  let chosen = false, found = "", blank = !p.artist, turn = 0, timer, list = [];
+  const own = el("input", { type: "file", accept: "image/*", hidden: true }), mine = p.cover ? [{ key: p.cover, label: "现在的封面" }] : [];
+  const lay = () => {
+    const seen = new Set(), tile = (key, label, artist) => { const b = el("button", { type: "button", className: "pick", title: label, ariaLabel: label, onclick() { me.cover = key; chosen = true; if (blank && artist) by.value = artist; paint(); } }, face(key)); b.dataset.key = key; return b; };
+    strip.replaceChildren(...[...mine, ...list].filter(c => !seen.has(c.key) && seen.add(c.key)).map(c => tile(c.key, c.label, c.artist)), tile("", "不用图片"), el("button", { type: "button", className: "pick", title: "自己选一张", ariaLabel: "自己选一张", onclick: () => own.click() }, svg("M12 4v16M4 12h16")));
+    paint();
+  };
+  const search = () => {
+    const t = ++turn;
+    clearTimeout(timer);
+    timer = 0;
+    art.classList.add("seek");
+    return me.busy = fetch("find/" + i, { method: "POST", body: JSON.stringify({ title: name.value.trim(), artist: blank ? "" : by.value.trim() }) }).then(r => r.json()).then(r => {
+      if (t !== turn) return;
+      const top = r.list[0]?.sure ? r.list[0] : null;
+      list = r.list;
+      if (!name.value.trim() && r.title) name.value = r.title;
+      if (blank) by.value = top ? top.artist : r.artist || "";
+      if (!chosen && (!me.cover || me.cover === found)) me.cover = found = top ? top.key : "";
+      warn.hidden = !r.down;
+      warn.textContent = r.down ? "没连上曲库，封面要自己选" : "";
+      lay();
+    }).catch(() => {}).finally(() => { if (t === turn) { art.classList.remove("seek"); me.busy = null; } });
+  };
+  me.settle = () => timer ? search() : me.busy;
+  own.onchange = async () => {
+    const f = own.files[0];
+    own.value = "";
+    if (!f) return;
+    const r = await fetch("own", { method: "POST", body: f });
+    warn.hidden = r.ok;
+    if (!r.ok) { warn.textContent = "这张图打不开，换成 JPG 或 PNG"; return; }
+    me.cover = await r.text();
+    chosen = true;
+    mine.unshift({ key: me.cover, label: "自己选的" });
+    lay();
+  };
+  const typed = e => { if (e.isComposing) return; if (e.target === by) blank = !by.value.trim(); paint(); clearTimeout(timer); timer = setTimeout(search, 700); };
+  for (const b of [name, by]) { b.addEventListener("input", typed); b.addEventListener("compositionend", typed); }
+  lay();
+  if (!p.cover && (p.title || p.known)) search();
+  return me;
 });
-const boxes = () => [...document.querySelectorAll(".item input")];
-main.addEventListener("keydown", e => { if (e.key !== "Enter" || e.isComposing) return; const b = boxes(), n = b[b.indexOf(e.target) + 1]; if (n && !e.ctrlKey) { n.focus(); n.select(); } else go.click(); });
-go.onclick = () => fetch("go", { method: "POST", body: JSON.stringify(rows.map((r, i) => r.row.gone ? null : { i, title: r.name.value.trim(), artist: r.by ? r.by.value.trim() : "" }).filter(Boolean)) });
-boxes()[0]?.focus();
-boxes()[0]?.select();
+const boxes = () => [...document.querySelectorAll(".item input:not([type=file])")];
+main.addEventListener("keydown", e => { if (e.key !== "Enter" || e.isComposing || !e.target.matches("input")) return; const b = boxes(), n = b[b.indexOf(e.target) + 1]; if (n && !e.ctrlKey) { n.focus(); n.select(); } else go.click(); });
+go.onclick = async () => {
+  if (!boxes().every(b => b.reportValidity())) return;
+  const waiting = rows.filter(r => !r.gone && r.settle).map(r => r.settle()).filter(Boolean);
+  if (waiting.length) { // 封面还没找完就点了发布，等它一下
+    root.className = "busy";
+    say.textContent = "正在找封面";
+    await Promise.race([Promise.all(waiting), new Promise(r => setTimeout(r, 9000))]);
+  }
+  fetch("go", { method: "POST", body: JSON.stringify(rows.map((r, i) => r.gone ? null : { i, title: r.name.value.trim(), artist: r.by ? r.by.value.trim() : "", cover: r.cover }).filter(Boolean)) });
+};
+(boxes().find(b => b.required && !b.value) ?? boxes()[0])?.focus();
+document.activeElement.select?.();
 const feed = new EventSource("feed");
-feed.onmessage = e => { const s = JSON.parse(e.data); root.className = s.phase; say.textContent = s.text; for (const b of boxes()) b.readOnly = s.phase !== "form"; if (s.phase === "done") feed.close(); };
+feed.onmessage = e => {
+  const s = JSON.parse(e.data);
+  root.className = s.phase;
+  say.textContent = s.text;
+  for (const b of boxes()) b.readOnly = s.phase !== "form";
+  if (s.phase !== "done") return;
+  feed.close(); // 传完了：这一页自己关掉
+  setTimeout(() => { window.close(); setTimeout(() => { say.textContent = "已上传，这一页可以关了"; }, 400); }, 1400);
+};
 </script></html>`;
+
+/** 收下网页发来的内容，最多 60 MB */
+const body = q => new Promise((ok, no) => { const all = []; let n = 0; q.on("data", d => { n += d.length; if (n > 6e7) { q.destroy(); no(new Error("太大了")); } else all.push(d); }).on("end", () => ok(Buffer.concat(all))).on("error", no); });
 
 async function form(plans, trouble) {
   const key = crypto.randomBytes(12).toString("hex"), feeds = new Set();
@@ -372,12 +512,15 @@ async function form(plans, trouble) {
       clearTimeout(bye);
       q.on("close", () => { feeds.delete(s); if (!feeds.size && state.phase !== "busy") bye = setTimeout(() => decided(null), 2500); }); // 页面关掉就当取消
     } else if (what === "go" && q.method === "POST") {
-      let b = "";
-      q.on("data", d => { b += d; }).on("end", () => { s.writeHead(204).end(); if (state.phase === "form") decided(JSON.parse(b)); });
-    } else if (what === "art") give("image/webp", plans[+i]?.small ?? "");
+      body(q).then(b => { s.writeHead(204).end(); if (state.phase === "form") decided(JSON.parse(b)); });
+    } else if (what === "find" && q.method === "POST" && plans[+i]?.kind === "song") {
+      body(q).then(b => { const { title, artist } = JSON.parse(b); return lookup(plans[+i], title, artist); }).then(r => give("application/json", JSON.stringify(r)), () => s.writeHead(500).end());
+    } else if (what === "own" && q.method === "POST") {
+      body(q).then(keep).then(k => give("text/plain", k), () => s.writeHead(415).end());
+    } else if (what === "pic") { const a = art.get(i); if (a) give("image/webp", a.small); else s.writeHead(404).end(); }
     else if (what === "font") give("font/woff2", fs.readFileSync(at("public/fonts/display-full.woff2")));
     else if (what === "icon") give("image/svg+xml", fs.readFileSync(at("public/favicon.svg")));
-    else give("text/html; charset=utf-8", PAGE.replace("__ITEMS__", () => JSON.stringify(plans.map(p => ({ kind: p.kind, title: p.title, artist: p.artist ?? "", url: p.url, warn: p.warn ?? "", art: !!p.small }))).replace(/</g, "\\u003c")));
+    else give("text/html; charset=utf-8", PAGE.replace("__ITEMS__", () => JSON.stringify(plans.map(p => ({ kind: p.kind, title: p.title, artist: p.artist ?? "", warn: p.warn ?? "", cover: p.cover ?? "", known: !!p.mid }))).replace(/</g, "\\u003c")));
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${server.address().port}/${key}/`;
@@ -389,8 +532,9 @@ async function form(plans, trouble) {
 }
 
 async function main() {
-  const k = args.indexOf("--menu");
+  const k = args.indexOf("--menu"), w = args.indexOf("--watch");
   if (k >= 0) { menu(args[k + 1] !== "off"); return; }
+  if (w >= 0) { await notify(...args.slice(w + 1)); return; }
   const n = args.indexOf("--names"), names = n >= 0 ? args[n + 1].split("|") : [], inputs = args.filter((a, i) => !a.startsWith("--") && i !== (n >= 0 ? n + 1 : -1)).map(a => path.resolve(a));
   if (!inputs.length) stop("把图片、歌、html 文件或网页文件夹的路径写在后面，比如：node tools/add.mjs 照片.jpg");
   let plans = [];
@@ -418,18 +562,31 @@ async function main() {
   if (!quiet) {
     ui = await form(plans, skipped.length ? "跳过：" + skipped.join("；") : "");
     if (!ui.picked?.length) { console.log("没有发布。"); await ui.close(); return; }
-    plans = ui.picked.map(({ i, title, artist }) => Object.assign(plans[i], { title: title || (plans[i].kind === "image" ? "" : plans[i].title) }, plans[i].kind === "song" ? { artist } : {}));
+    plans = ui.picked.map(({ i, title, artist, cover }) => Object.assign(plans[i], { title: title || (plans[i].kind === "image" ? "" : plans[i].title) }, plans[i].kind === "song" ? { artist, cover: art.has(cover) ? cover : "" } : {}));
+  } else for (const p of plans.filter(p => p.kind === "song" && !p.cover)) { // 没人看着的时候，有把握才用
+    const r = await lookup(p, p.title, p.artist), top = r.list[0];
+    p.title ||= r.title;
+    p.artist ||= (top?.sure && top.artist) || r.artist || "";
+    if (top?.sure) p.cover = top.key;
+    console.log(`《${p.title}》的封面：${top?.sure ? top.label : r.down ? "没连上曲库" : "没找到"}`);
+    if (!p.title) stop(`${path.basename(p.file)} 里没写歌名，用 --names "歌名/歌手" 写上。`);
   }
   const tell = t => { console.log(t); ui?.tell("busy", t); };
   try {
-    const changed = await publish(plans, tell), links = plans.map(p => p.url);
-    if (ui && windows && !process.env.ADD_NO_OPEN) { const c = spawn("clip"); c.stdin.end(links.join("\r\n")); } // 弹页面的时候才动剪贴板
+    const changed = await publish(plans, tell), links = plans.map(p => p.url), trial = process.env.ADD_NO_OPEN;
     console.log(links.join("\n"));
     if (flag("--no-push")) { console.log("已放进仓库，还没提交。"); return; }
-    if (changed) tell("已上传，等网站更新");
-    const ok = !changed || await online(plans.find(p => !p.same) ?? plans[0]);
-    console.log(ok ? "已经上线。" : "还没更新好，过几分钟再打开看看。");
-    ui?.tell("done", ok ? "已经上线，链接在剪贴板里" : "传好了，网站过几分钟更新");
+    const sha = (await git("rev-parse", "HEAD")).trim(), [p] = plans, unit = { image: "张图", song: "首歌", page: "个网页" }[p.kind];
+    if (ui) { // 传完就收工：链接放进剪贴板，小页面自己关掉，上线了再弹通知
+      if (windows && !trial) { const c = spawn("clip", { windowsHide: true }); c.stdin.end(links.join("\r\n")); await new Promise(r => c.on("close", r)); }
+      ui.tell("done", changed ? "已上传，上线后会弹通知" : "和网站上的一样，没有要改的");
+      if (changed && !trial) watch(sha, plans.length === 1 ? (p.title ? `《${p.title}》` : `1 ${unit}`) : plans.every(q => q.kind === p.kind) ? `${plans.length} ${unit}` : `${plans.length} 样东西`, p.url);
+      await rest(600);
+      await ui.close();
+      return;
+    }
+    const r = changed ? await online(sha, t => console.log(t)) : "ok";
+    console.log({ ok: "已经上线。", failed: `GitHub 那边发布失败了，原因在 https://github.com/${REPO}/actions`, slow: "还没更新好，过一会儿再打开看看。" }[r]);
   } catch (e) {
     if (!ui) throw e;
     console.log(e.out || e.message);

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import back from "./tools/back.js";
+import fresh from "./tools/fresh.js";
 import gallery from "./tools/gallery.js";
 import music from "./tools/music.js";
 
@@ -28,7 +29,7 @@ const preload = {
 };
 
 export default defineConfig({
-  plugins: [works, gallery(), music(), back(), preload],
+  plugins: [works, gallery(), music(), back(), preload, fresh()],
   build: {
     target: "es2022",
     assetsInlineLimit: 0,
