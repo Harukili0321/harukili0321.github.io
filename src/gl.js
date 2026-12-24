@@ -58,6 +58,23 @@ vec3 fine(sampler2D t, vec2 uv, vec2 dx, vec2 dy) {
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 `;
 
+/** 停电以后（blackout.js）还照得到东西的光有几处：门锁、出口灯牌、掌机…… */
+export const GLOWS = 12;
+/** 灯全灭了还看得见的：手电、窗外漏进来的一点光、几盏有电池的小灯。平时 uCut 是 0，用它的地方先看这个，什么也不多算 */
+const CUT = /* glsl */ `
+uniform float uCut; uniform vec4 uTorch; uniform vec3 uGloom, uTint, uGlowCol[${GLOWS}]; uniform vec4 uGlowAt[${GLOWS}];   // uTorch：照向哪儿，多亮；uTint 是手电的颜色
+vec3 seen(vec3 c) { return pow(clamp(c, 0., .5), vec3(.6)); }   // 底图是亮着灯拍的，压平一点，当成东西本来的颜色
+/** 手电照到 p 有多亮 */
+float beam(vec3 p) {
+  vec3 d = p - vec3(${room.eye.map(v => v.toFixed(4)).join(", ")}); float L = length(d), c = dot(d, uTorch.xyz) / L;
+  return uTorch.w * (smoothstep(.958, .990, c) + .30 * smoothstep(.985, 1., c) + .09 * smoothstep(.78, 1., c)) * 1.7 / (.35 + .75 * L);
+}
+vec3 blackout(vec3 a, vec3 p, float sky) {
+  vec3 l = uGloom * (1. + uFlash * sky * 7.) + uTint * beam(p);
+  for (int i = 0; i < ${GLOWS}; i++) if (uGlowAt[i].w > 0.) { vec3 r = p - uGlowAt[i].xyz; l += uGlowCol[i] / (1. + dot(r, r) * uGlowAt[i].w); }
+  return a * l * uDim * uCut;
+}`;
+
 /** 几组光怎么叠：底图和现场画的书脊、摆设用同一套，换台、关灯、放歌时才会一起变 */
 export const LIT = /* glsl */ `
 uniform vec3 uTv, uGal, uPc, uA, uB, uC, uDay, uBeam; uniform float uTime, uNeon, uHolo, uFlash, uDim, uBeat, uRoom;
@@ -77,7 +94,7 @@ vec3 lit(vec3 base, vec3 tv, vec3 k, float gal, vec3 p, float sky) {
   k.r *= .75 / (1. + k.r * .13);   // 灯管本身很亮，压一压，牌子的底板才不会一片通红
   c += vec3(1., .012, .008) * k.r * uNeon + vec3(.10, .78, 1.) * k.g * uHolo + rgbAt(p) * k.b * uBeat;   // 放歌时机箱灯跟着鼓点
   return c * uDim + gal * uGal;    // 打开图库时屋里的灯压暗，只剩投影的光
-}`;
+}` + CUT;
 
 /** 画在底图里的东西晃起来（toys.js 的 bend 来填）：不动模型，只看每个方向现在该画什么。tOwn 红：它的轮廓；绿：挡在它前面的东西 */
 export const BENDS = 4;

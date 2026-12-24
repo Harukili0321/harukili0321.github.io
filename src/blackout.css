@@ -1,0 +1,94 @@
+/* 停电解谜（blackout.js）：原来的界面收起来，只剩一条物品栏 */
+.dark :is(header, #tools, main, #scrim) { opacity: 0 !important; }
+.dark :is(header, #tools, main, #scrim), .dark :is(header, #tools, main) * { visibility: hidden !important; pointer-events: none !important; }
+.woke :is(header, #tools, main) * { pointer-events: none !important; }   /* 刚离开的那半秒，别让多点的一下落到别的按钮上 */
+#blackout { position: fixed; inset: 0; z-index: 3; pointer-events: none; font: 25px/1 var(--display); --slot: 68px; }
+#blackout button { pointer-events: auto; }
+#blackout, #blackout *, .dark #photo { touch-action: none; }   /* 双指在纸上张开，别把整个网页放大了 */
+/* 拿着书的时候，用网站自己那一栏：书名、上一本、下一本、翻过来、放回去 */
+.dark.reading :is(#read, main) { opacity: 1 !important; }
+.dark.reading #read, .dark.reading #read * { visibility: visible !important; }
+.dark.reading #read .row, .dark.reading #read .row * { pointer-events: auto !important; }
+.dark.reading :is(#bag, #bag-name) { visibility: hidden; }
+
+#bag { position: absolute; z-index: 1; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); display: flex; gap: 7px; transform: translateX(-50%); transition: transform .5s cubic-bezier(.2, .9, .3, 1), opacity .4s; }
+#blackout.away #bag, #blackout.away #bag-quit { opacity: 0; transform: translate(-50%, 40px); }
+#blackout.away #bag-quit { transform: none; }
+#blackout.away button { pointer-events: none; }
+#bag button { position: relative; width: var(--slot); height: var(--slot); display: grid; place-items: center; }
+#bag button::before { content: ""; position: absolute; inset: 0; background: rgb(14 9 36 / .72); clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); transition: background .15s; }
+#bag button::after { content: ""; position: absolute; inset: 0 6px; border: 2px dashed rgb(150 128 255 / .55); transform: skewX(-10deg); }
+#bag .full::after { border-style: solid; border-color: rgb(150 128 255 / .35); }
+#bag .full:hover::before { background: #2b2160; }
+#bag .held::before { background: #5a45c0; }
+#bag .held::after { border-color: var(--pink); }
+#bag img { position: relative; z-index: 1; width: 82%; height: 82%; object-fit: contain; pointer-events: none; transition: transform .15s; }
+#bag .held img { transform: scale(1.1); }
+#bag img:not(.mark) { user-select: none; -webkit-user-drag: none; }
+#bag button { touch-action: none; }
+#bag button:disabled { pointer-events: none; }   /* 空格子不挡后面的东西 */
+/* 手电：没电池、关着、白光、紫外线。角上的月亮、太阳、星星是三档的记号 */
+#bag [data-lamp="none"] img, #bag [data-lamp="0"] img:not(.mark) { filter: brightness(.42) saturate(.6); }
+#bag [data-lamp="1"] img:not(.mark) { filter: drop-shadow(0 0 7px rgb(255 226 170 / .9)); }
+#bag [data-lamp="2"] img:not(.mark) { filter: hue-rotate(35deg) saturate(1.6) drop-shadow(0 0 8px rgb(140 70 255 / 1)); }
+#bag img.mark { position: absolute; z-index: 2; right: 7px; top: 4px; width: 21px; height: 21px; }
+#bag .empty { position: absolute; z-index: 2; right: 10px; top: 9px; width: 20px; height: 10px; border: 2px solid #ff7d8c; border-radius: 2px; }
+#bag .empty::after { content: ""; position: absolute; right: -5px; top: 1px; width: 2px; height: 4px; background: #ff7d8c; }
+#bag .new img { animation: bag-in .34s cubic-bezier(.2, 1.4, .4, 1); }
+#bag .no { animation: bag-no .3s; }
+#bag button:focus-visible { outline-offset: 2px; }
+@keyframes bag-in { from { transform: scale(.2); } }
+@keyframes bag-no { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+#bag-name { position: absolute; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); padding: 8px 22px 10px; background: rgb(18 11 46 / .93); color: var(--pale); white-space: nowrap; transform: translateX(-50%); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); opacity: 0; }
+#bag-name.on { animation: bag-name 2.2s; }
+#bag-paper.on + #bag-name { visibility: hidden; }
+@keyframes bag-name { 0%, 100% { opacity: 0; } 8%, 80% { opacity: 1; } }
+#bag-quit { position: absolute; z-index: 1; top: calc(var(--edge) + env(safe-area-inset-top)); right: calc(var(--edge) + env(safe-area-inset-right)); height: 48px; padding: 0 24px; background: rgb(34 26 74 / .8); color: var(--pale); font: 24px/1 var(--display); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); transition: background .15s, opacity .4s; }
+#bag-quit:hover { background: #3a2d7c; }
+.bag-ghost { position: fixed; z-index: 5; left: 0; top: 0; width: 68px; height: 68px; pointer-events: none; filter: drop-shadow(0 6px 12px rgb(0 0 0 / .6)); }
+.bag-fly { position: fixed; z-index: 4; left: 0; top: 0; width: 84px; height: 84px; pointer-events: none; }
+
+/* 拿起来看的纸 */
+#bag-paper { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(3 2 8 / .72); pointer-events: auto; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; }
+#bag-paper.on { opacity: 1; visibility: visible; }
+#bag-paper article { box-shadow: 0 24px 70px rgb(0 0 0 / .7); color: #2a2048; animation: paper .3s cubic-bezier(.2, 1, .3, 1); }
+@keyframes paper { from { transform: translateY(26px) rotate(-3deg); opacity: 0; } }
+.letter { width: min(560px, 100%); padding: 44px 46px 40px; background: #f1ecf8; font: 25px/1.8 "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif; transform: rotate(-1.2deg); cursor: pointer; }
+.letter p + p { margin-top: .5em; }
+.letter .from { text-align: right; }
+.two { display: grid; }
+.two > div { grid-area: 1 / 1; align-self: center; transition: opacity .16s; }
+.two .back img { width: 100%; display: block; }
+.two .back, .two.over .front { opacity: 0; }
+.two.over .back { opacity: 1; }
+.sticky { position: relative; width: min(400px, 84vw); aspect-ratio: 1; display: grid; place-items: center; background: linear-gradient(170deg, #ffdf7e, #f7c84f); transform: rotate(2deg); }
+.sticky .moon { position: absolute; right: 22px; bottom: 22px; width: 34px; fill: #3a2a6a; }
+.sticky .ghost { width: 88%; fill: none; stroke: #6dffa8; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0; filter: drop-shadow(0 0 5px rgb(90 255 160 / .8)); }
+.sticky .ghost g { fill: #6dffa8; stroke: none; }
+/* 手电关着，纸也是黑的；被照过的夜光漆亮二十来秒 */
+#blackout[data-lamp="0"] #bag-paper { background: rgb(3 2 8 / .94); }
+#blackout[data-lamp="0"] .letter { filter: brightness(.05); }
+#blackout[data-lamp="0"] .sticky { background: #0d0a07; }
+#blackout[data-lamp="0"] .sticky .moon { opacity: .1; }
+#blackout[data-lamp="0"] .sticky.hot .ghost { animation: ember 24s linear forwards; }
+#blackout[data-lamp="2"] .letter { background: #6a4bc0; color: #1a1038; }
+#blackout[data-lamp="2"] .sticky { background: linear-gradient(170deg, #7c4a9e, #5b3590); }
+@keyframes ember { 0% { opacity: 0; } 2% { opacity: 1; } 55% { opacity: .8; } 100% { opacity: 0; } }
+
+.dark #photo { bottom: calc(118px + env(safe-area-inset-bottom)); }   /* 让开物品栏 */
+@media (max-width: 700px) {
+  .dark #photo { bottom: calc(130px + env(safe-area-inset-bottom)); }
+  #blackout { --slot: min(56px, calc((100vw - 48px) / 6)); }
+  #bag { gap: 4px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  #bag-name { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .letter { padding: 30px 26px; font-size: 21px; }
+}
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  #blackout { --slot: 50px; }
+  .dark #photo { zoom: .62; bottom: 120px; }
+  #bag { bottom: 8px; }
+  #bag-name { bottom: 64px; }
+  .letter { padding: 24px 36px 20px; font-size: 19px; line-height: 1.6; }
+  .sticky { width: min(290px, 78vh); }
+}

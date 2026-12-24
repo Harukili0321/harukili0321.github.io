@@ -4,6 +4,7 @@
 输出: src/fonts.css，和 public/fonts/ 里的
     display.woff2         得意黑：页面上用到的字。一打开就下载，所以要小
     display-books.woff2   得意黑：书名和作者。鼠标指到书架才会下
+    display-dark.woff2    得意黑：停电解谜（src/blackout*.js）里才有的字。门锁连着按了几下才下
     display-full.woff2    得意黑全字库：写了新字又没重跑时，浏览器自动来这里取，不会缺字，只是多下载 1 MB
     song.woff2            思源宋体：书脊和封面上的字
     song-notes.woff2      思源宋体：封底介绍里其余的字，书架画完以后才下
@@ -74,9 +75,10 @@ def css(family, out, r):
     return f'@font-face {{ font-family: "{family}"; src: url("/fonts/{out}") format("woff2"); font-display: swap; unicode-range: {span}; }}'
 
 
-pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(ROOT / "src").rglob("*.js"), *(ROOT / f"src/{n}.json" for n in ("channels", "captions", "songs"))]
-text = "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
-used = {ord(c) for c in text if c.isprintable()} | set(range(0x20, 0x7F))
+DARK = sorted((ROOT / "src").glob("blackout*.js"))
+pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(p for p in (ROOT / "src").rglob("*.js") if p not in DARK), *(ROOT / f"src/{n}.json" for n in ("channels", "captions", "songs"))]
+read = lambda pages: "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
+used = {ord(c) for c in read(pages) if c.isprintable()} | set(range(0x20, 0x7F))
 
 need = {"song": "", "slim": "", "brush": "", "clean": ""}  # 每种字体要画哪些书名，和 src/shelf.js 里一致；作者都用宋体
 notes = "0123456789 年首次出版约，。、：；！？“”《》"
@@ -92,9 +94,10 @@ rules = []
 page = make("display", "HK Display", "display.woff2", used)
 books = make("display", "HK Display", "display-books.woff2", names - page)
 books -= page
+dark = make("display", "HK Display", "display-dark.woff2", {ord(c) for c in read(DARK) if c.isprintable()} - page - books)
 make("display", "HK Display", "display-full.woff2", None)
-gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *spans(page | books)], [*spans(page | books), [0x110000, 0]]) if b - a > 1]
-rules += [css("HK Display", "display.woff2", spans(page)), css("HK Display", "display-books.woff2", spans(books)), css("HK Display", "display-full.woff2", gaps)]
+gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *spans(page | books | dark)], [*spans(page | books | dark), [0x110000, 0]]) if b - a > 1]
+rules += [css("HK Display", "display.woff2", spans(page)), css("HK Display", "display-books.woff2", spans(books)), css("HK Display", "display-dark.woff2", spans(dark)), css("HK Display", "display-full.woff2", gaps)]
 song = make("song", "HK Song", "song.woff2", code(need["song"]) | set(range(0x20, 0x7F)))
 more = make("song", "HK Song", "song-notes.woff2", code(notes) - song) - song
 rules += [css("HK Song", "song.woff2", spans(song)), css("HK Song", "song-notes.woff2", spans(more))]

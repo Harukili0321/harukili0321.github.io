@@ -54,6 +54,7 @@ void main() {
   vec3 c = mix(vec3(.013, .010, .024), vec3(.24, .13, .50), smoothstep(.1, -.95, p.y));
   c = mix(c, vec3(.95, .88, 1.1), smoothstep(.30, .22, length(p - vec2(-.24, .34))) + smoothstep(.15, .09, length(p - vec2(.28, -.30))) * .7);
   o = vec4(dimmed(c, vec3(uRoom)) * uDim * a, a);
+  if (uCut > 0.) o.rgb += (blackout(c * .5 + vec3(.30, .95, .62) * smoothstep(.95, .1, length(p)), vW, 0.) + vec3(.05, .26, .14) * smoothstep(.95, .1, length(p)) * uCut) * a;   // 猫的眼睛在手电里会反光，黑里也看得见一点
 }`, { ...shared, uOpen: { value: 0 } }, { ...MIX, depthTest: false });
 // 地上发光的爪印：aAt 是位置和朝向，aBorn 是什么时候踩的
 const PRINTS = () => {
@@ -366,10 +367,23 @@ export class Toys {
   // ---- 点
   tap({ k, point, uv }) {
     const b = boxes[k], name = k.replace(/\d+$/, "");
+    if (this.pry(k)) return;
     this.nextIdle = this.t + 9;
     this.forget();
     this.nudge(k);
     TAPS[ALIAS[name] ?? name]?.call(this, { k, n: +k.match(/\d+$/)?.[0], point, uv, b, top: b && V3(b[0], b[1] + b[4], b[2]) });
+  }
+  /** 门锁连着按五下，它当成有人在撬：封锁，停电（blackout.js）。第三下就先把那边的代码取来，到时候不用等 */
+  pry(k) {
+    const now = performance.now();
+    this.pries = k === "lock" && now - this.pried < 1500 ? this.pries + 1 : +(k === "lock");
+    this.pried = now;
+    const load = () => import("./blackout.js");        // 从这里引，打包时才不会把 3D 主程序拆成两个文件
+    if (this.pries === 3) this.deeds.blackout(load, false);
+    if (this.pries < 5) return false;
+    this.pries = 0;
+    this.deeds.blackout(load, true);
+    return true;
   }
   later(ms, f) { setTimeout(f, ms); }
   /** 动作演完再打开图或频道。还没打开就点了别的，那就不打开了 */
@@ -451,11 +465,12 @@ export class Toys {
     }
 
     // 门垫上的字、雨、爪印
-    this.mat.fade(smoothstep(1 - stage.city.rain, .4, .9));
+    this.mat.fade(this.matOn ?? smoothstep(1 - stage.city.rain, .4, .9));
     this.mark.mesh.material.uniforms.uTime.value = t;
     this.mark.mesh.visible = t - Math.max(...this.mark.born.array) < 7;
 
     // 放歌时三个音箱偶尔飘出音符；玩偶睡着时冒 z；没人动的时候，看得见的东西自己动一下
+    if (this.quiet) { sparks.update(dt, px); return; }   // 停电的时候，没人碰就谁也不许动
     if (stage.player.playing && Math.random() < dt * 1.1) {
       const [x, y, z] = [boxes.speaker1, boxes.speaker2, room.speaker.m.slice(12)][Math.floor(Math.random() * 3)];
       sparks.burst("note", V3(x, y + .08, z), { v: [0, .14, 0], wide: .05, size: .032, life: 2, colors: NOTES, drag: .3, alpha: .8 });

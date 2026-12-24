@@ -1,0 +1,432 @@
+// 停电以后的黑屋子：断电和复原、手电、小灯、墨迹、凑近看、物品栏。谜题在 blackout.js
+import "./blackout.css";
+import * as THREE from "three";
+import room from "./room.json";
+import { sign } from "./blackout-art.js";
+import { canvas, FONT, GLOWS, picture } from "./gl.js";
+import { sky } from "./sky.js";
+import { at } from "./sun.js";
+
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
+export const V3 = (...a) => new THREE.Vector3(...a), EYE = V3(...room.eye), rest = ms => new Promise(r => setTimeout(r, ms)), art = k => `/blackout/${k}.webp`;
+export const NAMES = { torch: "手电筒", cells: "电池", letter: "物业通知", note: "便签", cable: "网线", fish: "小鱼干", ram: "内存条", star: "水晶星星", camera: "照相机", photo: "合照" };
+const DRAWN = Object.keys(NAMES).filter(k => k !== "photo");       // 合照是现拍的，没有图
+const CARDS = ["fish", "ram", "plush-open", "plush-happy", "torch", "paw"];
+const TREMBLE = [[0, 1], [.10, .2], [.22, .85], [.34, .08], [.62, .55], [.74, .04], [1.05, .30], [1.2, 0]];  // 断电那一下灯怎么抖：[第几秒, 多亮]
+const WHITE = [1, .93, .82], VIOLET = [.115, .035, .50];
+const SAVE = "blackout", VERSION = 2;               // 流程改了就加一，旧进度作废
+
+let kit = null;
+/** 先把图和字取来，第五下按完马上就能黑 */
+export const prepare = () => kit ??= Promise.all([
+  Promise.race([document.fonts.load(`40px ${FONT}`, Object.values(NAMES).join("") + "封锁户号停电时间解码无信"), rest(2500)]).catch(() => {}),
+  ...DRAWN.map(k => { const i = new Image(); i.src = art(k); return i.decode().then(() => [k, i]).catch(() => [k, null]); }),
+  ...CARDS.map(k => picture(art(k)).then(t => [k, t])),
+]).then(([, ...all]) => ({ images: Object.fromEntries(all.slice(0, DRAWN.length)), cards: Object.fromEntries(all.slice(DRAWN.length)) })).catch(e => { kit = null; throw e; });   // 没取到，下次再按时重来
+
+/** 手电三档的记号：关、白、紫。蜡笔画和门锁上也是这三个 */
+const MARKS = ["moon", "sun", "star"].map((k, i) => { const c = canvas(48, 48); sign(c.getContext("2d"), k, 24, 24, 20, ["#8d86b8", "#ffe7a8", "#b69bff"][i]); return c.toDataURL(); });
+
+export class Dark {
+  /** ask：要网页做的事，由 main.js 给。read(第几本) 抽一本书，reading() 正拿着书没有，shut() 把书放回去，paper(展开还是收起) 让手机的返回键能收起纸，photo(画布, 标题) 滑出一张拍立得，over() 结束 */
+  constructor({ stage, sound, player, ask }) {
+    Object.assign(this, { stage, sound, player, ask, toys: stage.toys, calm: stage.calm });
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(SAVE)); } catch { /* 读不出就从头来 */ }
+    if (old?.v !== VERSION) old = null;            // 谜题改过，以前的进度对不上了
+    this.bag = old?.bag ?? [];                     // 物品栏，按拿到的先后
+    this.got = old?.got ?? {};                     // 拿到过的
+    this.on = old?.on ?? {};                       // 走到哪一步了
+    this.spent = old?.spent ?? 0;                  // 之前几次一共停电多久
+    this.clock = old?.clock ?? null;               // 几点停的电
+    this.held = null;                              // 手里拿着哪件
+    this.level = { room: 1, pc: 1, net: 1 };       // 三层灯各亮几成，往 want 走。显示器自己管
+    this.want = { room: 0, pc: 0, net: 0 };
+    this.close = null;                             // 正凑近看着哪儿
+    this.lamp = 0; this.short = 0; this.beam = 0;  // 手电：0 关，1 白，2 紫；short 是接触不良，还要灭几秒
+    this.lampU = { ...stage.shared, uViolet: { value: 0 }, uDark: { value: 1 } };
+    this.glowing = [];                             // 夜光的印子：{ mesh, p, charge }
+    this.x = innerWidth / 2; this.y = innerHeight / 2; this.mouse = true; this.touched = 0;
+    this.flash = 0; this.t = 0;
+    this.jobs = new Set();
+  }
+
+  /** 记下走到哪儿了，离开或刷新以后还能接着来 */
+  save() { try { localStorage.setItem(SAVE, JSON.stringify({ v: VERSION, bag: this.bag, got: this.got, on: this.on, clock: this.clock, spent: this.spent + (performance.now() - this.began) / 1000 })); } catch { /* 不让存就算了 */ } }
+  forget() { try { localStorage.removeItem(SAVE); } catch { /* 同上 */ } }
+  /** 走过了一步 */
+  pass(k) { this.on[k] = true; this.save(); }
+
+  // ---- 开始和结束
+  async start() {
+    const { stage, toys, sound, player } = this, { monitor, city, props } = stage, kit = await prepare();
+    // 一进门就来按锁的，歌还没来得及响，也算本来要放
+    this.before = { sound: sound.on, song: player.playing || !player.touched && !player.audio.currentTime, neon: stage.neonOn, focus: stage.wantFocus, deck: stage.deck, rain: city.wantRain, open: toys.lock.open, air: toys.air.group.visible, dark: toys.wantDark, mode: props.mode, board: city.pass.u.tScreen.value, pump: props.pump.material.uniforms.tMap.value, bulbs: toys.bulbs.mode, flow: toys.bulbs.u.uMode.value, robot: toys.robot.on };
+    this.began = performance.now();
+    player.touched = true;                             // 还没来得及自动放的歌也别放了
+    this.group = new THREE.Group();
+    this.build(kit);
+    stage.scene.add(this.group);
+    this.group.updateMatrixWorld(true);
+    this.dress();
+    document.documentElement.classList.add("dark");
+    if (!sound.on) sound.toggle(true);
+
+    toys.quiet = true; toys.matOn = 0; toys.wantDark = 0; toys.awake = 0;
+    toys.lock.guest = (c, w, h) => this.paintLock(c, w, h);
+    toys.lock.draw();
+    sound.buzz();
+    stage.unzoom();
+    stage.look.stop();
+    this.dying(player);
+    await rest(this.calm ? 200 : 520);
+    if (this.gone) return;
+
+    stage.fixed = sky(at(-40, true)); stage.skyAt = 0;   // 白天按的也一样：灯灭的同时，天也黑了
+    stage.neonOn = false; stage.wantFocus = 0;
+    city.wantRain = 1;
+    monitor.rest(true); monitor.guest = this.desk; monitor.cut = true;
+    props.mode = 0; props.says = "--:--"; props.tick();
+    stage.most = innerWidth < innerHeight ? 7 : 5;       // 找书要看得清书脊
+    this.spark = this.calm ? null : 0;                   // 灯抖着灭掉
+    sound.sweep(1500, 60, 1.7, .30, .7, "lowpass");
+    sound.thud();
+    this.resume();                                       // 上次走过的步子，直接摆成走过的样子
+    stage.rule = (t, dt) => this.rule(t, dt);
+    await rest(2100);
+    this.ui.classList.remove("away");
+  }
+
+  /** 正放着的歌越转越慢，停下来 */
+  async dying({ audio, playing }) {
+    if (!playing) return;
+    audio.preservesPitch = false;
+    for (let i = 0; i < 24 && !this.gone; i++) { audio.playbackRate = lerp(1, .22, i / 23); await rest(55); }
+    if (!this.gone) audio.pause();
+    audio.playbackRate = 1; audio.preservesPitch = true;
+  }
+  async revive({ audio }) {
+    audio.preservesPitch = false; audio.playbackRate = .4;
+    this.player.play();
+    for (let i = 0; i < 20; i++) { audio.playbackRate = lerp(.4, 1, i / 19); await rest(55); }
+    audio.playbackRate = 1; audio.preservesPitch = true;
+  }
+
+  /** 全部恢复原样。中途离开也走这里 */
+  stop(closing) {
+    if (this.gone) return;
+    if (!closing && this.ui) this.fold();
+    this.gone = true;
+    if (!this.before) { this.ask.over(); return; }   // 图没取到，还没开始
+    if (!this.on.done) this.save();
+    for (const j of this.jobs) clearTimeout(j);
+    const { stage, toys, before: b, sound } = this, { monitor, city, props } = stage, s = stage.shared;
+    this.hum(false);
+    stage.most = 3; stage.rule = null; stage.fixed = null; stage.skyAt = 0; stage.deck = b.deck;
+    stage.neonOn = b.neon; stage.wantFocus = b.focus; stage.unzoom();
+    s.uCut.value = s.uKeep.value = 0; s.uTorch.value.w = 0;
+    for (const v of s.uGlowAt.value) v.w = 0;
+    monitor.guest = null; monitor.cut = false; monitor.dirty = true; monitor.rest(false);
+    city.pass.u.tScreen.value = b.board; city.pass.u.uBoardOn.value = 1; city.wantRain = b.rain;
+    props.mains = 1; props.says = null; props.still = false; props.mode = b.mode; props.tick();
+    props.pump.material.uniforms.tMap.value = b.pump;
+    toys.lock.guest = null; toys.lock.open = this.on.done || b.open; toys.lock.draw();
+    toys.quiet = false; toys.matOn = undefined; toys.wantDark = b.dark; toys.nextIdle = toys.t + 9; toys.awake = 0;
+    toys.rack.visible = true; toys.air.group.visible = b.air; toys.bulbs.mode = b.bulbs; toys.bulbs.u.uMode.value = b.flow;
+    if (toys.tablet) toys.tablet.mesh.visible = true;
+    if (!this.on.done) stage.neko.back();                // 走完了的，她要等一会儿才进门，见 win()
+    if (!b.rain) toys.mat.say("雨停了", 230, "#8d7dff");
+    toys.acts.forEach((a, k) => { if (a.dur === Infinity) { s.uBendA.value[a.i].w = 0; toys.acts.delete(k); } });
+    Object.assign(toys.robot, { on: b.robot, hold: false, pace: undefined, s: 0, v: 0, at: undefined });
+    stage.dial.draw(stage.guide.index);
+    stage.guide.mesh.visible = stage.holo.group.visible = stage.gallery.group.visible = true;
+    if (stage.shelf) { stage.shelf.wants.fill(0); for (const f of stage.shelf.flying) stage.shelf.wants[f.slot.i] = -1; }
+    if (!b.sound) sound.toggle(false);
+    stage.scene.remove(this.group);
+    this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+    for (const [k, f, o, who = window] of this.ears) who.removeEventListener(k, f, o);
+    this.ui.remove();
+    const { classList } = document.documentElement;
+    classList.replace("dark", "woke"); setTimeout(() => classList.remove("woke"), 600);
+    if (b.song && !this.on.done) this.player.play();
+    this.ask.over();
+  }
+
+  later(ms, f) { const j = setTimeout(() => { this.jobs.delete(j); f(); }, ms); this.jobs.add(j); }
+
+  // ---- 光
+  /** 手电现在真的亮着哪一档 */
+  get shining() { return this.on.torch && this.short <= 0 ? this.lamp : 0; }
+  /** 换档：白 → 紫（装了水晶星星才有）→ 关 */
+  flick() {
+    this.sound.snap();
+    if (!this.on.torch || this.given) return;
+    this.lamp = this.on.star ? [1, 2, 0][this.lamp] : +!this.lamp;
+    this.fill();
+  }
+  /** 手电照到 p 有多亮，和 gl.js 的 beam 一样 */
+  shine(p) {
+    const T = this.stage.shared.uTorch.value, d = p.clone().sub(EYE), L = d.length(), c = (d.x * T.x + d.y * T.y + d.z * T.z) / L;
+    return this.beam * (smoothstep(c, .958, .990) + .30 * smoothstep(c, .985, 1)) * 1.7 / (.35 + .75 * L);
+  }
+  /** 一盏小灯：位置、照多远（越大越近）、颜色、亮度 */
+  glow(p, spread, [r, g, b], k = 1) {
+    const s = this.stage.shared, i = this.lights++;
+    if (i >= GLOWS) return;
+    s.uGlowAt.value[i].set(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2], k > .001 ? spread : 0);
+    s.uGlowCol.value[i].set(r * k, g * k, b * k);
+  }
+  /** 黑里这个地方看不看得见 */
+  lit(p) {
+    if (this.shining && this.beam > .3 || this.level.room > .5) return true;
+    const { uGlowAt: A, uGlowCol: C } = this.stage.shared;
+    let sum = 0;
+    A.value.forEach((a, i) => { if (a.w > 0) sum += (C.value[i].x + C.value[i].y * 1.4 + C.value[i].z * .8) / (1 + ((p.x - a.x) ** 2 + (p.y - a.y) ** 2 + (p.z - a.z) ** 2) * a.w); });
+    return sum > .10;
+  }
+
+  /** 每一帧：哪些亮，哪些灭 */
+  rule(t, dt) {
+    const { stage, toys, level: v, want } = this, s = stage.shared, { props, guide, dial, holo, gallery } = stage;
+    this.t += dt;
+    if (this.spark !== null && this.spark !== undefined) {
+      this.spark += dt;
+      v.room = TREMBLE.findLast(k => k[0] <= this.spark)[1];
+      v.pc = v.net = v.room;
+      if (this.spark > 1.25) this.spark = null;
+    } else for (const k in v) v[k] += clamp(want[k] - v[k], -dt / .25, dt / (k === "room" ? 1.6 : .7));
+    if (v.room < .1) stage.neko.out = true;             // 灯一闪，猫娘不见了
+    if (this.peek && !stage.zoomed) this.peek = false;
+    s.uCut.value = 1 - v.room;
+    s.uRoom.value *= v.room;
+    s.uBeat.value *= v.pc;
+    s.uGal.value.multiplyScalar(v.room);
+    s.uHolo.value *= v.net;
+    holo.group.visible = v.net > .02;
+    gallery.group.visible = v.room > .5;
+    guide.mesh.material.uniforms.uLevel.value = guide.level * v.net;
+    guide.mesh.visible = v.net > .02;
+    dial.mesh.material.uniforms.uLevel.value = dial.level * v.pc;
+    props.mains = v.pc;
+    toys.rack.visible = v.pc > .5;
+    if (v.room < .5) toys.air.group.visible = false;
+    stage.deck = { left: 0, low: innerHeight > innerWidth ? .1 : clamp(104 / innerHeight, .1, .2) };   // 显示器让开底下的物品栏
+
+    // 手电照着鼠标；手机上照着画面正中，点哪儿就往哪儿晃一下。凑近看着什么的时候，稳稳照在它上面
+    if (this.close === "screen") { if (stage.away < .3) this.sat = true; else if (this.sat && stage.away > .75 && !this.busy) this.away(); } else this.sat = false;   // 坐着的时候拖着转开了，就算站起来
+    if (this.deep !== this.wasDeep) { this.wasDeep = this.deep; if (!this.deep) this.backed = performance.now(); this.quit.textContent = this.deep ? "返回" : "离开"; }
+    const near = this.close && this.close !== "screen", still = !near && (this.mouse || performance.now() - this.touched < 900), X = still ? this.x : innerWidth / 2, Y = still ? this.y : innerHeight * (near ? .5 : .46);
+    const T = s.uTorch.value, d = this.toward(X, Y), k = 1 - Math.exp(-dt * 13), on = this.shining;
+    this.short = Math.max(0, this.short - dt);
+    if (on !== this.shone) { this.shone = on; this.ui.dataset.lamp = on; this.fill(); if (on) this.paper.querySelector(".sticky")?.classList.add("hot"); }
+    this.beam += ((on ? 1 : 0) - this.beam) * (1 - Math.exp(-dt * (on ? 12 : 26)));
+    d.lerp(V3(T.x, T.y, T.z), 1 - k).normalize();
+    T.set(d.x, d.y, d.z, this.beam * (.97 + .03 * Math.sin(this.t * 41)) * (this.ask.reading() ? .5 : 1));
+    if (on) s.uTint.value.lerp(V3(...(on === 2 ? VIOLET : WHITE)), 1 - Math.exp(-dt * 16));
+    this.lampU.uViolet.value = s.uTint.value.x < .5 ? 1 : 0;
+    this.lampU.uDark.value = 1 - smoothstep(this.beam, 0, .12);
+
+    // 相机的闪光灯
+    this.flash = Math.max(0, this.flash - dt / .85);
+    const f = this.flash > .82 ? (1 - this.flash) / .18 : smoothstep(this.flash, 0, .82);
+    s.uGloom.value.set(.0016 + f * .75, .0026 + f * .78, .0050 + f * .90);
+
+    // 夜光：照着的时候攒，攒满能亮二十多秒
+    for (const g of this.glowing) {
+      if (!g.mesh.visible && !g.always) continue;
+      g.charge = clamp(g.charge + (this.shine(g.p) > .10 ? dt * 3.2 : -dt / 25), 0, 1);
+      g.mesh.material.uniforms.uCharge.value = smoothstep(g.charge, 0, .55);
+    }
+    this.lights = 0;
+    this.tell(t, dt, d);
+    for (let i = this.lights; i < GLOWS; i++) s.uGlowAt.value[i].w = 0;
+    toys.nextIdle = Infinity;
+  }
+
+  toward(x, y) { const { ray, camera } = this.stage; ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera); return ray.ray.direction.clone(); }
+  /** 世界坐标在屏幕上的哪儿；在背后的返回 null */
+  screen(p) { const q = V3(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2]).project(this.stage.camera); return q.z > 1 ? null : { x: (q.x + 1) / 2 * innerWidth, y: (1 - q.y) / 2 * innerHeight, nx: q.x, ny: q.y }; }
+  inView(p, edge = 1) { const q = this.screen(p); return !!q && Math.abs(q.nx) < edge && Math.abs(q.ny) < edge; }
+  /** 转过去看一眼 */
+  face(p) { const d = V3(p.x ?? p[0], p.y ?? p[1], p.z ?? p[2]).sub(EYE); this.stage.look.face(Math.atan2(d.x, -d.z), clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -.85, .6)); }
+
+  // ---- 凑近看
+  lean(what) {
+    const { stage } = this, a = innerWidth / innerHeight, H = a >= 1 ? Math.min(.97, 2.1 / a) * 1.10 : Math.min(2, .93 / a) * .92;
+    if (this.close !== what) this.sound.click();
+    this.close = what;
+    if (what === "screen") { stage.wantFocus = 1; stage.unzoom(); stage.look.face(0); return; }
+    const [p, w, h] = this.view(what, a < 1), far = p.distanceTo(EYE);
+    stage.wantFocus = 0;
+    stage.lean(p.toArray(), Math.min((a >= 1 ? .60 : .92) * H * a * far / w, (innerHeight < 520 ? .76 : .60) * H * far / h));
+  }
+  /** 退回来 */
+  away() { if (!this.close) return; this.backed = performance.now(); if (this.close === "screen") this.stage.wantFocus = 0; const was = this.close; this.close = null; this.stage.unzoom(); this.left(was); }
+  /** 正拿着书、展开着纸，或者凑近看着什么：右上角的按钮是“返回”，平时是“离开” */
+  get deep() { return this.ask.reading() || this.paper.classList.contains("on") || !!this.close || !!this.peek; }
+  get powered() { return this.level.pc > .5; }
+  leave() {
+    if (performance.now() - (this.backed ?? -9e9) < 700) return;     // 连点两下别直接离开了
+    if (!this.deep) { this.stop(); return; }
+    if (this.busy) return;
+    this.backed = performance.now();
+    if (this.paper.classList.contains("on")) this.fold(); else if (this.ask.reading()) this.ask.shut(); else { this.sound.click(); if (this.close) this.away(); else this.stage.unzoom(); }
+  }
+  /** 开始拖着转身了 */
+  drag() { if (this.close && this.close !== "screen") this.away(); }
+
+  // ---- 指着和点
+  pick(x, y) {
+    if (this.ask.reading()) return null;
+    this.toward(x, y);
+    const { ray } = this.stage, all = this.targets().filter(t => t[1]?.visible), own = all.flatMap(([name, m]) => ray.intersectObject(m, false).slice(0, 1).map(h => ({ name, uv: h.uv, far: h.distance, point: h.point }))).sort((a, b) => a.far - b.far)[0] ?? this.almost(all, x, y);
+    const h = own ?? this.stage.pick(x, y);
+    if (!h || h.name === "card") return null;
+    if (h.name === "toy" && this.vanished(h.k)) return { name: "dark", point: h.point };   // 已经不在那儿了
+    const p = h.point ?? (h.name === "book" ? this.stage.shelf.book(h.i).p : null);
+    return !this.shines(h) && (p && !this.lit(p) || !this.shining && ["letter", "code", "book"].includes(h.name)) ? { name: "dark", point: p } : h;
+  }
+  /** 点在小东西旁边一点点：手指比鼠标多让一些 */
+  almost(all, x, y) {
+    let best = null, far = this.mouse ? 8 : 24;
+    for (const [name, m] of all) {
+      const p = this.tiny.includes(name) && m.getWorldPosition(V3()), q = p && this.screen(p), d = q ? Math.hypot(q.x - x, q.y - y) : far;
+      if (d < far) { far = d; best = { name, point: p }; }
+    }
+    return best;
+  }
+  kind(h) { return h.name === "toy" ? h.k.replace(/\d+$/, "") : h.name; }
+  hover(hit) {
+    const own = !!hit && this.targets().some(([n]) => n === hit.name), can = this.stage.hover(!hit || hit.name === "dark" || own && hit.name !== "lock" ? null : own ? { name: "toy", k: "lock" } : hit);
+    this.aimed(hit);
+    return !!hit && hit.name !== "dark" && (own || !!can && !["neon", "guide"].includes(hit.name));
+  }
+
+  /** 真键盘。用掉了返回 true */
+  key(e) {
+    const k = e.key;
+    if (k === " " && this.on.torch) { if (!e.repeat) this.flick(); return true; }
+    if (this.busy) return false;
+    if (k === "Escape") {
+      if (this.paper.classList.contains("on")) this.fold();
+      else if (this.close === "screen" && this.desk.key(e)) return true;
+      else if (this.close) this.away(); else if (this.stage.zoomed) this.stage.unzoom(); else this.hold(null);
+      return true;
+    }
+    return this.typed(e);
+  }
+
+  // ---- 物品栏
+  dress() {
+    const ui = this.ui = Object.assign(document.createElement("div"), { id: "blackout", className: "away" });
+    ui.innerHTML = `<button id="bag-quit" type="button">离开</button><div id="bag-paper"></div><p id="bag-name" role="status"></p><div id="bag" role="toolbar" aria-label="物品栏"></div>`;
+    document.body.append(ui);
+    [this.quit, this.label, this.bar, this.paper] = ["bag-quit", "bag-name", "bag", "bag-paper"].map(id => ui.querySelector("#" + id));
+    this.quit.addEventListener("click", () => this.leave());
+    this.paper.addEventListener("click", e => { if (e.target.closest("article") && this.flipPaper) this.flipPaper(); else this.fold(); });
+    this.bar.addEventListener("pointerdown", e => this.grab(e));
+    const aim = e => { if (ui.contains(e.target) && !this.carry) return; this.mouse = e.pointerType !== "touch"; this.x = e.clientX; this.y = e.clientY; this.touched = performance.now(); };
+    this.ears = [["pointermove", aim, { passive: true }], ["pointerdown", aim, { passive: true, capture: true }], ["pagehide", () => this.stop(true)], ["resize", () => { if (this.close) setTimeout(() => { if (this.close && !this.gone) this.lean(this.close); }, 80); }], ...[this.stage.renderer.domElement, ui].map(o => ["contextmenu", e => { e.preventDefault(); if (this.on.torch) this.flick(); }, undefined, o]), ["wheel", e => e.preventDefault(), { passive: false }, ui]];
+    for (const [k, f, o, who = window] of this.ears) who.addEventListener(k, f, o);
+    this.fill();
+  }
+
+  fill(fresh) {
+    const n = Math.max(5, this.bag.length);
+    this.bar.replaceChildren(...[...Array(n)].map((_, i) => {
+      const k = this.bag[i], b = Object.assign(document.createElement("button"), { type: "button", ariaLabel: k ? NAMES[k] : "空", disabled: !k });
+      if (!k) return b;
+      b.className = "full" + (k === this.held ? " held" : "") + (k === fresh ? " new" : "");
+      b.dataset.k = k;
+      b.append(Object.assign(new Image(), { src: k === "photo" ? this.photoUrl ?? "" : art(k), alt: "", draggable: false }));
+      if (k === "torch") { b.dataset.lamp = this.on.torch ? this.shining : "none"; b.append(this.on.torch ? Object.assign(new Image(), { className: "mark", src: MARKS[this.shining], alt: "" }) : Object.assign(document.createElement("i"), { className: "empty" })); }
+      b.addEventListener("click", () => { if (!this.dragged) this.choose(k); });
+      return b;
+    }));
+    if (this.held === this.named) return;
+    this.named = this.held;
+    this.label.classList.remove("on");               // 刚拿到手里时亮两秒名字，再久会挡住后面的东西
+    if (!this.held || this.held === "torch") return;
+    this.label.textContent = NAMES[this.held];
+    void this.label.offsetWidth;
+    this.label.classList.add("on");
+  }
+  hold(k) { if (this.held === k) return; this.held = k; this.fill(); }
+
+  /** 从物品栏里拖出来，松在哪儿就用在哪儿 */
+  grab(e) {
+    const k = e.target.closest?.(".full")?.dataset.k;
+    this.dragged = false;
+    if (!k || this.busy || e.button) return;
+    const x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+    let ghost = null;
+    const move = m => {
+      if (m.pointerId !== id) return;
+      if (!ghost && Math.hypot(m.clientX - x0, m.clientY - y0) > 10) { ghost = Object.assign(new Image(), { src: k === "photo" ? this.photoUrl : art(k), className: "bag-ghost", alt: "" }); this.ui.append(ghost); this.carry = k; this.dragged = true; }
+      if (ghost) ghost.style.transform = `translate(${m.clientX - 34}px, ${m.clientY - 34}px)`;
+    }, drop = m => {
+      if (m.pointerId !== id) return;
+      for (const [n, f] of [["pointermove", move], ["pointerup", drop], ["pointercancel", drop]]) removeEventListener(n, f, true);
+      if (!ghost) return;
+      ghost.remove(); this.carry = null;
+      if (m.type === "pointercancel" || this.busy) return;
+      const on = document.elementFromPoint(m.clientX, m.clientY), slot = on?.closest?.("#bag .full")?.dataset.k;
+      if (slot && slot !== k) { this.hold(k); this.choose(slot); return; }
+      if (on !== this.stage.renderer.domElement) return;
+      this.hold(k);
+      this.tap(this.pick(m.clientX, m.clientY), true);
+    };
+    for (const [n, f] of [["pointermove", move], ["pointerup", drop], ["pointercancel", drop]]) addEventListener(n, f, true);
+  }
+
+  /** 拿到一样东西：从原来的地方飞进物品栏 */
+  take(k, from) {
+    if (this.got[k]) return;
+    this.got[k] = true;
+    const p = from && this.screen(from) || { x: innerWidth / 2, y: innerHeight / 2 }, fly = Object.assign(new Image(), { src: k === "photo" ? this.photoUrl : art(k), className: "bag-fly", alt: "" });
+    this.ui.append(fly);
+    this.bag.push(k);
+    this.save();
+    this.fill();
+    const slot = this.bar.querySelector(`[data-k="${k}"]`), r = slot.getBoundingClientRect(), img = slot.firstElementChild, put = (x, y, s) => `translate(${x - 42}px, ${y - 42}px) scale(${s})`;
+    img.style.visibility = "hidden";
+    this.sound.pop();
+    const go = fly.animate([{ transform: put(p.x, p.y, .3), opacity: 0 }, { transform: put(p.x, p.y - 46, 1.15), opacity: 1, offset: .35 }, { transform: put(p.x, p.y - 46, 1.15), offset: .6 }, { transform: put(r.x + r.width / 2, r.y + r.height / 2, .62) }], { duration: this.calm ? 300 : 900, easing: "ease-in-out" });
+    go.finished.catch(() => {}).then(() => { fly.remove(); if (this.gone) return; const now = this.bar.querySelector(`[data-k="${k}"] img`); if (now) now.style.visibility = ""; this.sound.tick(); });
+  }
+  drop(k) { this.bag = this.bag.filter(b => b !== k); if (this.held === k) this.held = null; this.save(); this.fill(); }
+  /** 用不上：晃一下 */
+  refuse() { const b = this.bar.querySelector(".held"); this.sound.thud(); if (b) { b.classList.remove("no"); void b.offsetWidth; b.classList.add("no"); } }
+
+  /** 展开一张纸。back 是背面，点纸就翻过来 */
+  unfold(html, flip) {
+    this.ask.paper(true);
+    this.paper.innerHTML = html;
+    this.flipPaper = flip ? () => { this.paper.firstElementChild.classList.toggle("over"); this.sound.page(); } : null;
+    this.paper.classList.add("on");
+    this.sound.page();
+  }
+  fold() { if (!this.paper.classList.contains("on")) return; this.paper.classList.remove("on"); this.ask.paper(false); }
+
+  // ---- 机器人的嗡嗡声：在哪边就从哪边传来
+  hum(on) {
+    const { ctx, out } = this.sound;
+    if (!on) { const h = this.motor; if (h) { h.gain.gain.setTargetAtTime(0, ctx.currentTime, .2); setTimeout(() => { h.a.stop(); h.b.stop(); }, 900); this.motor = null; } return; }
+    if (!ctx || this.motor) return;
+    const a = ctx.createOscillator(), b = ctx.createBufferSource(), low = ctx.createBiquadFilter(), band = ctx.createBiquadFilter(), g2 = ctx.createGain(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
+    a.type = "sawtooth"; a.frequency.value = 88; low.type = "lowpass"; low.frequency.value = 260;
+    b.buffer = this.sound.noise; b.loop = true; band.type = "bandpass"; band.frequency.value = 780; band.Q.value = 1.4; g2.gain.value = .5;
+    gain.gain.value = 0;
+    a.connect(low).connect(gain); b.connect(band).connect(g2).connect(gain);
+    gain.connect(pan).connect(out);
+    a.start(); b.start();
+    this.motor = { a, b, gain, pan };
+  }
+  follow(p) {
+    const h = this.motor;
+    if (!h) return;
+    const d = p.clone().sub(EYE), side = Math.sin(Math.atan2(d.x, -d.z) - this.stage.look.heading), now = this.sound.ctx.currentTime;
+    h.pan.pan.setTargetAtTime(clamp(side, -.95, .95), now, .08);
+    h.gain.gain.setTargetAtTime(this.toys.robot.hold ? 0 : .055 / (.6 + d.setY(0).length() * .5), now, .15);
+  }
+}

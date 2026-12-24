@@ -189,6 +189,7 @@ export class Neko {
     this.temper = new Temper(this);              // 对来客和对主人不一样
     this.fond = false;                           // 来的是主人
     this.shy = this.flee = this.glad = 0;        // 还要躲多久、往哪边躲；多高兴，尾巴甩得更开
+    this.out = false;                            // 出门了，不在屋里（停电的时候，见 blackout.js）
     this.away = this.flip = 0; this.bored = 10;  // 换的那个姿势还要待多久；正换到哪一步；多久以后自己换一次
   }
 
@@ -423,8 +424,12 @@ export class Neko {
     if (this.k < 1 || !this.fresh) return;
     this.fresh = false;
     if (this.pop) this.burst(22);
-    if (!this.met && this.seen(cam)) { this.met = true; this.temper.greet(); }
+    if (this.news) { this.met = true; this.temper.told.add(this.temper.at = this.by); this.say(this.news); this.news = null; }
+    else if (!this.met && this.seen(cam)) { this.met = true; this.temper.greet(); }
   }
+
+  /** 从外面回来了。text 是进门说的话，不写就当没出去过 */
+  back(text = null) { this.out = false; this.k = 0; this.fresh = !!text || !this.met; this.news = text; this.temper.tick = Date.now(); if (text) this.hop = this.ears = 1; }
 
   /** 心情和表情。像动画那样一格一格换：睁眼、半闭、闭上，中间不渐变 */
   feel(t, dt, { flash }) {

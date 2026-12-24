@@ -9,7 +9,7 @@ import { tokyo } from "./tokyo.js";
 
 export const W = 1280, H = 540;                 // 按这个尺寸排版，弱设备整体缩小画
 const SLANT = .21;                              // 斜格子的倾斜度，和得意黑的字一个角度
-const MODE = { home: 0, clip: 1, reel: 2, idle: 3, music: 1 };
+const MODE = { home: 0, clip: 1, reel: 2, idle: 3, music: 1, guest: 1 };
 const LIST = 975, ROW = 66;                     // 歌单那一列从哪儿开始，每行多高
 const LILAC = "#b9a8ff", PINK = "#ff9fd0", INK = "#120b2e", PALE = "#fbf4ff";
 
@@ -237,7 +237,8 @@ export class Monitor {
   }
 
   get channel() { return this.channels[this.index]; }
-  get mode() { return this.channel.screen; }
+  /** guest：停电解谜时借用屏幕的那台电脑（blackout-pc.js），画面和点击都交给它 */
+  get mode() { return this.guest ? "guest" : this.channel.screen; }
 
   video(ch) {
     if (ch.screen !== "clip") return null;
@@ -329,6 +330,7 @@ export class Monitor {
   }
 
   at(uv) {
+    if (this.guest) return this.guest.at(uv) ? 0 : -1;
     if (this.mode === "music") return this.musicAt(uv) ? this.index : -1;
     if (this.mode !== "home") return this.mode === "idle" ? -1 : this.index;
     const y = (1 - uv.y) * H, x = uv.x * W - SLANT * (H / 2 - y);
@@ -336,6 +338,7 @@ export class Monitor {
   }
 
   hover(uv) {
+    if (this.guest) return this.guest.hover(uv);
     const i = uv ? this.at(uv) : -1;
     this.hovered = i;
     if (this.mode === "music") { const p = uv && this.musicAt(uv); if (JSON.stringify(p) !== JSON.stringify(this.point)) { this.point = p; this.dirty = true; } }
@@ -565,9 +568,10 @@ export class Monitor {
       if (ready(v)) cover(c, v, 0, 0, W, H); else if (ready(poster)) cover(c, poster, 0, 0, W, H); else { c.fillStyle = INK; c.fillRect(0, 0, W, H); again = true; }
     } else c.clearRect(0, 0, W, H);
     if (m === "home") again = this.home(c, t, dt);
+    else if (m === "guest") again = this.guest.draw(c, t, dt);
     else if (m === "idle") { this.idle(c, t); again = true; }
     else if (m === "music") { this.music(c); again = this.player.playing || !ready(this.art(this.player.song)) || this.player.bands.some(v => v > .01); }
-    if (this.label > 0 && m !== "idle" && m !== "music") { this.tag(c); again = true; }
+    if (this.label > 0 && m !== "idle" && m !== "music" && m !== "guest") { this.tag(c); again = true; }
     this.uiTex.needsUpdate = true;
     return again;
   }
@@ -596,7 +600,7 @@ export class Monitor {
     this.label -= dt;
     if (this.mode === "home" && (this.hovered !== this.lastHover || minute !== this.minute)) { this.dirty = true; this.lastHover = this.hovered; this.minute = minute; }
     // 图库磁贴轮播时每隔几秒才需要重画
-    if (t - this.drawnAt > this.rate && (this.dirty || this.again || (this.mode === "home" && t - this.drawnAt > .25))) {
+    if (t - this.drawnAt > this.rate && (this.dirty || this.again || this.guest || (this.mode === "home" && t - this.drawnAt > .25))) {
       const step = Math.min(.1, t - this.drawnAt);
       this.dirty = false;
       this.again = this.draw(t, step);
@@ -611,7 +615,7 @@ export class Monitor {
       this.composedAt = t;
     }
     if (t - this.probedAt > .1) { this.measure(renderer); this.probedAt = t; }
-    this.power = Math.min(1, this.power + dt * 1.15 * (this.on ? 1 : 0));
+    this.power = this.cut ? 0 : Math.min(1, this.power + dt * 1.15 * (this.on ? 1 : 0)); // cut：没电
     this.glitch = Math.max(0, this.glitch - dt * 2.8);
     this.avg.lerp(this.want, 1 - Math.exp(-dt * 7));
     const p = THREE.MathUtils.smoothstep(this.power, .3, 1);

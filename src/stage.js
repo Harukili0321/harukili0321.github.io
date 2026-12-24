@@ -3,7 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { City } from "./city.js";
 import { Gallery, YAW } from "./gallery3d.js";
-import { BENDS, canvas, FONT, LIT, Loader, MIX, stream, SWAY, world } from "./gl.js";
+import { BENDS, canvas, FONT, GLOWS, LIT, Loader, MIX, stream, SWAY, world } from "./gl.js";
 import { Hologram } from "./hologram.js";
 import { Look } from "./look.js";
 import { Post } from "./post.js";
@@ -19,7 +19,7 @@ const ROOM = LIT + SWAY + /* glsl */ `
 uniform sampler2D tBase, tTint, tTv, tLamp, tGal;   // uSplit 为 1 时底图拆成两张：tBase 只有亮度，tTint 是颜色
 uniform sampler2D tHid;                             // 会晃的东西背后的样子（room/pack_props.py）
 uniform sampler2D tDay, tHue, tSun; uniform float uLight;   // 白天的光：天光多亮、颜色、傍晚的太阳多亮；uLight 是亮起来的过程，夜里是 0
-uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uHotA, uHotB, uHotC, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit;
+uniform vec3 uEye, uF, uR, uU, uLampK[${LAMPS}], uLampR[${LAMPS}]; uniform vec4 uRect, uHotA, uHotB, uHotC, uLampAt[${LAMPS}]; uniform float uSky, uShow, uFine, uSplit, uKeep; uniform vec3 uKeepAt, uKeepR;
 vec2 place(vec3 d) { vec2 uv = (vec2(dot(d, uR), dot(d, uU)) / dot(d, uF) - uRect.xz) / (uRect.yw - uRect.xz); return vec2(uv.x, 1. - uv.y); }
 void main() {
   vec3 d = vW - uEye, R, U, to, hid = vec3(0.), more;
@@ -47,6 +47,10 @@ void main() {
     vec2 h = texture(tHue, uv).rg, l = vec2((uFine > .5 ? fine(tDay, uv, dx, dy) : texture(tDay, uv).rgb).r, texture(tSun, uv).r);
     if (hid.z > .5) { h = textureLod(tHid, hid.xy * vec2(.5, .25) + vec2(.5, .75), 0.).rg; l = more.gb; }
     c += (hdr(join(l.x, h)) * uDay + hdr(join(l.y, h)) * uBeam) * uLight * uDim;
+  }
+  if (uCut > 0.) { // 停电：只剩手电和几盏小灯。出口灯牌有自己的电池，uKeep 那一块还亮着
+    vec3 a = seen(hdr(e)), r = abs(vW - uKeepAt) * uKeepR;
+    c += blackout(a, vW, uSky) + (a * hot * .05 + hdr(e) * uKeep * step(max(r.x, max(r.y, r.z)), 1.)) * uCut;
   }
   o = vec4(c * (1. + .42 * hot) * uShow, 1.);
 }`;
@@ -132,6 +136,7 @@ export class Stage {
     this.zoom = this.wantZoom = 1;           // 滚轮、双指缩放：像凑近看照片，透视不变
     this.pin = [0, 0];                       // 缩放时屏幕上哪一点不动
     this.panX = this.panY = 0;
+    this.most = 3;                           // 屋里最多放大几倍
     this.base = { h: 1, cy: 0 };
     this.eye = new THREE.Vector3(...room.eye);
     this.deck = { left: .75, low: .1 };      // 右下角的按钮从画面多宽处开始、占多高，main.js 量好给
@@ -145,6 +150,7 @@ export class Stage {
     this.shared = {
       uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
       uDay: { value: new THREE.Color(0, 0, 0) }, uBeam: { value: new THREE.Color(0, 0, 0) },
+      uCut: { value: 0 }, uTorch: { value: new THREE.Vector4(0, 0, -1, 0) }, uGloom: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3(1, .93, .82) }, uGlowAt: vectors("v", GLOWS).v, uGlowCol: { value: [...Array(GLOWS)].map(() => new THREE.Vector3()) }, uKeep: { value: 0 }, uKeepAt: { value: new THREE.Vector3() }, uKeepR: { value: new THREE.Vector3() }, // 停电的时候 blackout.js 来填
       uRoom: { value: 1 },                   // 屋里的灯开着多少。下面几组由 toys.js 来填：哪几样在晃、哪几盏灯关了、指着哪儿
       ...vectors("uBendA", BENDS), ...vectors("uBendB", BENDS), ...vectors("uBendC", BENDS), uBendD: { value: Array(BENDS).fill(0) }, ...vectors("uBendE", BENDS), tOwn: { value: null }, tHid: { value: null }, uGone: { value: new THREE.Vector4(0, 0, 0, 0) },
       ...vectors("uLampAt", LAMPS), uLampK: { value: ones(LAMPS) }, uLampR: { value: ones(LAMPS) },
@@ -465,7 +471,7 @@ export class Stage {
   /** 缩放 f 倍，屏幕上 (px, py) 指着的地方不动 */
   zoomBy(f, px, py, now) {
     this.pin = [px / innerWidth * 2 - 1, 1 - py / innerHeight * 2];
-    this.wantZoom = clamp(this.wantZoom * f, innerWidth > innerHeight ? .8 : .9, this.gallery.on ? 4 : 3);
+    this.wantZoom = clamp(this.wantZoom * f, innerWidth > innerHeight ? .8 : .9, this.gallery.on ? 4 : Math.max(this.most, this.wantZoom));
     if (now) this.zoomTo(this.wantZoom);
   }
   zoomTo(z) {
@@ -566,13 +572,13 @@ export class Stage {
     this.props.update(t, dt, on, monitor, this.neon, new THREE.Color(rgb.x, rgb.y, rgb.z), px);
     this.city.update(renderer, t, dt, cam, monitor.light, this.neon, this.calm, monitor.mode === "home" ? 0 : .5, this.sky);
 
-    if (t > (this.skyAt ?? 0)) { this.skyAt = t + 1; this.sky = sky(); document.documentElement.style.setProperty("--sun", (1 - this.sky.night).toFixed(2)); if (on) this.daylight(); }
+    if (t > (this.skyAt ?? 0)) { this.skyAt = t + 1; this.sky = this.fixed ?? sky(); document.documentElement.style.setProperty("--sun", (1 - this.sky.night).toFixed(2)); if (on) this.daylight(); }
     const day = this.sky, lit = m => { const u = m.uLight; u.value = day.lit && m.tDay.value ? Math.min(1, u.value + dt * .6) : 0; };
     s.uDay.value.setRGB(...day.room);
     s.uBeam.value.setRGB(...day.beam);
     for (const key of SKINS) { const u = this.skin(key); if (u) lit(u); }
     this.neko.update(t, dt, {
-      on, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
+      on: on && !this.neko.out, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
       tv: monitor.light, neon: [this.neon, this.neon * .05, this.neon * .06], pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value,
     });
     s.uTime.value = t;
@@ -586,6 +592,7 @@ export class Stage {
     for (const key of SIDES) { const u = this.meshes[key].material.uniforms.uShow; if (this.meshes[key].userData.ready && u.value < 1) u.value = Math.min(1, u.value + dt * 1.6); }
     this.flash = Math.max(0, (this.flash ?? 0) - dt * 2.6);
     this.post.final.u.uWhite.value = Math.max(Math.max(0, (this.dive - .62) / .38) ** 2, this.flash ** 2 * .9);
+    this.rule?.(t, dt);   // 停电的时候，哪些亮、哪些灭由 blackout.js 说了算
     this.draw();
   }
 
@@ -598,16 +605,18 @@ export class Stage {
   }
 
   /** 从屋子中间朝某个方向拍一张：转过去画一帧，存下来再转回来，中间不会被看到 */
-  snapshot(yaw, pitch) {
+  snapshot(yaw, pitch, same) { // same：不管窗口宽窄，拍到的都和横着的屏幕一样大、一样高低
     const L = this.look, look = { yaw: L.yaw, pitch: L.pitch, fx: L.fx, fy: L.fy }, me = {}, { onzone } = this;
     for (const k of ["focus", "zoom", "wantZoom", "sx", "sy", "panX", "panY", "zone"]) me[k] = this[k];
     Object.assign(L, { yaw, pitch, fx: 0, fy: 0 });
     Object.assign(this, { focus: 0, zoom: 1, wantZoom: 1, sx: 0, sy: 0, panX: 0, panY: 0, onzone: null });
     this.post.final.u.uWhite.value = 0;
     this.frame();
+    let up = 0;
+    if (same) { const { h, cy } = this.base; this.zoom = this.wantZoom = Math.min(h, h * innerWidth / innerHeight * .75) / 1.067; this.frame(); up = (-.03 - cy) / this.h; }
     this.draw();
     const s = this.renderer.domElement, w = Math.min(s.width, s.height * 4 / 3), h = w * 3 / 4, c = canvas(1200, 900);
-    c.getContext("2d").drawImage(s, (s.width - w) / 2, (s.height - h) / 2, w, h, 0, 0, 1200, 900);
+    c.getContext("2d").drawImage(s, (s.width - w) / 2, (s.height - h) / 2 - up * s.height, w, h, 0, 0, 1200, 900);
     Object.assign(L, look);
     Object.assign(this, me, { onzone });
     this.frame();

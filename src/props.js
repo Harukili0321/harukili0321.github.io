@@ -166,6 +166,8 @@ export class Props {
     this.mode = 0;        // 时钟显示什么：时间、日期、星期几
     this.rush = 0;        // 机柜被点了一下，指示灯闪得更快
     this.steamy = 0;      // 面碗的热气有多浓
+    this.mains = 1;       // 有没有电：停电时钟、水冷屏、指示灯都灭
+    this.says = null;     // 钟上不显示时间，改成一直闪这几个字；still 是不闪
 
     const st = new THREE.Mesh(new THREE.PlaneGeometry(.17, .30), world(STEAM, { uTime: { value: 0 }, uMore: { value: 0 }, uNeon: { value: 1 }, uAvg: { value: new THREE.Color() } }, { ...ADD }));
     st.position.set(room.steam[0], room.steam[1] + .145, room.steam[2]);
@@ -243,7 +245,7 @@ void main() { o = vec4((vec3(.10, .14, .20) + uAvg * .5) * vA * smoothstep(.5, .
     x.fillStyle = "#ffb6dc";
     let size = h * .98;
     x.font = `${size}px ${FONT}`;
-    const s = `${now.hour}${now.second % 2 ? " " : ":"}${now.minute}`, full = x.measureText("00:00").width;
+    const s = this.says ? (now.second % 2 && !this.still ? "     " : this.says) : `${now.hour}${now.second % 2 ? " " : ":"}${now.minute}`, full = x.measureText("00:00").width;
     if (full > w * .92) { size *= w * .92 / full; x.font = `${size}px ${FONT}`; }
     const each = x.measureText("0").width;
     if (this.mode) x.fillText(this.mode === 1 ? `${now.month}.${now.day}` : now.week, w / 2, h * .54, w * .92);
@@ -264,7 +266,8 @@ void main() { o = vec4((vec3(.10, .14, .20) + uAvg * .5) * vA * smoothstep(.5, .
     d.uAvg.value.copy(monitor.light);
     c.uPx.value = d.uPx.value = px;
     p.uRgb.value.copy(rgb);
-    p.uLevel.value = this.clock.material.uniforms.uLevel.value = this.level;
+    p.uLevel.value = this.clock.material.uniforms.uLevel.value = this.level * this.mains;
+    this.leds.visible = this.steam.visible = this.mains > .5;
     if (new Date().getSeconds() !== this.second) this.tick();
   }
 }

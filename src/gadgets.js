@@ -12,7 +12,7 @@ const PANEL = "uniform sampler2D tMap; uniform float uOn; void main() { o = vec4
 const LIGHT = "uniform sampler2D tMap; uniform float uOn; void main() { o = vec4(toLinear(texture(tMap, vUv).rgb) * uOn, 0.); }";
 
 /** 一块画布贴在小屏幕上 */
-class Panel {
+export class Panel {
   constructor(spec, w, h, bright, { add = false, lift = .0016 } = {}) {
     this.c = canvas(w, h);
     this.x = this.c.getContext("2d");
@@ -151,6 +151,7 @@ export class Lock extends Panel {
   constructor() { super(screens.lock, 270, 450, 1.3); this.open = false; this.draw(); }
   toggle() { this.open = !this.open; this.draw(); }
   draw() {
+    if (this.guest) { this.paint(this.guest); return; }   // 封锁的时候画什么由 blackout.js 定
     const col = this.open ? "#ffb0dc" : "#6ef0d6";
     this.paint((c, w, h) => {
       c.fillStyle = "#080e18"; c.fillRect(0, 0, w, h);
@@ -219,6 +220,7 @@ void main() {
   vec3 l = vec3(.12, .08, .20) + vec3(.95, .42, 1.15) * pow(max(n.y * .8 + n.z * .25, 0.), 1.6) * .62 + vec3(.9, .85, 1.) * pow(max(dot(n, normalize(vec3(.35, .1, .93))), 0.), 2.) * .24;
   float gloss = pow(max(dot(n, normalize(vec3(.55, .80, .15))), 0.), 26.);
   o = vec4((dimmed(col * l + vec3(.55, .28, .70) * gloss * .16, vec3(uRoom)) + col * window(n)) * uDim, 1.);
+  if (uCut > 0.) o.rgb += blackout((col * .7 + .02) * (.35 + .65 * max(n.x, 0.)), vW, 0.);
 }`;
 export class Globe {
   constructor(shared) {
@@ -238,6 +240,7 @@ void main() {
   if (k > .5) a = mix(a, uCol[int(k - .5)], smoothstep(.45, .42, max(p.x, p.y)) * smoothstep(.62, .58, p.x + p.y > .8 ? 1. : 0.));
   vec3 l = vec3(.20, .16, .30) + vec3(1., .62, .55) * max(n.y, 0.) * .42 + vec3(.55, .42, .80) * max(dot(n, normalize(vec3(.8, .1, -.6))), 0.) * .42;
   o = vec4((dimmed(a * l, vec3(uRoom)) + a * window(n)) * uDim, 1.);
+  if (uCut > 0.) o.rgb += blackout(a * (.4 + .6 * max(n.x, 0.)), vW, 0.);
 }`;
 export class Cube {
   constructor(shared) {
@@ -386,6 +389,7 @@ void main() {
   }
   vec3 l = vec3(.055, .045, .105) + vec3(.40, .28, .80) * max(n.y, 0.) * .50 + vec3(.10, .07, .20) * max(-n.z, 0.);
   o = vec4((dimmed(a * l, vec3(uRoom)) + a * window(n) + e) * uDim, 1.);
+  if (uCut > 0.) o.rgb += blackout(a * (.35 + .65 * max(n.y, 0.)), vW, 0.);
 }`;
 /** 平铺在地上的长圆形，两头圆心在 a、b，半径 r。uv 从边上的 0 到中间的 .5，给补丁的边化开用 */
 function capsule(a, b, r, n = 48) {
@@ -433,7 +437,7 @@ void main() { // 底下的影子，外面一圈淡淡的紫光
   update(t, dt) {
     const L = this.length, home = Math.min(this.s, L - this.s);
     // 出门就一直转圈；叫回去时走近的那头
-    const want = this.on ? .34 : this.s <= 0 ? 0 : this.s > L / 2 ? .46 : -.46;
+    const want = this.hold ? 0 : this.on ? this.pace ?? .34 : this.s <= 0 ? 0 : this.s > L / 2 ? .46 : -.46;
     this.v += (want * clamp(home * 5 + .12, .2, 1) - this.v) * (1 - Math.exp(-dt * 3.5));
     if (this.on || this.s > 0) this.s += this.v * dt;
     if (this.s >= L) this.s = this.on ? this.s - L : 0;

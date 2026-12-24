@@ -55,6 +55,7 @@ void main() {
   vec3 a = vUv.z < .5 ? toLinear(texture(tMap, vUv.xy).rgb) : vUv.z < 1.5 ? vBg * .85 : vec3(.52, .46, .37);
   float l = dot(a, ${LUM});
   vec3 c = lit(a * vBase.rgb + vGloss, a * vBase.a, vec3(a.r * vMore.x, (a.g + a.b) * .5 * vMore.y, l * vMore.z), l * vMore.w, vW, .3) + a * (uDay * vDay.x + uBeam * vDay.y) * uDim;
+  if (uCut > 0.) c += blackout(a * .62 + .004, vW, .3);
   o = vec4(c * uIn, uIn);
 }`;
 
