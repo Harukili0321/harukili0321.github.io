@@ -134,6 +134,8 @@ node tools/poster.mjs       # 重拍四个时段的开场海报
 
 只想看看效果时用 `preview`，十秒出一张，参数说明在 `render_room.py` 开头。
 
+墙上霓虹灯牌的图案和颜色都在 `src/sign.json`，一行一根灯管：前面是形状（SVG 路径，100 格宽、456 格高），后面是颜色。只改颜色，刷新就能看到，照在墙上的光也跟着变；改了形状要重新渲染：上面的 `render_room.py` 只跑 `face front`、`face fg`、`proxy`，`day.py` 只跑 `front`、`fg`，然后 `python room/pack.py only=front,fg`、`python room/pack_day.py only=front,fg`，再跑 `spots.py` 和 `tools/poster.mjs`，一共约 25 分钟。
+
 贴图里的字体要先放进 `room/.build/fonts/`：Michroma、ZCOOL QingKe HuangYou、ZCOOL KuaiLe、ZCOOL XiaoWei、Ma Shan Zheng 来自 Google Fonts；`Smiley.ttf` 就是 `tools/fonts/SmileySans-Oblique.ttf`。
 
 `tools/split_puzzle.py` 把拼图的单文件离线版拆成按需加载的目录。

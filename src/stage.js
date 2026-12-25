@@ -3,7 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { City } from "./city.js";
 import { Gallery, YAW } from "./gallery3d.js";
-import { BENDS, canvas, FONT, GLOWS, LIT, Loader, MIX, stream, SWAY, world } from "./gl.js";
+import { BENDS, canvas, FONT, GLOWS, LIT, Loader, MIX, stream, SWAY, texOf, world } from "./gl.js";
 import { Hologram } from "./hologram.js";
 import { Look } from "./look.js";
 import { Post } from "./post.js";
@@ -11,6 +11,7 @@ import { Dial, Guide, Props } from "./props.js";
 import { Monitor } from "./screen.js";
 import { Neko } from "./neko.js";
 import { groups, projects } from "./projects.js";
+import * as sign from "./sign.js";
 import { sky } from "./sky.js";
 
 // 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
@@ -150,7 +151,7 @@ export class Stage {
     this.none = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     this.none.needsUpdate = true;
     this.shared = {
-      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
+      uEye: { value: new THREE.Vector3(...room.eye) }, uTv: { value: new THREE.Color(0, 0, 0) }, uNeon: { value: 1 }, tSign: { value: texOf(sign.map()) }, uHolo: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uGal: { value: new THREE.Color(0, 0, 0) }, uDim: { value: 1 }, uBeat: { value: 1 }, uFine: { value: lite ? 0 : 1 },
       uDay: { value: new THREE.Color(0, 0, 0) }, uBeam: { value: new THREE.Color(0, 0, 0) },
       uCut: { value: 0 }, uTorch: { value: new THREE.Vector4(0, 0, -1, 0) }, uGloom: { value: new THREE.Vector3() }, uTint: { value: new THREE.Vector3(1, .93, .82) }, uGlowAt: vectors("v", GLOWS).v, uGlowCol: { value: [...Array(GLOWS)].map(() => new THREE.Vector3()) }, uKeep: { value: 0 }, uKeepAt: { value: new THREE.Vector3() }, uKeepR: { value: new THREE.Vector3() }, // 停电的时候 blackout.js 来填
       uRoom: { value: 1 },                   // 屋里的灯开着多少。下面几组由 toys.js 来填：哪几样在晃、哪几盏灯关了、指着哪儿
@@ -583,7 +584,7 @@ export class Stage {
     for (const key of SKINS) { const u = this.skin(key); if (u) lit(u); }
     this.neko.update(t, dt, {
       on: on && !this.neko.out, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
-      tv: monitor.light, neon: [this.neon, this.neon * .05, this.neon * .06], pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value, ...this.glim,   // glim：停电时照着她的几盏灯
+      tv: monitor.light, neon: sign.MID.map(v => v * this.neon), pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value, ...this.glim,   // glim：停电时照着她的几盏灯
     });
     s.uTime.value = t;
     s.uTv.value.copy(monitor.light).multiplyScalar(1.5 + this.dive * 2);

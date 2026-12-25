@@ -3,6 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { ADD, canvas, COMMON, FONT, picture, texOf, world } from "./gl.js";
 import { fit } from "./screen.js";
+import { glsl, MID } from "./sign.js";
 import { tokyo } from "./tokyo.js";
 
 const TAU = Math.PI * 2, two = n => String(n).padStart(2, "0");
@@ -140,7 +141,7 @@ void main() {
   float body = fbm(vec2(p.x * 5.2, p.y * 3.1 - uTime * .42)) * fbm(vec2(p.x * 9. + 4., p.y * 5. - uTime * .66));
   float w = .10 + .24 * p.y;
   float a = smoothstep(.10, .42, body) * smoothstep(w, w * .2, abs(p.x)) * smoothstep(0., .10, p.y) * smoothstep(1., .30, p.y);
-  vec3 c = vec3(.30, .20, .13) + vec3(.34, .035, .025) * uNeon + uAvg * .14;
+  vec3 c = vec3(.30, .20, .13) + ${glsl(MID)} * .34 * uNeon + uAvg * .14;
   o = vec4(c * a * (.55 + uMore * 1.5), 0.);
 }`;
 

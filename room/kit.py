@@ -285,8 +285,8 @@ def label3d(name, s, size, at, mat, depth=0.0008, m=None, col=None, font="Michro
 
 # ------------------------------------------------------------------ 灯
 LIGHTS = ("city", "neon", "tv", "holo", "pc", "gal")
-# city 不变的光（窗外、台灯、灯带……）；neon 红色霓虹，会闪；tv 显示器的光，颜色跟着画面；
-# holo 显示器上方的全息，青色；pc 机箱和键盘的 RGB；gal 图库投影照到屋里的光。tv、pc、gal 都按白光渲染，颜色由网页实时给
+# city 不变的光（窗外、台灯、灯带……）；neon 霓虹灯牌，会闪；tv 显示器的光，颜色跟着画面；
+# holo 显示器上方的全息，青色；pc 机箱和键盘的 RGB；gal 图库投影照到屋里的光。tv、pc、gal 都按白光渲染，颜色由网页实时给；neon 按红光渲染，颜色也由网页给
 
 
 def area(name, at, look, size, color, watts, group, spread=180, only=None, size_y=None):

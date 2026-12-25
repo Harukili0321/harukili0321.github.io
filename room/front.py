@@ -1,4 +1,5 @@
 """正面：窗、霓虹灯牌、桌子和桌上的电脑。桌上的东西放 FG，墙和窗放 BG。"""
+import json
 import math
 import random
 
@@ -80,30 +81,35 @@ def cables():
 
 
 # ------------------------------------------------------------------ 霓虹灯牌
-STROKES = {  # 100x100 网格，y 向下；每条是一根灯管
-    "风": [[(24, 14), (24, 44), (20, 70), (8, 90)], [(24, 14), (76, 14), (76, 52), (79, 76), (90, 88), (95, 72)],
-          [(63, 31), (50, 54), (34, 74)], [(37, 34), (51, 53), (66, 72)]],
-    "起": [[(10, 22), (46, 22)], [(28, 8), (28, 40)], [(5, 40), (50, 40)], [(29, 40), (29, 82)], [(29, 60), (47, 60)],
-          [(15, 54), (13, 74), (4, 92)], [(12, 77), (30, 87), (60, 91), (96, 91)],
-          [(57, 16), (89, 16), (89, 42), (59, 42), (59, 68), (64, 75), (88, 75), (94, 69), (94, 58)]],
-    "云": [[(24, 18), (76, 18)], [(7, 42), (93, 42)], [(49, 42), (36, 62), (20, 84), (76, 79)], [(65, 62), (86, 92)]],
-    "涌": [[(9, 13), (21, 24)], [(4, 38), (16, 47)], [(5, 90), (14, 76), (23, 58)], [(40, 11), (82, 11), (63, 26)], [(50, 18), (68, 31)],
-          [(38, 36), (38, 68), (29, 92)], [(38, 36), (88, 36), (88, 82), (84, 91), (74, 88)], [(38, 53), (88, 53)], [(38, 70), (88, 70)], [(63, 36), (63, 91)]],
-}
+SIGN = json.loads((PROPS.parents[2] / "src/sign.json").read_text(encoding="utf-8"))   # 图案。每条是一根灯管：SVG 路径（只用 M L C Q），和网页上色用的颜色；100 格是 s 米，y 向下
 
 
-def round_path(pts, r=5.0, n=4):
-    """把折线的拐角磨圆，像真的弯玻璃管。"""
-    if len(pts) < 3:
-        return [Vector((*p, 0)) for p in pts]
-    P = [Vector((*p, 0)) for p in pts]
-    out = [P[0]]
-    for a, b, c in zip(P, P[1:], P[2:]):
-        u, w = (a - b), (c - b)
-        k = min(r, u.length * 0.45, w.length * 0.45)
-        p, q = b + u.normalized() * k, b + w.normalized() * k
-        out += [p.lerp(b, t).lerp(b.lerp(q, t), t) for t in (i / n for i in range(n + 1))]
-    return out + [P[-1]]
+def bend(d, tol):
+    """路径变成折线。尖角磨圆一点，像真的弯玻璃管；离连线不到 tol 格的点省掉。"""
+    t, P, i = d.split(), [], 0
+    while i < len(t):
+        n = "MLQC".index(t[i]) or 1
+        q = [Vector((float(t[i + k]), float(t[i + k + 1]))) for k in range(1, 2 * n, 2)]
+        if t[i] == "M":
+            P = q
+        else:
+            c = [P[-1], *q]
+            m = max(2, math.ceil(sum((u - v).length for u, v in zip(c, c[1:]))))   # 大约一格一个点
+            for j in range(1, m + 1):
+                v = c
+                while len(v) > 1:
+                    v = [a.lerp(b, j / m) for a, b in zip(v, v[1:])]
+                P.append(v[0])
+        i += 1 + 2 * n
+    for _ in range(4):
+        P = [P[0], *((a + b * 2 + c) / 4 for a, b, c in zip(P, P[1:], P[2:])), P[-1]]
+
+    def thin(a, b):
+        k = (P[b] - P[a]).normalized()
+        far, j = max((abs((P[j] - P[a]).cross(k)), j) for j in range(a + 1, b)) if b - a > 1 else (0, 0)
+        return thin(a, j)[:-1] + thin(j, b) if far > tol else [P[a], P[b]]
+
+    return thin(0, len(P) // 2)[:-1] + thin(len(P) // 2, len(P) - 1)
 
 
 def neon():
@@ -112,16 +118,19 @@ def neon():
     for sx in (-1, 1):
         for z in (top + 0.012, top - pitch * 4 + 0.007):
             cyl("standoff", 0.009, 0.05, (cx + sx * 0.148, y + 0.022, z), M["chrome"], (0, 1, 0), n=20)
-    lamp = glow("neon_tube", "#ff1a12", 34)
-    lamp2 = glow("neon_core", "#ff6a55", 60)
-    for i, ch in enumerate("风起云涌"):
-        ox, oz = cx - s / 2, top - 0.012 - i * pitch
-        for st in STROKES[ch]:
-            pts = [(ox + p.x / 100 * s, y, oz - p.y / 100 * s) for p in round_path(st)]
-            group(tube("neon", pts, 0.0058, lamp, smooth=False), "neon")
-            group(tube("neon_core", [(a, b - 0.0045, c) for a, b, c in pts], 0.0019, lamp2, smooth=False), "neon")
-            for e in (pts[0], pts[-1]):
-                cyl("electrode", 0.0068, 0.026, (e[0], y - 0.004, e[2]), M["rubber"], (0, 1, 0), n=14)
+    tubes = [(bend(d, 0.25 if K.LOW else 0.02), small) for small, key in enumerate(("tubes", "small")) for d, _ in SIGN[key]]
+    # 都按红光渲染，只存有多亮，颜色由网页给（src/sign.js）。另外几面墙上的光是照着总长 1560 格的灯管渲染的，长了短了就调亮度，两面墙接着的地方才对得上
+    k = 1560 / sum((p - q).length for pts, _ in tubes for p, q in zip(pts, pts[1:]))
+    lamp, lamp2 = glow("neon_tube", "#ff1a12", 34 * k), glow("neon_core", "#ff6a55", 60 * k)
+    for path, small in tubes:
+        # 小件贴着底板装，不然和自己的倒影叠在一起，看不出是什么
+        yy, tail = (y + 0.016, 0.003) if small else (y, 0.0068)
+        pts = [(cx - s / 2 + p.x / 100 * s, yy, top - 0.012 - p.y / 100 * s) for p in path]
+        group(tube("neon", pts, 0.0058, lamp, smooth=False), "neon")
+        core = group(tube("neon_core", [(a, b - 0.0045, c) for a, b, c in pts], 0.0019, lamp2, smooth=False), "neon")
+        core["skip_proxy"] = True
+        for e in (pts[0], pts[-1]):   # 灯管两头的黑套
+            cyl("electrode", tail, y + 0.022 - yy if small else 0.026, (e[0], yy - (0 if small else 0.004), e[2]), M["rubber"], (0, 1, 0), n=14)
     MARKS["neon"] = [cx, y, top - pitch * 2]
     bbox("transformer", (0.16, 0.06, 0.085), (cx + 0.02, y + 0.015, 0.955), M["gun"], 0.006)
     group(bbox("transformer_led", (0.012, 0.004, 0.006), (cx + 0.07, y - 0.017, 1.005), glow("led_r", "#ff3a20", 30), 0), "neon")
@@ -665,7 +674,11 @@ def lights(city_exr, city_info, show_city):
     area("fill_teal", (1.45, -1.10, 1.72), (0.05, -0.1, 0.98), 0.50, "#35d6e8", 6.0, "city", 120)
     area("fill_top", (0.35, -1.25, 2.35), (0.05, 0.0, 0.95), 0.70, "#b9d6e6", 5.0, "city", 120)
     area("fill_red", (-1.40, -0.95, 1.50), (-0.05, -0.1, 0.98), 0.45, "#ff2a18", 6.0, "neon", 120, only)
-    area("neon_wash", (-1.250, 0.70, 1.64), (-1.250, 1.15, 1.62), 0.75, "#ff2114", 2.6, "neon", 170)
+    wash = area("neon_wash", (-1.250, 0.70, 1.64), (-1.250, 1.15, 1.62), 0.75, "#ff2114", 2.6, "neon", 170)
+    mirror = bpy.data.collections.new("MIRROR")   # 灯牌的底板亮得能照人，会照出这盏灯方方的一块，所以不照它
+    mirror.objects.link(bpy.data.objects["neon_board"])
+    mirror.collection_objects[0].light_linking.link_state = "EXCLUDE"
+    wash.light_linking.receiver_collection = mirror
     area("lamp_pool", (-0.905, 0.035, 1.217), (-0.74, -0.10, 0.75), 0.12, "#ffa861", 3.6, "city", 115)
     # 屏幕的光打到身后再弹回来，给桌上的东西正面补一点；墙和天花板靠真实的反弹
     area("tv_bounce", (0.0, -3.92, 1.55), (0.0, 0.6, 1.2), 2.3, "#ffffff", 30.0, "tv", 170, only)

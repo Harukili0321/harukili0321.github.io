@@ -121,7 +121,6 @@ for x in range(0, W, 80):  # 回纹
 for i, x in enumerate(range(130, W, 400)):
     d.ellipse((x - 104, 118, x + 104, 326), fill=RED)
     text(d, (x, 220), "面", font("MaShan", 176), (246, 236, 214))
-    text(d, (x + 200, 222), "风起", font("HuangYou", 92), INK)
 im.save(OUT / "ramen.png")
 
 # ---- 机架模块铭牌

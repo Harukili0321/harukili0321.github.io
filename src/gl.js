@@ -1,6 +1,7 @@
 // 全屏通道、着色器公共片段、贴图加载
 import * as THREE from "three";
 import room from "./room.json";
+import { glsl, HI, LO } from "./sign.js";
 
 export const EXPOSURE = 1.2;
 
@@ -77,7 +78,14 @@ vec3 blackout(vec3 a, vec3 p, float sky) {
 
 /** 几组光怎么叠：底图和现场画的书脊、摆设用同一套，换台、关灯、放歌时才会一起变 */
 export const LIT = /* glsl */ `
-uniform vec3 uTv, uGal, uPc, uA, uB, uC, uDay, uBeam; uniform float uTime, uNeon, uHolo, uFlash, uDim, uBeat, uRoom;
+uniform vec3 uTv, uGal, uPc, uA, uB, uC, uDay, uBeam; uniform float uTime, uNeon, uHolo, uFlash, uDim, uBeat, uRoom; uniform sampler2D tSign;
+/** 霓虹灯牌照到 p 这儿的光是什么颜色（sign.js）：在牌子上就看离哪根灯管近，别处是几种颜色混起来的 */
+vec3 neonAt(vec3 p) {
+  vec3 q = (p - vec3(${[room.neon[0], room.neon[1] + .009, room.neon[2] - .012].map(v => v.toFixed(4)).join(", ")})) / vec3(.3375, 1.089, .06);
+  vec3 c = mix(${glsl(LO)}, ${glsl(HI)}, smoothstep(.9, 2.1, p.y));
+  if (max(abs(q.x), max(abs(q.y), abs(q.z))) < .5) c = toLinear(textureLod(tSign, q.xy + .5, 0.).rgb);
+  return c;
+}
 // 机箱和键盘的灯光：颜色沿着机箱流动，离得越远越均匀，墙上不会出现彩虹条纹
 vec3 rgbAt(vec3 p) {
   vec3 d = p - uPc;
@@ -91,8 +99,8 @@ vec3 dimmed(vec3 c, vec3 k) { return c * k / (1. + c * (1. - k) * 1.5); }
 /** base 常亮的灯，tv 显示器，k 霓虹、全息、机箱，gal 图库投影；sky 是窗外闪电照得到多少 */
 vec3 lit(vec3 base, vec3 tv, vec3 k, float gal, vec3 p, float sky) {
   vec3 c = dimmed(base, vec3(uRoom)) * (1. + uFlash * sky * vec3(.9, 1.5, 2.1)) + tv * uTv;
-  k.r *= .75 / (1. + k.r * .13);   // 灯管本身很亮，压一压，牌子的底板才不会一片通红
-  c += vec3(1., .012, .008) * k.r * uNeon + vec3(.10, .78, 1.) * k.g * uHolo + rgbAt(p) * k.b * uBeat;   // 放歌时机箱灯跟着鼓点
+  k.r *= .75 / (1. + k.r * .42);   // 灯管本身很亮，压一压，才看得出颜色，不会冲成白的
+  c += neonAt(p) * k.r * uNeon + vec3(.10, .78, 1.) * k.g * uHolo + rgbAt(p) * k.b * uBeat;   // 放歌时机箱灯跟着鼓点
   return c * uDim + gal * uGal;    // 打开图库时屋里的灯压暗，只剩投影的光
 }` + CUT;
 

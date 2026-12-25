@@ -6,6 +6,7 @@ import room from "./room.json";
 import { canvas, FONT, Pass, stream, texOf, world } from "./gl.js";
 import { ICON } from "./icons.js";
 import { groups, projects } from "./projects.js";
+import { glsl, MID } from "./sign.js";
 import { tokyo } from "./tokyo.js";
 
 export const W = 1280, H = 540;                 // 按这个尺寸排版，弱设备整体缩小画
@@ -115,7 +116,7 @@ void main() {
   }
   v = unfilm(v * .90 * smoothstep(.34, 1., uPower) + vec3(.010, .008, .021) * smoothstep(0., .4, uPower) * smoothstep(1., .6, uPower)); // 颜色和原图一致
   vec2 c = vUv - .5; // 屏面上淡淡的霓虹倒影
-  v += vec3(1., .09, .05) * exp(-sq((c.x + .47 + c.y * .04) * 22.)) * smoothstep(.56, .1, abs(c.y)) * .012 * uNeon;
+  v += ${glsl(MID)} * exp(-sq((c.x + .47 + c.y * .04) * 22.)) * smoothstep(.56, .1, abs(c.y)) * .012 * uNeon;
   o = vec4(v, .03);
 }`;
 

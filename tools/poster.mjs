@@ -31,12 +31,12 @@ async function shoot(shape, on) {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: dpr, mobile: false });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("been", 1); ${on ? "" : `const t = setInterval(() => { if (window.__stage) { clearInterval(t); Object.defineProperty(__stage, "started", { get: () => false, set() {} }); } }, 5);`}` });
     await send("Page.navigate", { url });
-    await until("document.documentElement.classList.contains('live') && !!__stage.meshes?.up?.userData.ready");
-    await run("document.head.append(Object.assign(document.createElement('style'), { textContent: 'header, #tools, main, #scrim, #tag, #poster { display: none !important } #stage { opacity: 1 !important; transition: none !important }' }))");
+    await until("document.documentElement.classList.contains('live') && ['right', 'back', 'left', 'up', 'down'].every(k => __stage.meshes?.[k]?.userData.ready)"); // 竖着拍看得到天花板和地面，哪一面还没下好，天色就照不上去
+    await run("document.head.append(Object.assign(document.createElement('style'), { textContent: 'header, #tools, main, #scrim, #tag, #meow, #poster { display: none !important } #stage { opacity: 1 !important; transition: none !important }' }))");
     for (const k of list) {
       const [suffix, high, pm] = TIMES[k], name = `${on ? "flat" : "poster"}-${shape}${suffix}`;
       await run(`Promise.all([import("/src/sky.js"), import("/src/sun.js")]).then(([a, b]) => { __stage.skyAt = 1e9; __stage.sky = a.sky(b.at(${high}, ${pm})); __stage.daylight(); })`);
-      await until("!__stage.lighting && ['front', 'fg'].every(k => !__stage.sky.lit || __stage.lights[k]?.day)");
+      await until("!__stage.lighting && Object.keys(__stage.meshes).every(k => !__stage.sky.lit || __stage.lights[k]?.day)");
       await sleep(on ? 6500 : 4000);
       await until("(t => [1, 2, 3].every(i => (t + i * .37) % 1 > .02 && (t + i * .37) % 1 < .72) && Math.floor(t + .37) % __stage.monitor.tiles[0].art.length === 0)(__stage.time / 3.6)"); // 主页上的图几秒换一张，避开两张叠着的时候；项目那条要停在第一张
       const { data } = await send("Page.captureScreenshot", { format: "png" }), im = sharp(Buffer.from(data, "base64")).removeAlpha(), to = `public/room/${name}`;

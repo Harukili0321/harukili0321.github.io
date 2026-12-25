@@ -6,6 +6,7 @@ import room from "./room.json";
 import data from "./shelf.json";
 import { canvas, COMMON, LIT, MIX, stream, texOf, world } from "./gl.js";
 import { colors, FACES, jacket, spine } from "./jacket.js";
+import { MID } from "./sign.js";
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const EYE = new THREE.Vector3(...room.eye), N = data.books.length, OUT = .026;  // 指着时探出来多少（米）
@@ -54,7 +55,7 @@ out vec4 o;
 void main() {
   vec3 a = vUv.z < .5 ? toLinear(texture(tMap, vUv.xy).rgb) : vUv.z < 1.5 ? vBg * .85 : vec3(.52, .46, .37);
   float l = dot(a, ${LUM});
-  vec3 c = lit(a * vBase.rgb + vGloss, a * vBase.a, vec3(a.r * vMore.x, (a.g + a.b) * .5 * vMore.y, l * vMore.z), l * vMore.w, vW, .3) + a * (uDay * vDay.x + uBeam * vDay.y) * uDim;
+  vec3 n = neonAt(vW), c = lit(a * vBase.rgb + vGloss, a * vBase.a, vec3(dot(a, n) / (n.r + n.g + n.b) * vMore.x, (a.g + a.b) * .5 * vMore.y, l * vMore.z), l * vMore.w, vW, .3) + a * (uDay * vDay.x + uBeam * vDay.y) * uDim;
   if (uCut > 0.) c += blackout(a * .62 + .004, vW, .3);
   o = vec4(c * uIn, uIn);
 }`;
@@ -344,7 +345,7 @@ export class Shelf {
       f.u.uE.value = smoothstep(f.e, .10, .62);
       const i = f.slot.i * 44, L = this.lights, lift = 1 + go * 2; // 还在书架上时，用书架上的光
       f.u.uShelf.value.set(L[i + 16], L[i + 17], L[i + 18]).multiplyScalar(s.uRoom.value).addScaledVector(V3(...s.uTv.value.toArray()), L[i + 19]).addScaledVector(V3(...s.uDay.value.toArray()), L[i + 40]).addScaledVector(V3(...s.uBeam.value.toArray()), L[i + 41]).multiplyScalar(s.uDim.value * lift);
-      f.u.uShelf.value.x += L[i + 20] * s.uNeon.value * s.uDim.value;
+      f.u.uShelf.value.addScaledVector(V3(...MID), L[i + 20] * s.uNeon.value * s.uDim.value);
       f.hole.material.uniforms.uDim.value = s.uDim.value;
     }
   }

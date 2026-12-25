@@ -3,6 +3,7 @@ import * as THREE from "three";
 import room from "./room.json";
 import { ADD, canvas, COMMON, Pass, texOf, world } from "./gl.js";
 import { W as SW, H as SH } from "./screen.js";
+import { glsl, MID } from "./sign.js";
 
 const { clamp } = THREE.MathUtils, { x0, x1, z0, z1, board } = room.city;
 const W = x1 - x0, H = z1 - z0;
@@ -203,8 +204,8 @@ void main() {
   c += w * (1. - w) * 4. * vec3(.020, .045, .055) * uDrops;   // 擦痕边上堆着一点水
 
   // 室内在玻璃上的淡淡倒影：左边的霓虹、屏幕的反光
-  float red = exp(-sq((p.x - uNeonPos.x - .52) * 2.3) - sq((p.y - uNeonPos.y) * 1.5));
-  c += vec3(1., .10, .06) * red * .030 * uNeon + uAvg * .008;
+  float near = exp(-sq((p.x - uNeonPos.x - .52) * 2.3) - sq((p.y - uNeonPos.y) * 1.5));
+  c += ${glsl(MID)} * near * .030 * uNeon + uAvg * .008;
   o = vec4(c * uDim, 1.);
 }`;
 
