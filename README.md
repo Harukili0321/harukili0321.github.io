@@ -133,6 +133,50 @@ node tools/poster.mjs       # 重拍四个时段的开场海报
 - 怎么认的：浏览器里有钥匙、打得开 `public/me.bin`，来的就是主人（`src/me.js`）。钥匙不在这个仓库里。主人想看来客看到的样子，网址加 `?guest`；让一台设备忘掉主人，打开 `/#me=off`；本地预览时打开 `/me` 就是主人。
 - 她是平面的画，铺在一张网格上：头发、尾巴、耳朵会晃，脸从不拉伸，表情整块换，眼珠单独一层平移。屋里的灯给整张画染色，再朝着灯描一道亮边，所以换台、关霓虹、换机箱灯色都会照到她身上；窗外的天光和傍晚的太阳也一样，跟着天色变。
 
+## 屋里的小游戏
+
+屋里藏着一个解谜小游戏。怎么进去、每一关怎么解，都不写在这里，提交说明里也别写。它的代码、图和字，找到入口的人才会下载。
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/blackout.js` | 谜题，从上到下就是玩的顺序 |
+| `src/blackout-base.js` | 停电以后的屋子：断电和复原、手电和小灯、物品栏、凑近看、展开的纸、存档，还有她站在哪儿、怎么说话 |
+| `src/blackout-den.js` | 暗室。东西的位置在 `src/den.json`，由 `room/den.py` 算出来 |
+| `src/blackout-pc.js` | 桌上那台电脑里的画面 |
+| `src/blackout-lines.js` | 台词，和屏幕上、纸上的字 |
+| `src/blackout-art.js` | 现画的东西：信、贴纸、海报、照片的边框 |
+| `src/blackout.css` | 物品栏、字幕、展开的纸 |
+
+改的时候要知道的：
+
+- **台词不能替她改。** `src/blackout-lines.js` 里的 `LINES` 全是猫娘自己写的，要换就请她重写。`LETTER` 和 `PROOF` 是物业的信，可以改，改之前先看上面的注释：信撕成了两半，哪个字在哪一半都有用处。
+- **流程改了，存档版本要加一。** 关卡的先后、存档里记的东西变了，就把 `src/blackout-base.js` 里的 `VERSION` 加一，旧进度作废，玩家从头来。只改画面、手感和字，不用加。
+- **写了新字，跑一次 `python tools/font.py`。** 小游戏才有的字单独在 `display-dark.woff2` 里。忘了跑也不会缺字，但玩到那儿会多下载 1.1 MB 的全字库。
+- **新建的贴图要能收走。** 挂在 `group` 里的和暗室里的，退出时会自动从显存里放掉；别处用的（比如窗外广告牌上那张），加进 `this.extra`。
+- **两种屏幕都要看。** 竖着的手机画面窄，她、显示器和展开的纸都有单独的摆法。
+
+图由 `room/` 里的四个脚本出，要用的环境和渲染房间时一样（见上面“房间是怎么做的”）：
+
+| 脚本 | 画什么 |
+| --- | --- |
+| `den_textures.py` | 暗室墙上的拍立得、刻痕和抓痕；也切出点开看的那十二张小照片（`public/blackout/snap/`） |
+| `den.py` | 暗室的六个面（`public/blackout/den/`），顺带把里面东西的位置写进 `src/den.json` |
+| `plush.py` | 玩偶：贴近的脸、坐在凳子上、骑着机器人的两种表情，还有空凳子（`public/blackout/plush-*.webp`） |
+| `blackout.py` | 物品栏里的图标（`public/blackout/*.webp`） |
+
+```bash
+python room/den_textures.py 照片文件夹      # 里面放 snapsA.png、snapsB.png，每张三列两行，中间留白缝。要先跑，暗室用得着
+blender -b --factory-startup -P room/den.py -- face front,right,back,left,up,down 200      # 约 3 分钟
+python room/den.py                          # 压成网页要的文件
+blender -b --factory-startup -P room/plush.py -- 180         # 只画几张就加 only=face,stool
+python room/plush.py
+python room/blackout.py paint               # 先画便签
+blender -b --factory-startup -P room/blackout.py -- 96       # 只画几样就加 only=torch,ram
+python room/blackout.py
+```
+
+命令末尾的数是采样，越大越干净、越慢。每个脚本开头还写着别的用法。监控画面、照片和合照（`feed*`、`day*`、`hall`、`pair`、`duo`）是另外合成的，这几个脚本出不了。
+
 ## 授权
 
 页面字体裁剪自[得意黑](https://github.com/atelier-anchor/smiley-sans)，书架上的字还用了[思源宋体](https://fonts.google.com/noto/specimen/Noto+Serif+SC)、[站酷小薇体](https://fonts.google.com/specimen/ZCOOL+XiaoWei)和[马善政毛笔楷书](https://fonts.google.com/specimen/Ma+Shan+Zheng)。都是 SIL OFL 1.1，许可证在 `public/fonts/` 的 `OFL.txt` 和 `OFL-books.txt`。
