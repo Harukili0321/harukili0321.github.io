@@ -193,8 +193,6 @@ if not pathlib.Path(F["Bold"]).exists():
 SIGNS = {
     # 名称: (文字, 字体, 颜色, 竖排, 样式)
     "chunshu": ("春树", "MaShan", PINK, True, "plain"),
-    "fengqi": ("风起", "HuangYou", RED, True, "box"),
-    "yunyong": ("云涌", "HuangYou", CYAN, True, "box"),
     "tvfix": ("修电视", "KuaiLe", AMBER, True, "box"),
     "noodle": ("面", "MaShan", RED, True, "round"),
     "pharmacy": ("药", "Bold", GREEN, True, "round"),

@@ -182,7 +182,7 @@ export class Stage {
     const city = this.loader.texture("city", { guess: 90000 }), depth = this.loader.texture("city-depth", { guess: 41000 });
     const first = Promise.all([this.fetchFace("front"), this.fetchFace("fg")]), day = this.sky.lit ? Promise.all(["front", "fg", "city"].map(k => this.fetchLight(k))) : [];
     Promise.all([first, city, depth, day]).then(() => this.neko.prepare(innerWidth < innerHeight * 1.5), () => {});   // 进屋要用的都下好了就轮到她，第一眼就能看到
-    const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页风起云涌0123456789:月日星期" + [...this.monitor.channels, ...groups, ...projects].map(c => c.title).join("")), rest(4000)]).catch(() => {});
+    const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页0123456789:月日星期" + [...this.monitor.channels, ...groups, ...projects].map(c => c.title).join("")), rest(4000)]).catch(() => {});
     const buf = await bin;
     this.meshes = {};
     for (const key of [...SIDES, "fg"]) {

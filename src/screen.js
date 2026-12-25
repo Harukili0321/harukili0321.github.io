@@ -446,10 +446,6 @@ export class Monitor {
     c.fillStyle = PALE;
     c.font = `168px ${FONT}`;
     c.fillText("Harukili", 50, 190);
-    c.font = `74px ${FONT}`;
-    c.fillStyle = "#ffd3ea";
-    c.fillText("风起云涌", 50, 286);
-    c.fillStyle = PALE;
     c.font = `78px ${FONT}`;
     c.fillText(`${now.hour}:${now.minute}`, 42, H - 40);
     c.font = `34px ${FONT}`;
