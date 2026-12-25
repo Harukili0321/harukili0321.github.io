@@ -22,6 +22,7 @@ export class Look {
     this.mx = this.my = 0;           // 鼠标在窗口里的位置，-1 到 1
     this.vy = this.vp = 0;           // 转动速度
     this.kx = this.ky = 0;           // 键盘按着的方向
+    this.ex = 0;                     // 鼠标停在画面边上，往哪边转、多快（停电解谜里才有）
     this.weight = 1;
     this.aim = null;
     this.held = false;
@@ -97,9 +98,9 @@ export class Look {
     const [x, y] = this.lean(), k = 1 - Math.exp(-dt * 4.2);
     this.fx += (x - this.fx) * k;
     this.fy += (y - this.fy) * k;
-    if (this.kx || this.ky) {
+    if (this.kx || this.ky || this.ex) {
       this.aim = null;
-      this.vy += (this.kx * 1.7 - this.vy) * (1 - Math.exp(-dt * 7));
+      this.vy += ((this.kx || this.ex) * 1.7 - this.vy) * (1 - Math.exp(-dt * 7));
       this.vp += (this.ky * .9 - this.vp) * (1 - Math.exp(-dt * 7));
     }
     if (this.aim) {
@@ -108,7 +109,7 @@ export class Look {
       if (Math.max(Math.abs(this.yaw - this.aim.yaw), Math.abs(this.pitch - this.aim.pitch)) < 4e-4 && Math.max(Math.abs(this.vy), Math.abs(this.vp)) < .002) { this.yaw = wrap(this.aim.yaw); this.pitch = this.aim.pitch; this.aim = null; this.vy = this.vp = 0; }
       return;
     }
-    const e = this.kx || this.ky ? 1 : Math.exp(-dt * DRAG_DECAY);
+    const e = this.kx || this.ky || this.ex ? 1 : Math.exp(-dt * DRAG_DECAY);
     this.yaw += this.vy * dt;
     this.pitch = clamp(this.pitch + this.vp * dt, -UP, UP);
     this.vy *= e; this.vp *= e;

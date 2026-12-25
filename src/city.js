@@ -134,10 +134,10 @@ void main() {
 }
 
 const GLASS = /* glsl */ `
-uniform sampler2D tCity, tWipe;
+uniform sampler2D tCity, tWipe, tNote;
 uniform vec3 uCam, uAvg, uNeonPos, uAir;   // uAir：白天水珠里映着的天光
 uniform vec4 uRect;
-uniform float uTime, uNeon, uDrops, uDim, uLod;   // uLod：城市画布比 1152 宽时，模糊的级数跟着加
+uniform float uTime, uNeon, uDrops, uDim, uLod, uMist;   // uLod：城市画布比 1152 宽时，模糊的级数跟着加。uMist：屋里热，整面玻璃蒙上一层雾，tNote 是手指以前写过的地方（停电解谜用）
 
 // 一层沿玻璃往下爬的水珠：返回 xy=折射偏移，z=被水擦清楚的程度
 vec3 runners(vec2 p, float t, float cw, float ch, float seed) {
@@ -184,6 +184,8 @@ void main() {
   // 玻璃起雾：下沿和边角重，中间轻
   float fog = .30 + .34 * smoothstep(1.35, .70, p.y) + .30 * fbm(p * vec2(5., 3.) + 2.);
   fog *= mix(.55, 1., uDrops) * (1. - w * .92);
+  float ink = uMist > 0. ? uMist * smoothstep(.18, .62, texture(tNote, vUv).r) : 0., veil = uMist > 0. ? uMist * (1. - w) * (1. - ink) * (.90 + .20 * fbm(p * 3.1 + 5.)) : 0.;
+  fog = mix(fog, 1.25, veil);
   float lod = mix(max(0., fog * 2.5 - .95), .7, clear) * (1. - w) + uLod * .5;   // 雾薄的地方看得清，只有下沿和水汽重的地方才糊
   vec3 c = textureLod(tCity, uv - a.xy * wet * .040, lod).rgb;
   // 小水珠像透镜：倒映一大片天光，中心亮、边缘暗
@@ -192,6 +194,7 @@ void main() {
   lens = max(lens, c * 1.22) + vec3(.012, .026, .030);
   c = mix(c, lens, clamp(bz, 0., 1.) * .85);
   c += textureLod(tCity, uv, 4.6 + uLod).rgb * .10 * fog;
+  if (uMist > 0.) c = mix(c * (1. - .72 * ink), textureLod(tCity, uv, 6.2 + uLod).rgb * .80 + vec3(.058, .080, .096), clamp(veil * .88, 0., 1.));   // 写过字的地方透出外面的黑夜
   float edge = clamp(dot(n, normalize(vec2(-.4, .9))), 0., 1.);
   c = max(c, 0.);
   c += edge * max(clear, bz * .5) * (vec3(.09, .22, .26) + uAir * .30 + uAvg * .10);
@@ -225,7 +228,7 @@ export class City {
     const g = new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]);
     this.glass = new THREE.Mesh(g, world(GLASS, {
       tCity: { value: this.rt.texture }, uCam: { value: new THREE.Vector3() }, uAvg: { value: new THREE.Color() }, uNeonPos: { value: new THREE.Vector3(...room.neon) },
-      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uAir: { value: new THREE.Color() }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 }, uLod: { value: 0 }, tWipe: { value: this.paneTex },
+      uRect: { value: new THREE.Vector4(x0, z0, W, H) }, uTime: { value: 0 }, uAir: { value: new THREE.Color() }, uNeon: { value: 1 }, uDrops: { value: 1 }, uDim: { value: 1 }, uLod: { value: 0 }, uMist: { value: 0 }, tNote: { value: this.paneTex }, tWipe: { value: this.paneTex },
     }));
     this.glass.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]);
     this.nextFlash = 14;

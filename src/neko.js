@@ -233,6 +233,7 @@ export class Neko {
 
   /** 看哪边就在哪边。现在待的地方多留一点余量，在分界处来回看不会跳来跳去 */
   want(h, slim) {
+    if (this.stay) return this.stay;             // 停电的时候，站哪儿由剧情定（blackout-base.js）
     const fits = (k, slack) => { const { turn: [a, b], narrow = slim } = SPOTS[k]; return narrow === slim && (h - a + slack + TAU) % TAU < b - a + slack * 2; };
     return this.name && fits(this.name, .12) ? this.name : Object.keys(SPOTS).find(k => fits(k, 0)) ?? this.name;
   }
@@ -339,7 +340,7 @@ export class Neko {
   /** 在头上蹭：d 是移动了多少像素 */
   stroke(d) { this.rub = Math.min(260, this.rub + d); this.temper.stroke(); }
 
-  say(text) { this.onsay?.(text, clamp(1.3 + text.length * .16, 1.8, 3.4)); }
+  say(text) { if (!this.mute) this.onsay?.(text, clamp(1.3 + text.length * .16, 1.8, 3.4)); }
 
   /** 立绘上的一点（图高为 1）在屋里的位置 */
   spotAt(x, y, z = 0) { const s = this.spot; return this.put(v2, (x - this.mid) * s.h, (s.foot - y) * s.h, z * s.h); }

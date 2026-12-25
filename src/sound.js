@@ -116,6 +116,35 @@ export class Sound {
     this.cat.gain.setTargetAtTime(on ? .55 : 0, a.currentTime, on ? .12 : .3);
   }
 
+  /** 贴着耳朵的一口气，side 是从哪边来，-1 到 1 */
+  whisper(side = 0) {
+    if (!this.on) return;
+    const x = this.ctx, s = x.createBufferSource(), f = x.createBiquadFilter(), v = x.createGain(), p = x.createStereoPanner(), t = x.currentTime;
+    s.buffer = this.noise; f.type = "bandpass"; f.Q.value = 1.6; f.frequency.setValueAtTime(1500, t); f.frequency.linearRampToValueAtTime(2700, t + .16); f.frequency.linearRampToValueAtTime(1300, t + .5); p.pan.value = side;
+    v.gain.setValueAtTime(.0001, t); v.gain.linearRampToValueAtTime(.05, t + .09); v.gain.linearRampToValueAtTime(.018, t + .22); v.gain.linearRampToValueAtTime(.045, t + .32); v.gain.exponentialRampToValueAtTime(.0001, t + .62);
+    s.connect(f).connect(v).connect(p).connect(this.out);
+    s.start(t, Math.random() * 3, .7);
+  }
+  /** 敲一下 */
+  rap() { if (this.on) { this.blip(170, .09, .30, "sine"); this.sweep(700, 260, .05, .16); } }
+  /** 门轴吱呀一声 */
+  creak() { this.glide(150, 210, 128, 1.1, .05, "sawtooth", 0, 520); this.sweep(420, 180, 1.0, .07, 2.2); }
+  /** 盘子里的水晃一下 */
+  slosh() { this.sweep(420, 1300, .34, .13, 1.1); setTimeout(() => this.sweep(900, 380, .42, .09, 1.1), 180); for (const i of [0, 1, 2]) setTimeout(() => { if (this.on) this.blip(620 + Math.random() * 700, .05, .035, "sine"); }, 160 + i * 110); }
+  /** 线绷在钉子上，一声比一声紧 */
+  pluck(n) { if (this.on) { this.note(196 * 1.122 ** n, 0, .5, .06); this.blip(900 + n * 90, .03, .04, "triangle"); } }
+  /** 一段低低的嗡声，慢慢涨起来 */
+  drone(sec) {
+    if (!this.on) return;
+    const x = this.ctx, v = x.createGain(), f = x.createBiquadFilter(), t = x.currentTime;
+    f.type = "lowpass"; f.frequency.setValueAtTime(140, t); f.frequency.linearRampToValueAtTime(520, t + sec * .85);
+    v.gain.setValueAtTime(.0001, t); v.gain.linearRampToValueAtTime(.13, t + sec * .85); v.gain.linearRampToValueAtTime(.0001, t + sec + .5);
+    for (const hz of [55, 58.4, 82.6]) { const o = x.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz; o.connect(f); o.start(t); o.stop(t + sec + .6); }
+    f.connect(v).connect(this.out);
+  }
+  /** 八音盒：一个音，带一点泛音 */
+  music(f, wait = 0) { if (this.on) { this.note(f, wait, 1.5, .030); this.note(f * 2.01, wait, .7, .010); } }
+
   click() { if (this.on) { this.blip(1500, .03, .05, "sine"); this.air(.05, .03); } }
 
   /** 一段扫过去的气声：从频率 a 滑到 b */

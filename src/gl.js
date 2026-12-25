@@ -59,7 +59,7 @@ vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4))
 `;
 
 /** 停电以后（blackout.js）还照得到东西的光有几处：门锁、出口灯牌、掌机…… */
-export const GLOWS = 12;
+export const GLOWS = 14;
 /** 灯全灭了还看得见的：手电、窗外漏进来的一点光、几盏有电池的小灯。平时 uCut 是 0，用它的地方先看这个，什么也不多算 */
 const CUT = /* glsl */ `
 uniform float uCut; uniform vec4 uTorch; uniform vec3 uGloom, uTint, uGlowCol[${GLOWS}]; uniform vec4 uGlowAt[${GLOWS}];   // uTorch：照向哪儿，多亮；uTint 是手电的颜色

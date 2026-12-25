@@ -49,8 +49,8 @@ void main() {
     c += (hdr(join(l.x, h)) * uDay + hdr(join(l.y, h)) * uBeam) * uLight * uDim;
   }
   if (uCut > 0.) { // 停电：只剩手电和几盏小灯。出口灯牌有自己的电池，uKeep 那一块还亮着
-    vec3 a = seen(hdr(e)), r = abs(vW - uKeepAt) * uKeepR;
-    c += blackout(a, vW, uSky) + (a * hot * .05 + hdr(e) * uKeep * step(max(r.x, max(r.y, r.z)), 1.)) * uCut;
+    vec3 a = seen(hdr(e)), r = abs(vW - uKeepAt) * uKeepR, w = on > 0. ? uEye + d : vW;   // w：这一点其实在哪儿，小灯按它算远近
+    c += blackout(a, w, uSky) + (a * hot * .05 + hdr(e) * uKeep * step(max(r.x, max(r.y, r.z)), 1.)) * uCut;
   }
   o = vec4(c * (1. + .42 * hot) * uShow, 1.);
 }`;
@@ -403,7 +403,7 @@ export class Stage {
   /** 镜头位置和画幅（正切坐标）：面朝桌子时随频道推近、随鼠标平移；转开以后回到 eye，因为底图就是从那儿看的 */
   frame() {
     const a = innerWidth / innerHeight, wide = a >= 1, f = ease(this.focus), d = ease(this.dive), L = this.look, eye = room.eye, s = room.screen;
-    const yaw = L.heading, pitch = L.tilt, away = this.away = Math.max(smoothstep(Math.abs(yaw), .28, .85), smoothstep(Math.abs(pitch), .24, .62));
+    const yaw = L.heading, pitch = L.tilt, away = this.away = this.inner ? 1 : Math.max(smoothstep(Math.abs(yaw), .28, .85), smoothstep(Math.abs(pitch), .24, .62));   // inner：正在另一间屋里（停电解谜的暗室），那儿怎么转镜头都不挪
     let h, cx = 0, cy, x = 0, y = eye[1], z = eye[2];
     const half = s.R * Math.sin(s.w / 2 / s.R), lip = s.c[2] + s.R * (1 - Math.cos(s.w / 2 / s.R)); // 弧面两边离镜头更近
     if (wide) { // 选了频道就放大，让显示器占到画面宽的六成。主要是收窄视野，镜头只往前挪一点点：走近了，显示器会挡住墙上的霓虹字
@@ -579,7 +579,7 @@ export class Stage {
     for (const key of SKINS) { const u = this.skin(key); if (u) lit(u); }
     this.neko.update(t, dt, {
       on: on && !this.neko.out, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
-      tv: monitor.light, neon: [this.neon, this.neon * .05, this.neon * .06], pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value,
+      tv: monitor.light, neon: [this.neon, this.neon * .05, this.neon * .06], pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value, ...this.glim,   // glim：停电时照着她的几盏灯
     });
     s.uTime.value = t;
     s.uTv.value.copy(monitor.light).multiplyScalar(1.5 + this.dive * 2);
@@ -600,7 +600,7 @@ export class Stage {
     const { renderer } = this;
     renderer.setRenderTarget(this.post.main);
     renderer.clear();
-    renderer.render(this.scene, this.camera);
+    renderer.render(this.inner ?? this.scene, this.camera);
     this.post.render(renderer, this.time);
   }
 

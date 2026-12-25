@@ -47,15 +47,16 @@ const IDLE = ["paw", "paw2", "plush", "gift", "ramen", "cat", "dragon", "planter
 
 // 玩偶睁开的眼睛
 const EYES = shared => world(LIT + /* glsl */ `
-uniform float uOpen;
+uniform float uOpen, uSlit; uniform vec3 uHue;
 void main() {
   vec2 p = (vUv - .5) * 2.;
   float a = smoothstep(1., .88, length(p / vec2(.82, .94 * max(uOpen, .06)))) * step(.02, uOpen);
   vec3 c = mix(vec3(.013, .010, .024), vec3(.24, .13, .50), smoothstep(.1, -.95, p.y));
   c = mix(c, vec3(.95, .88, 1.1), smoothstep(.30, .22, length(p - vec2(-.24, .34))) + smoothstep(.15, .09, length(p - vec2(.28, -.30))) * .7);
   o = vec4(dimmed(c, vec3(uRoom)) * uDim * a, a);
-  if (uCut > 0.) o.rgb += (blackout(c * .5 + vec3(.30, .95, .62) * smoothstep(.95, .1, length(p)), vW, 0.) + vec3(.05, .26, .14) * smoothstep(.95, .1, length(p)) * uCut) * a;   // 猫的眼睛在手电里会反光，黑里也看得见一点
-}`, { ...shared, uOpen: { value: 0 } }, { ...MIX, depthTest: false });
+  float g = mix(smoothstep(.95, .1, length(p)), smoothstep(.98, .72, length(p / vec2(.82, .94))), uSlit), s = 1. - uSlit * smoothstep(1., .72, length(p / vec2(.20, .60)));
+  if (uCut > 0.) o.rgb = (o.rgb + (blackout(c * .5 + uHue * g * (1. - .8 * uSlit), vW, 0.) + uHue * .27 * g * uCut) * a) * s;   // 猫的眼睛在手电里会反光，黑里也看得见一点。uSlit 是竖瞳，停电解谜里她借它看人的时候才有
+}`, { ...shared, uOpen: { value: 0 }, uSlit: { value: 0 }, uHue: { value: V3(.30, .95, .62) } }, { ...MIX, depthTest: false });
 // 地上发光的爪印：aAt 是位置和朝向，aBorn 是什么时候踩的
 const PRINTS = () => {
   const m = world(/* glsl */ `
@@ -295,7 +296,7 @@ export class Toys {
     const { uBendB: B, uBendC: C, uBendA: A, uBendD: D } = this.stage.shared;
     for (const [k, s] of this.acts) {
       s.t += dt;
-      const end = s.t >= s.dur, { turn = 0, lean = 0, up = 0, sx = 1, sy = 1 } = end ? {} : s.pose(s.t), q = smoothstep(s.dur - s.t, 0, .25), c = Math.cos(turn * q), n = Math.sin(turn * q);
+      const end = s.t >= s.dur, { turn = 0, lean = 0, up = 0, sx = 1, sy = 1 } = end ? {} : s.pose(s.t), q = smoothstep(s.dur - s.t, 0, .25), c = Math.cos(s.tilt = turn * q), n = Math.sin(turn * q);
       B.value[s.i].set(s.w, s.h, s.pivot, -up);
       C.value[s.i].set(c / sx - 1, -n / sy, n / sx + lean * q, c / sy - 1);
       D.value[s.i] = s.side;
@@ -321,7 +322,7 @@ export class Toys {
   wake() {
     const g = new THREE.Group(), [x, y, z] = boxes.plush, out = EYE.clone().sub(V3(x, y, z)).setY(0).normalize();
     g.position.set(x, y, z);
-    this.lids = [];
+    this.lids = []; this.pupils = []; this.out = out;
     for (const e of spots.eyes) {
       const p = V3(...e).addScaledVector(out, .006).sub(g.position), look = new THREE.Object3D(), cover = this.stage.patch("back", [.066, .040], { shift: V3(0, .040, 0), depth: false, soft: .30 });
       look.position.copy(p); look.lookAt(p.clone().add(out));
@@ -330,7 +331,7 @@ export class Toys {
       cover.quaternion.copy(look.quaternion); cover.position.copy(p);
       eye.quaternion.copy(look.quaternion); eye.position.copy(p).addScaledVector(out, .001);
       g.add(cover, eye);
-      this.lids.push(cover.material.uniforms.uAlpha, eye.material.uniforms.uOpen);
+      this.lids.push(cover.material.uniforms.uAlpha, eye.material.uniforms.uOpen); this.pupils.push(eye);
     }
     g.visible = false;
     this.awake = 0;
@@ -455,7 +456,8 @@ export class Toys {
       const past = AWAKE - this.awake, act = this.acts.get("plush"), sy = act ? clamp(1 / (1 + s.uBendC.value[act.i].w), .7, 1.2) : 1; // 身子被压扁时眼睛也跟着
       this.lids.forEach((u, i) => { u.value = i % 2 ? smoothstep(this.awake, 0, .12) * smoothstep(past, .16, .30) : smoothstep(this.awake, 0, .10) * smoothstep(past, .1, .2); });
       this.eyes.scale.y = sy;
-      this.eyes.position.y = boxes.plush[1] - boxes.plush[4] * (1 - sy);
+      this.eyes.quaternion.setFromAxisAngle(this.out, act?.tilt ?? 0);                    // 歪头的时候，眼睛绕着底下那一点一起转
+      this.eyes.position.set(0, boxes.plush[4] * sy, 0).applyQuaternion(this.eyes.quaternion).add(V3(boxes.plush[0], boxes.plush[1] - boxes.plush[4], boxes.plush[2]));
     }
     if (this.twirl !== undefined && stage.gallery.figure) {
       this.twirl += dt / 1.1;

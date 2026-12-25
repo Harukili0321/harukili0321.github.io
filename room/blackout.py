@@ -1,4 +1,4 @@
-"""停电解谜（src/blackout.js）里的道具：物品栏里的图标，和骑着扫地机器人的玩偶。背景透明，材质和屋里的东西用同一套。
+"""停电解谜（src/blackout.js）里的道具：物品栏里的图标。玩偶在 plush.py。背景透明，材质和屋里的东西用同一套。
 
 python room/blackout.py paint                                        画便签
 blender -b --factory-startup -P room/blackout.py -- 采样 [only=torch,ram]
@@ -25,15 +25,9 @@ def pack():
     pub.mkdir(parents=True, exist_ok=True)
     for p in sorted(OUT.glob("[!_]*.png")):
         im = Image.open(p).convert("RGBA")
-        if p.stem.startswith("plush"):  # 玩偶要按原来的位置摆，两张裁得一样大
-            box = (0, 0, *im.size)
-        else:
-            a, b, c, d = im.getchannel("A").point(lambda v: 255 if v > 6 else 0).getbbox()
-            s, x, y = max(c - a, d - b) * 1.06, (a + c) / 2, (b + d) / 2
-            box = tuple(round(v) for v in (x - s / 2, y - s / 2, x + s / 2, y + s / 2))
-        im = im.crop(box)
-        if not p.stem.startswith("plush"):
-            im = im.resize((256, 256), Image.LANCZOS)
+        a, b, c, d = im.getchannel("A").point(lambda v: 255 if v > 6 else 0).getbbox()
+        s, x, y = max(c - a, d - b) * 1.06, (a + c) / 2, (b + d) / 2
+        im = im.crop(tuple(round(v) for v in (x - s / 2, y - s / 2, x + s / 2, y + s / 2))).resize((256, 256), Image.LANCZOS)
         im.save(pub / f"{p.stem}.webp", quality=86, method=6)
         print(p.stem, im.size, round((pub / f"{p.stem}.webp").stat().st_size / 1000, 1), "KB")
 
@@ -199,35 +193,6 @@ def fish():
         cyl("f_eye", 0.0024, 0.0012, (-0.0335, -0.0046, 0.0052), M["gasket"], (0, -1, 0), n=28, bevel=0.0003)
 
 
-def plush(eyes):
-    """骑着扫地机器人的那只。和床上的是同一个模型，换上睁开的眼睛，或者笑眯眯的。"""
-    r = 0.136
-    tubes = K.tube
-
-    def skip(name, *a, **k):  # 原来闭着的眼睛不要
-        return {} if name == "plush_eye" else tubes(name, *a, **k)
-
-    back.tube = skip
-    try:
-        back.cat_plush(0, 0, 0, r)
-    finally:
-        back.tube = tubes
-    from left import blob
-    wet = Mat("eye").pbr(base=(0.012, 0.009, 0.026), rough=0.05, spec=0.8, coat=1.0)
-    lamp = emitter("eye_glint", (0.95, 0.90, 1.0), 2.2)
-    with at(0, 0, 0, rz=-12):
-        for s in (-1, 1):
-            x, w = s * 0.43, 0.96
-            y = -r * max(0.0, 1 - (x / 1.14) ** 2 - ((w - 0.80) / 0.86) ** 2) ** 0.43
-            if eyes == "open":
-                blob("eye", (0.0165, 0.0060, 0.0200), (x * r, y + 0.0010, w * r), wet, n=48, k=24)
-                blob("glint", (0.0050, 0.0014, 0.0056), (x * r - 0.0050, y - 0.0046, w * r + 0.0070), lamp, n=24, k=12)
-                blob("glint", (0.0024, 0.0010, 0.0026), (x * r + 0.0050, y - 0.0046, w * r - 0.0070), lamp, n=20, k=10)
-            else:
-                pts = [(x * r + 0.0200 * math.cos(t), y - 0.0020, w * r - 0.0040 + 0.0130 * math.sin(t)) for t in (math.pi * i / 10 for i in range(11))]
-                tubes("eye", pts, 0.0027, M["gasket"])
-
-
 def star():
     """书架上那颗水晶星星，从底座上取下来的。"""
     left.W.setdefault("gold", Mat("gold").pbr(base=(0.86, 0.56, 0.26), metal=1.0, rough=0.24))
@@ -254,8 +219,85 @@ def pawhand():
         blob("p_pad", (0.0125, 0.0070, 0.0110), (x, -0.0270, -0.0135), bean, n=32, k=16)
 
 
-ITEMS = {"star": star, "camera": camera, "paw": pawhand, "torch": torch, "cells": cells, "cable": cable, "ram": ram, "letter": letter, "note": note, "fish": fish, "plush-open": lambda: plush("open"), "plush-happy": lambda: plush("happy")}
-SPAN = {"star": 0.136, "camera": 0.150, "paw": 0.170, "torch": 0.152, "cells": 0.060, "cable": 0.176, "ram": 0.146, "letter": 0.140, "note": 0.092, "fish": 0.116}
+def key():
+    """小铜钥匙，拴着红线。"""
+    brass, red = Mat("brass").pbr(base=(0.78, 0.50, 0.18), metal=1.0, rough=0.26), Mat("yarn").pbr(base=(0.62, 0.014, 0.024), rough=0.5)
+    with at(0, 0, 0, ry=38, rz=14):
+        for x, z in ((-0.0085, 0.034), (0.0085, 0.034), (0, 0.047)):
+            ring("k_bow", 0.0090, 0.0024, (x, 0, z), brass, (0, 1, 0), n=48, k=14)
+        cyl("k_neck", 0.0046, 0.010, (0, 0, 0.018), brass, r2=0.0062, n=40, bevel=0.001)
+        cyl("k_stem", 0.0032, 0.066, (0, 0, -0.046), brass, n=40, bevel=0.0008)
+        ring("k_ring", 0.0042, 0.0012, (0, 0, 0.010), brass, n=40, k=8)
+        for z, w in ((-0.040, 0.0170), (-0.029, 0.0125)):
+            bbox("k_bit", (w, 0.0032, 0.0072), (w / 2, 0, z), brass, 0.0007)
+        bbox("k_tooth", (0.0050, 0.0034, 0.0050), (0.0150, 0, -0.0340), brass, 0.0006)
+        tube("k_yarn", [(0, -0.004, 0.047), (-0.012, -0.010, 0.056), (-0.030, -0.008, 0.050), (-0.036, -0.004, 0.030), (-0.031, -0.006, 0.010)], 0.0013, red, res=10)
+        tube("k_yarn", [(0, -0.004, 0.047), (-0.016, -0.012, 0.050), (-0.027, -0.010, 0.036), (-0.026, -0.006, 0.016)], 0.0013, red, res=10)
+
+
+def diary():
+    """粉色日记本，扣着一把心形的小锁。"""
+    gold = Mat("d_gold").pbr(base=(0.86, 0.58, 0.24), metal=1.0, rough=0.24)
+    skin = K.M["pink"]
+    with at(0, 0, 0, ry=-10, rz=26):
+        for y in (-0.0125, 0.0125):
+            slab("d_cover", (0.080, 0.0036, 0.112), 0.004, (0, y, -0.056), skin, 0.0016)
+        slab("d_spine", (0.0080, 0.0270, 0.112), 0.0034, (-0.038, 0, -0.056), skin, 0.0018)
+        bbox("d_pages", (0.0720, 0.0215, 0.105), (0.001, 0, -0.0525), M["shell"], 0.0006)
+        for x, z in ((0.036, 0.052), (0.036, -0.052), (-0.034, 0.052), (-0.034, -0.052)):
+            slab("d_corner", (0.012, 0.0044, 0.012), 0.003, (x, -0.0130, z - 0.006), gold, 0.0008)
+        slab("d_strap", (0.034, 0.0036, 0.017), 0.004, (0.028, -0.0155, -0.0085), skin, 0.0012)
+        pts = [(0.0122 * math.sin(t) ** 3, 0.0009 * (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))) for t in (math.tau * i / 48 for i in range(48))]
+        n = len(pts)
+        v = [(0.014 + x, y, z) for y in (-0.0225, -0.0165) for x, z in pts]
+        mesh("d_heart", v, [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], gold, bevel=0.0014, seg=3)
+        cyl("d_hole", 0.0018, 0.0006, (0.014, -0.0226, 0.0012), M["gasket"], (0, -1, 0), n=24, bevel=0)
+        bbox("d_hole", (0.0016, 0.0006, 0.0050), (0.014, -0.0229, -0.0042), M["gasket"], 0)
+
+
+def film():
+    """一截底片，卷着边。"""
+    base = Mat("film").pbr(base=(0.060, 0.022, 0.012), rough=0.16, coat=0.6)
+    frame = [Mat(f"frame{i}").pbr(base=c, rough=0.2) for i, c in enumerate(((0.30, 0.12, 0.05), (0.42, 0.20, 0.09), (0.22, 0.09, 0.05), (0.36, 0.15, 0.07)))]
+    with at(0, 0, 0, ry=26, rz=10):
+        curl = lambda z: 0.020 * math.sin(z * 34) + 6.0 * z * z  # noqa: E731
+        n, w = 60, 0.0190
+        zs = [-0.070 + 0.140 * i / n for i in range(n + 1)]
+        mesh("f_strip", [(s * w, curl(z), z) for z in zs for s in (-1, 1)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(n)], base, angle=80)
+        for k in range(4):
+            z0 = -0.064 + k * 0.0325
+            q = [z0 + 0.0285 * i / 12 for i in range(13)]
+            mesh("f_frame", [(s * 0.0122, curl(z) - 0.0006, z) for z in q for s in (-1, 1)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(12)], frame[k], angle=80)
+        for i in range(26):
+            z = -0.0675 + i * 0.0054
+            for s in (-1, 1):
+                bbox("f_hole", (0.0030, 0.0006, 0.0026), (s * 0.0158, curl(z) - 0.0007, z), M["shell"], 0)
+
+
+def paper():
+    """相纸：从黑袋子里抽出来一半的一张白纸。"""
+    with at(0, 0, 0, ry=-12, rz=16):
+        slab("p_sheet", (0.086, 0.0012, 0.104), 0.002, (0.004, -0.002, -0.028), M["shell"], 0.0002)
+        slab("p_bag", (0.100, 0.0060, 0.088), 0.003, (0, 0, -0.070), M["gasket"], 0.0016)
+        slab("p_flap", (0.100, 0.0010, 0.030), 0.003, (0, 0.0036, 0.012), M["gasket"], 0.0002, m=rot(rx=-14))
+        bbox("p_label", (0.046, 0.0008, 0.028), (0, -0.0036, -0.050), M["paper"], 0)
+
+
+def thread():
+    """一卷红线。"""
+    red = Mat("yarn").pbr(base=(0.62, 0.014, 0.024), rough=0.55, spec=0.3)
+    with at(0, 0, 0, ry=-22, rz=18, rx=8):
+        for z in (-0.040, 0.034):
+            cyl("t_flange", 0.0300, 0.0065, (0, 0, z), M["wood"], n=72, bevel=0.0018)
+        cyl("t_core", 0.0200, 0.070, (0, 0, -0.035), red, n=64, bevel=0)
+        for i in range(27):
+            z = -0.0315 + i * 0.00242
+            ring("t_turn", 0.0212 + 0.0034 * math.sin(math.pi * (i + 0.5) / 27), 0.00145, (0, 0, z), red, (0.03 * (-1) ** i, 0, 1), n=72, k=8)
+        tube("t_end", [(0.022, -0.010, 0.010), (0.034, -0.020, 0.000), (0.044, -0.016, -0.022), (0.036, -0.012, -0.044), (0.050, -0.010, -0.058)], 0.0014, red, res=10)
+
+
+ITEMS = {"key": key, "diary": diary, "film": film, "paper": paper, "thread": thread, "star": star, "camera": camera, "paw": pawhand, "torch": torch, "cells": cells, "cable": cable, "ram": ram, "letter": letter, "note": note, "fish": fish}
+SPAN = {"key": 0.124, "diary": 0.150, "film": 0.168, "paper": 0.196, "thread": 0.158, "star": 0.136, "camera": 0.150, "paw": 0.170, "torch": 0.152, "cells": 0.060, "cable": 0.176, "ram": 0.146, "letter": 0.140, "note": 0.092, "fish": 0.116}
 
 for name, build in ITEMS.items():
     if ONLY and name not in ONLY:
@@ -266,17 +308,15 @@ for name, build in ITEMS.items():
     for g in K.LIGHTS:
         vl.lightgroups.add(name=g)
     build()
-    cat = name.startswith("plush")
     cam = bpy.data.cameras.new("Cam")
     ob = bpy.data.objects.new("Cam", cam)
     scene.collection.objects.link(ob)
     scene.camera = ob
     cam.type = "ORTHO"
-    aim = Vector((0, 0, 0.115)) if cat else Vector((0, 0, 0))
-    away = Vector((0, -1, 0.62)) if cat else Vector((0.10, -1, 0.34))  # 玩偶在地上，是往下看的
+    aim, away = Vector((0, 0, 0)), Vector((0.10, -1, 0.34))
     ob.location = aim + away.normalized() * 1.2
     ob.rotation_euler = (aim - ob.location).to_track_quat("-Z", "Y").to_euler()
-    cam.ortho_scale = 0.46 if cat else SPAN[name]
+    cam.ortho_scale = SPAN[name]
 
     def light(where, look, size, color, watts):
         li = bpy.data.lights.new("L", "AREA")
@@ -286,17 +326,12 @@ for name, build in ITEMS.items():
         o.location = where
         o.rotation_euler = (Vector(look) - Vector(where)).to_track_quat("-Z", "Y").to_euler()
 
-    if cat:
-        light((-0.25, -1.1, 1.0), aim, 0.5, "#fff4ea", 11)
-        light((0.9, 0.2, 0.6), aim, 0.5, "#a98cff", 7)
-        light((-0.9, 0.3, 0.5), aim, 0.5, "#8fb4ff", 4)
-    else:
-        light((-0.30, -0.55, 0.60), aim, 0.34, "#fff2e6", 5.2)
-        light((0.55, 0.10, 0.30), aim, 0.26, "#b08cff", 4.6)
-        light((-0.45, 0.35, -0.10), aim, 0.30, "#7fc4ff", 2.6)
+    light((-0.30, -0.55, 0.60), aim, 0.34, "#fff2e6", 5.2)
+    light((0.55, 0.10, 0.30), aim, 0.26, "#b08cff", 4.6)
+    light((-0.45, 0.35, -0.10), aim, 0.30, "#7fc4ff", 2.6)
     scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.10, 0.09, 0.14, 1)
     scene.render.film_transparent = True
-    scene.render.resolution_x = scene.render.resolution_y = 560 if cat else SIZE
+    scene.render.resolution_x = scene.render.resolution_y = SIZE
     scene.render.resolution_percentage = 100
     scene.cycles.samples = int(ARGS[0])
     scene.view_settings.view_transform = "Standard"
