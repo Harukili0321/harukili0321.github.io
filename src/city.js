@@ -151,13 +151,14 @@ vec3 runners(vec2 p, float t, float cw, float ch, float seed) {
   float wob = (r.x - .5) * .5 + sin((f.y + r.y) * 11.) * .055 + sin((f.y + r.x) * 29.) * .018;
   vec2 d = vec2((f.x - wob) * cw, (f.y - y) * ch);
   float size = mix(.0042, .0092, r.y * r.y) * step(.34, hash2(id + 3.3 + seed));
-  float drop = smoothstep(size, size * .35, length(d * vec2(1., .74)));
+  if (size <= 0.) return vec3(0.);   // 这一格没有水珠。smoothstep 的两个边界要从小到大，还不能相等：相等就是除以 0，各家显卡算出来不一样
+  float drop = 1. - smoothstep(size * .35, size, length(d * vec2(1., .74)));
   float above = smoothstep(0., .06, f.y - y);
-  float w = size * .62 * sqrt(max(0., 1. - (f.y - y) / max(.001, 1. - y)));
-  float wet = above * smoothstep(w, w * .3, abs(d.x)) * step(f.y, .985);
+  float w = max(1e-5, size * .62 * sqrt(max(0., 1. - (f.y - y) / max(.001, 1. - y))));
+  float wet = above * (1. - smoothstep(w * .3, w, abs(d.x))) * step(f.y, .985);
   // 拖尾上断开的小珠
   float by = fract(p.y / .0075 + r.x * 8.) - .5;
-  float bead = above * smoothstep(.34, .1, length(vec2(d.x / .0032 * .8, by))) * wet;
+  float bead = above * (1. - smoothstep(.1, .34, length(vec2(d.x / .0032 * .8, by)))) * wet;
   vec2 n = d / max(size, 1e-4) * drop + vec2(d.x / .0032, by) * bead * .5;
   return vec3(n, max(max(drop, bead), wet * .85));
 }
@@ -165,8 +166,9 @@ vec3 runners(vec2 p, float t, float cw, float ch, float seed) {
 vec3 beads(vec2 p, float t, float s, float keep) {
   vec2 g = p / s, id = floor(g), r = hash22(id);
   vec2 d = fract(g) - .5 - (r - .5) * .55;
-  float life = fract(t * .03 * (.4 + r.x) + r.y), rad = mix(.08, .30, r.x * r.y) * smoothstep(1., .7, life) * step(keep, hash2(id + 5.));
-  float a = smoothstep(rad, rad * .3, length(d));
+  float life = fract(t * .03 * (.4 + r.x) + r.y), rad = mix(.08, .30, r.x * r.y) * (1. - smoothstep(.7, 1., life)) * step(keep, hash2(id + 5.));
+  if (rad <= 0.) return vec3(0.);
+  float a = 1. - smoothstep(rad * .3, rad, length(d));
   return vec3(d / max(rad, .01) * a, a);
 }
 
