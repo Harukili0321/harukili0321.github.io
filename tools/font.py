@@ -78,7 +78,8 @@ def css(family, out, r):
 DARK = sorted((ROOT / "src").glob("blackout*.js"))
 pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(p for p in (ROOT / "src").rglob("*.js") if p not in DARK), *(ROOT / f"src/{n}.json" for n in ("channels", "captions", "songs"))]
 read = lambda pages: "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
-used = {ord(c) for c in read(pages) if c.isprintable()} | set(range(0x20, 0x7F))
+shown = lambda c: c.isprintable() or c == "\u3000"  # noqa: E731  全角空格也得算：isprintable 不认它，漏掉的话浏览器会为了一个空格去下全字库
+used = {ord(c) for c in read(pages) if shown(c)} | set(range(0x20, 0x7F))
 
 need = {"song": "", "slim": "", "brush": "", "clean": ""}  # 每种字体要画哪些书名，和 src/shelf.js 里一致；作者都用宋体
 notes = "0123456789 年首次出版约，。、：；！？“”《》"
@@ -94,7 +95,7 @@ rules = []
 page = make("display", "HK Display", "display.woff2", used)
 books = make("display", "HK Display", "display-books.woff2", names - page)
 books -= page
-dark = make("display", "HK Display", "display-dark.woff2", {ord(c) for c in read(DARK) if c.isprintable()} - page - books)
+dark = make("display", "HK Display", "display-dark.woff2", {ord(c) for c in read(DARK) if shown(c)} - page - books)
 make("display", "HK Display", "display-full.woff2", None)
 gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *spans(page | books | dark)], [*spans(page | books | dark), [0x110000, 0]]) if b - a > 1]
 rules += [css("HK Display", "display.woff2", spans(page)), css("HK Display", "display-books.woff2", spans(books)), css("HK Display", "display-dark.woff2", spans(dark)), css("HK Display", "display-full.woff2", gaps)]
