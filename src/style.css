@@ -140,6 +140,11 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 }
 .go { flex: 1; padding: 0 26px; background: var(--lilac); color: var(--ink); font-size: 27px; }
 .go:hover { background: var(--pink); }
+.go.out { grid-auto-flow: column; justify-content: center; gap: 10px; }
+.go.out::after, #list a[target] strong::after { /* 开新标签页的箭头，和 src/icons.js 的 out 一样 */
+  content: ""; width: .72em; height: .72em; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='4 4 16 16'%3E%3Cpath d='M6 18 18 6M8.5 6H18v9.5' fill='none' stroke='%23000' stroke-width='2.8' stroke-linecap='square'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 .go:disabled { background: var(--panel); color: rgb(246 241 255 / .45); cursor: default; }
 .go.quiet, .step { background: var(--panel); color: var(--pale); }
 .go.quiet:hover, .step:hover { background: #3a2d7c; }
@@ -160,11 +165,13 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 }
 .listing #list { visibility: visible; opacity: 1; }
 #list h2 { font-size: 60px; line-height: 1.1; max-width: 860px; margin: 0 auto 32px; }
+#list ul + :is(h2, ul) { margin-top: 76px; }
 #list ul { list-style: none; padding: 0; max-width: 860px; margin: 0 auto; display: grid; gap: 28px; }
 #list li a { display: grid; grid-template-columns: minmax(0, 340px) 1fr; gap: 28px; align-items: center; text-decoration: none; }
 #list li img { width: 100%; height: auto; aspect-ratio: 64 / 27; object-fit: cover; object-position: 50% 60%; display: block; background: var(--panel); }
 #list li strong { display: block; font: 400 42px/1.2 var(--display); }
 #list li a:hover strong { color: var(--lilac); }
+#list a[target] strong::after { display: inline-block; margin-left: .35em; }
 #list-foot { max-width: 860px; margin: 40px auto 0; display: flex; align-items: center; gap: 28px; font: 25px/1 var(--display); }
 #list-foot a { padding: 16px 0; text-decoration: none; }
 #list-foot a:hover { color: var(--lilac); }

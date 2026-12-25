@@ -1,0 +1,50 @@
+[
+  {
+    "id": "games",
+    "title": "小游戏",
+    "items": [
+      {
+        "id": "puzzle",
+        "title": "拼图",
+        "href": "works/puzzle/",
+        "clip": "clips/puzzle",
+        "holo": "jigsaw",
+        "back": "body[data-view=menu]"
+      }
+    ]
+  },
+  {
+    "id": "mine",
+    "title": "个人项目",
+    "items": [
+      {
+        "id": "egress",
+        "title": "IP 测评",
+        "href": "egress-observatory/",
+        "clip": "clips/egress",
+        "holo": "globe",
+        "at": 0.3
+      },
+      {
+        "id": "lumen",
+        "title": "Lumen Study",
+        "href": "https://github.com/Harukili0321/lumen-study",
+        "clip": "clips/lumen",
+        "holo": "graph"
+      }
+    ]
+  },
+  {
+    "id": "picks",
+    "title": "推荐项目",
+    "items": [
+      {
+        "id": "kettu",
+        "title": "Kettu",
+        "href": "https://www.kettu.sh/",
+        "clip": "clips/kettu",
+        "holo": "fox"
+      }
+    ]
+  }
+]

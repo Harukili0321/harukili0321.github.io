@@ -38,7 +38,7 @@ async function shoot(shape, on) {
       await run(`Promise.all([import("/src/sky.js"), import("/src/sun.js")]).then(([a, b]) => { __stage.skyAt = 1e9; __stage.sky = a.sky(b.at(${high}, ${pm})); __stage.daylight(); })`);
       await until("!__stage.lighting && ['front', 'fg'].every(k => !__stage.sky.lit || __stage.lights[k]?.day)");
       await sleep(on ? 6500 : 4000);
-      await until("[2, 3].every(i => { const f = (__stage.time / 3.6 + i * .37) % 1; return f > .06 && f < .66; })"); // 主页上的图几秒换一张，避开两张叠着的时候
+      await until("(t => [1, 2, 3].every(i => (t + i * .37) % 1 > .02 && (t + i * .37) % 1 < .72) && Math.floor(t + .37) % __stage.monitor.tiles[0].art.length === 0)(__stage.time / 3.6)"); // 主页上的图几秒换一张，避开两张叠着的时候；项目那条要停在第一张
       const { data } = await send("Page.captureScreenshot", { format: "png" }), im = sharp(Buffer.from(data, "base64")).removeAlpha(), to = `public/room/${name}`;
       await Promise.all([im.clone().avif({ quality: 58, effort: 6 }).toFile(to + ".avif"), im.clone().webp({ quality: 84, effort: 6 }).toFile(to + ".webp")]);
       console.log(name, Math.round(fs.statSync(to + ".avif").size / 1024), "KB");

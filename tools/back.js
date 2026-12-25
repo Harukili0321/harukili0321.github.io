@@ -5,10 +5,10 @@ import path from "node:path";
 export default function back() {
   let root = process.cwd(), out = "dist";
   const inject = (html, url) => {
-    const c = JSON.parse(fs.readFileSync(path.join(root, "src/channels.json"), "utf8")).find(c => c.href?.startsWith("works/") && url.startsWith("/" + c.href));
-    // channels.json 里写了 back（选择器）的，只在页面处于那个状态时显示，比如只在首页、不在游戏中途
+    const c = JSON.parse(fs.readFileSync(path.join(root, "src/projects.json"), "utf8")).flatMap(g => g.items).find(p => url.startsWith("/" + p.href));
+    // projects.json 里写了 back（选择器）的，只在页面处于那个状态时显示，比如只在首页、不在游戏中途
     // 脚本直接写在网页里，不用再等一个文件，网慢时按钮也马上就有
-    const tag = `<script data-home="${c ? "/#" + c.id : "/"}"${c?.back ? ` data-when="${c.back.replace(/"/g, "&quot;")}"` : ""}>${fs.readFileSync(path.join(root, "public/back.js"), "utf8")}</script>`, at = html.lastIndexOf("</body>");
+    const tag = `<script data-home="${c ? "/#projects/" + c.id : "/"}"${c?.back ? ` data-when="${c.back.replace(/"/g, "&quot;")}"` : ""}>${fs.readFileSync(path.join(root, "public/back.js"), "utf8")}</script>`, at = html.lastIndexOf("</body>");
     return at < 0 ? html + tag : html.slice(0, at) + tag + html.slice(at);
   };
   return {

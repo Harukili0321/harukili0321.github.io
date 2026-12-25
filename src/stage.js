@@ -10,6 +10,7 @@ import { Post } from "./post.js";
 import { Dial, Guide, Props } from "./props.js";
 import { Monitor } from "./screen.js";
 import { Neko } from "./neko.js";
+import { groups, projects } from "./projects.js";
 import { sky } from "./sky.js";
 
 // 屋子是从 eye 这一点往六个方向渲染的（像骰子的六个面），每个面配一块切好的简模，
@@ -123,6 +124,7 @@ export class Stage {
     this.dial = new Dial(channels);
     this.gallery = new Gallery(calm);
     this.holo = new Hologram(player);
+    this.monitor.onchoose = n => { if (this.monitor.channel.screen === "projects") this.holo.show(this.monitor.holo); this.onproject?.(n); };
     this.props = new Props();
     this.neko = new Neko(calm, lite);
     this.post = new Post(lite);
@@ -179,7 +181,7 @@ export class Stage {
     const city = this.loader.texture("city", { guess: 90000 }), depth = this.loader.texture("city-depth", { guess: 41000 });
     const first = Promise.all([this.fetchFace("front"), this.fetchFace("fg")]), day = this.sky.lit ? Promise.all(["front", "fg", "city"].map(k => this.fetchLight(k))) : [];
     Promise.all([first, city, depth, day]).then(() => this.neko.prepare(innerWidth < innerHeight * 1.5), () => {});   // 进屋要用的都下好了就轮到她，第一眼就能看到
-    const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页风起云涌0123456789:月日星期" + this.monitor.channels.map(c => c.title).join("")), rest(4000)]).catch(() => {});
+    const fonts = Promise.race([document.fonts.load(`48px ${FONT}`, "Harukili频道主页风起云涌0123456789:月日星期" + [...this.monitor.channels, ...groups, ...projects].map(c => c.title).join("")), rest(4000)]).catch(() => {});
     const buf = await bin;
     this.meshes = {};
     for (const key of [...SIDES, "fg"]) {
@@ -307,7 +309,7 @@ export class Stage {
       } catch (e) { console.warn(e); }
     }
     this.monitor.buildReel();
-    await this.holo.prepare(this.monitor.channels.map(c => c.holo), g => this.compile(g));
+    await this.holo.prepare([...this.monitor.channels, ...projects].map(c => c.holo), g => this.compile(g));
     await this.loadShelf();
     if (!this.lite) await this.neko.warm();
     await this.refine().catch(e => console.warn(e));
@@ -532,7 +534,7 @@ export class Stage {
     this.guide.index = i;
     this.guide.draw();
     this.dial.show(i, step);
-    this.holo.show(this.monitor.channels[i].holo);
+    this.holo.show(this.monitor.holo);
     this.neko.notice("screen");
     this.wantFocus = i === 0 ? 0 : 1;
     this.unzoom();
@@ -653,11 +655,12 @@ export class Stage {
     this.raf = requestAnimationFrame(loop);
     document.addEventListener("visibilitychange", this.wake = () => {
       cancelAnimationFrame(this.raf);
+      if (!this.monitor.guest) this.monitor.rest(document.hidden || !!this.asleep); // 停电的时候屏幕归 blackout.js 管
       if (document.hidden || this.asleep) this.neko.quiet(); else { last = performance.now(); sum = count = 0; this.raf = requestAnimationFrame(loop); }
     });
   }
   /** 上面盖着网页的时候不画，省电 */
-  sleep(on) { this.asleep = on; this.wake(); this.monitor.rest(on); }
+  sleep(on) { this.asleep = on; this.wake(); }
 
   /** 实测画一帧要多久（毫秒）；够快就开双三次取样和轻微锐化，之后还会换细底图 */
   measure() {

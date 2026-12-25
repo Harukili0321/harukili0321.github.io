@@ -1,4 +1,4 @@
-// 显示器上方的全息图：每个频道投一个，换台时塌成一条线再重新展开
+// 显示器上方的全息图：每个频道、每个项目投一个，换的时候塌成一条线再重新展开
 import * as THREE from "three";
 import room from "./room.json";
 import { ADD, OVER, picture, world } from "./gl.js";
@@ -105,6 +105,31 @@ function pieceShape(s) {
 }
 
 const uniforms = color => ({ uCam: { value: new THREE.Vector3() }, uColor: { value: color.clone() }, uTime: { value: 0 }, uPower: { value: 1 }, uMid: { value: room.holo.c[1] } });
+
+const light = (shader, color, side = THREE.DoubleSide) => world(shader, uniforms(color), { ...ADD, side });
+const tint = (color, k) => color.clone().multiplyScalar(k);
+
+function strokes(points, color, width) {
+  const ge = new THREE.BufferGeometry();
+  ge.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+  return new THREE.Mesh(ribbons(ge, width), light(LINE, color));
+}
+
+function shell(group, ge, color, width = .0014) {
+  const p = new THREE.Group();
+  p.add(new THREE.Mesh(ge, light(SOLID, color)), new THREE.Mesh(ribbons(new THREE.EdgesGeometry(ge, 34), width), light(LINE, color)));
+  group.add(p);
+  return p;
+}
+
+function plate(points, depth) {
+  const s = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+  return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
+}
+
+function loop(points, at, n = 48) {
+  for (let i = 0; i < n; i++) points.push(...at(i / n * 2 * Math.PI), ...at((i + 1) / n * 2 * Math.PI));
+}
 
 const makers = {
   jigsaw() {
@@ -227,6 +252,101 @@ void main() { o = vec4(mix(uColor, uHot, abs(vE - .5) * 2. * smoothstep(.1, .7, 
     return g;
   },
 
+  globe() { // 经纬圈慢慢转，粉色光点荡出涟漪
+    const g = new THREE.Group(), globe = new THREE.Group(), r = .091, grid = [], ring = [];
+    g.add(globe);
+    globe.add(new THREE.Mesh(new THREE.SphereGeometry(r, 40, 24), light(SOLID, tint(CYAN, .33), THREE.FrontSide)));
+    for (const lat of [-.60, 0, .60]) {
+      const y = r * Math.sin(lat), d = r * Math.cos(lat);
+      loop(grid, a => [d * Math.cos(a), y, d * Math.sin(a)]);
+    }
+    for (const lon of [0, Math.PI / 3, Math.PI * 2 / 3])
+      loop(grid, a => [r * Math.cos(a) * Math.cos(lon), r * Math.sin(a), r * Math.cos(a) * Math.sin(lon)]);
+    globe.add(strokes(grid, tint(CYAN, .67), .00125));
+    loop(ring, a => [.028 * Math.cos(a), .028 * Math.sin(a), 0], 36);
+    const pings = [[-.57, .39], [.49, -.38]].map(([lon, lat]) => {
+      const p = new THREE.Group(), normal = new THREE.Vector3(Math.sin(lon) * Math.cos(lat), Math.sin(lat), Math.cos(lon) * Math.cos(lat));
+      p.position.copy(normal).multiplyScalar(r + .001);
+      p.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+      const point = new THREE.Mesh(new THREE.SphereGeometry(.0056, 12, 8), light(SOLID, tint(HOT, 1.3), THREE.FrontSide));
+      const ripple = strokes(ring, HOT, .00145);
+      p.add(point, ripple);
+      globe.add(p);
+      return ripple;
+    });
+    g.rotation.z = -.19;
+    g.userData.tick = t => {
+      globe.rotation.set(.17, .50 * Math.sin(t * .39), 0);
+      for (let i = 0; i < pings.length; i++) {
+        const p = (t * .44 + i * .43) % 1, r = pings[i];
+        r.scale.setScalar(.22 + .78 * p);
+        r.material.uniforms.uColor.value.copy(HOT).multiplyScalar((1 - p) * .94);
+      }
+    };
+    return g;
+  },
+
+  graph() { // 光沿着知识节点一颗颗传过去
+    const g = new THREE.Group(), path = [], links = [];
+    const pts = [[-.086, -.056, .019], [-.054, .012, .051], [-.076, .069, -.026], [-.010, .081, .009], [.004, .012, .021], [.068, .057, -.032], [.087, -.020, .038], [.050, -.075, -.039], [-.021, -.078, .008]];
+    for (let i = 1; i < pts.length; i++) path.push(...pts[i - 1], ...pts[i]);
+    for (const [a, b] of [[0, 8], [1, 4], [2, 4], [3, 5], [4, 7], [6, 8]]) links.push(...pts[a], ...pts[b]);
+    g.add(strokes(links, tint(CYAN, .36), .00085), strokes(path, tint(CYAN, .67), .00115));
+    const dot = new THREE.IcosahedronGeometry(1, 0);
+    const nodes = pts.map((p, i) => {
+      const size = i === 4 ? .015 : i % 3 === 1 ? .012 : .010;
+      const n = shell(g, dot.clone().scale(size, size, size), i === 4 ? HOT : CYAN, .00095);
+      n.position.set(...p);
+      return n;
+    });
+    g.userData.tick = t => {
+      g.rotation.set(.08 * Math.sin(t * .41), .64 * Math.sin(t * .43), -.06);
+      for (let i = 0; i < nodes.length; i++) {
+        const d = ((t * 2 - i) % 10 + 10) % 10;
+        nodes[i].scale.setScalar(1 + .38 * Math.max(0, 1 - Math.min(d, 10 - d) / 1.15) ** 2);
+      }
+    };
+    return g;
+  },
+
+  fox() { // 大耳尖吻，亮色勾出狐狸的白颊
+    const g = new THREE.Group(), pos = [], bib = [], ears = [], rim = [], cheeks = [], eyes = [];
+    const pale = new THREE.Color(.68, .94, 1);
+    for (const d of [-1, 1]) {
+      const p = (x, y, z) => [x * d, y, z];
+      const a = p(0, .024, .030), b = p(.028, .035, .006), c = p(.078, .101, -.016), e = p(.081, .011, -.007);
+      const f = p(.099, -.021, -.005), h = p(.061, -.049, .026), n = p(0, -.077, .065), j = p(0, -.089, .033);
+      const k = p(.041, -.013, .036), m = p(.030, -.041, .048), back = p(.064, -.025, -.046), crown = p(0, .022, -.044);
+      pos.push(...a, ...b, ...k, ...b, ...e, ...k, ...e, ...f, ...k, ...b, ...c, ...e, ...a, ...k, ...m, ...a, ...m, ...n);
+      pos.push(...a, ...crown, ...b, ...b, ...crown, ...c, ...c, ...back, ...e, ...e, ...back, ...f, ...f, ...back, ...h, ...h, ...back, ...j, ...j, ...back, ...crown);
+      bib.push(...f, ...h, ...k, ...k, ...h, ...m, ...m, ...h, ...n, ...h, ...j, ...n);
+      const u = p(.040, .034, .006), v = p(.072, .082, -.009), w = p(.071, .019, -.001);
+      ears.push(...u, ...v, ...w);
+      rim.push(...a, ...b, ...b, ...c, ...c, ...e, ...e, ...f, ...b, ...e);
+      cheeks.push(...f, ...h, ...h, ...j, ...f, ...k, ...k, ...m, ...m, ...n);
+      if (d === 1) {
+        rim.push(...a, ...n);
+        cheeks.push(...j, ...n);
+      }
+      eyes.push(...p(.023, -.013, .043), ...p(.041, -.007, .039), ...p(.041, -.007, .039), ...p(.051, -.001, .031));
+    }
+    const facets = (points, color) => {
+      const ge = new THREE.BufferGeometry();
+      ge.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+      ge.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(points.length / 3 * 2), 2));
+      ge.computeVertexNormals();
+      g.add(new THREE.Mesh(ge, light(SOLID, color)));
+    };
+    facets(pos, tint(CYAN, .74)); facets(bib, pale); facets(ears, HOT);
+    g.add(strokes(rim, tint(CYAN, .78), .0014), strokes(cheeks, pale, .00145), strokes(eyes, pale, .0027));
+    const nose = plate([[-.012, .004], [.012, .004], [0, -.007]], .004).translate(0, -.070, .070);
+    shell(g, nose, HOT, .00135);
+    g.userData.tick = t => {
+      g.rotation.set(.08 + .06 * Math.sin(t * .50), .42 * Math.sin(t * .54), .06 * Math.sin(t * .62));
+    };
+    return g;
+  },
+
   lost() { // 空频道：一个等着被填上的虚线盒子
     const g = new THREE.Group(), box = new THREE.BoxGeometry(.118, .118, .118);
     const e = new THREE.EdgesGeometry(box), src = e.attributes.position, seg = [];
@@ -246,7 +366,7 @@ void main() { o = vec4(mix(uColor, uHot, abs(vE - .5) * 2. * smoothstep(.1, .7, 
   },
 };
 
-/** 没有专属全息图的频道：把预告封面投成一块悬浮的画面 */
+/** 没有专属全息图的项目：把预告封面投成一块悬浮的画面 */
 function cover(path) {
   const g = standee(`/${path}.webp`, .130), tick = g.userData.tick;
   g.position.y = .012;

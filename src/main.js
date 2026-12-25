@@ -5,6 +5,7 @@ import all from "./channels.json";
 import { ICON } from "./icons.js";
 import { me } from "./me.js";
 import { MODES, Player } from "./player.js";
+import { projects } from "./projects.js";
 import { Sound } from "./sound.js";
 import { tokyo } from "./tokyo.js";
 
@@ -14,14 +15,15 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const { lite } = window;
 const sound = new Sound(), player = new Player(lite);
 const channels = all.filter(c => c.screen !== "music" || player.songs.length), MUSIC = channels.findIndex(c => c.screen === "music"); // 一首歌都没有时不显示音乐频道
-const GALLERY = channels.findIndex(c => c.id === "gallery"), ORIGIN = "https://harukili0321.github.io";
+const GALLERY = channels.findIndex(c => c.id === "gallery"), PROJECTS = channels.findIndex(c => c.screen === "projects"), ORIGIN = "https://harukili0321.github.io";
 
-/** 地址栏：#频道；#gallery/图片 表示投影图库正停在这张，#music/歌 表示选中这首，#shelf/书名 表示正拿着这本书 */
+/** 地址栏：#频道；#projects/项目 表示选中这个项目，#gallery/图片 表示投影图库正停在这张，#music/歌 表示选中这首，#shelf/书名 表示正拿着这本书 */
 function where() {
-  const [id, pic] = decodeURIComponent(location.hash.slice(1)).split(/\/(.*)/s);
-  return { book: id === "shelf" && pic, channel: Math.max(0, channels.findIndex(c => c.id === id)), pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1, song: id === "music" && pic ? player.songs.findIndex(s => s.id === pic) : -1 };
+  let [id, pic] = decodeURIComponent(location.hash.slice(1)).split(/\/(.*)/s);
+  if (projects.some(p => p.id === id)) [id, pic] = ["projects", id]; // 拼图以前自己有一个频道，#puzzle 这种旧地址还认
+  return { book: id === "shelf" && pic, channel: Math.max(0, channels.findIndex(c => c.id === id)), project: id === "projects" && pic ? projects.findIndex(p => p.id === pic) : -1, pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1, song: id === "music" && pic ? player.songs.findIndex(s => s.id === pic) : -1 };
 }
-let stage, now = where().channel;
+let stage, now = where().channel, chosen = Math.max(0, where().project); // chosen：项目频道里选中了第几个
 let game = null; // 正在停电（blackout.js）：画面、点击和键盘先归它
 let held = null; // 在网页里按过刷新再回来的，或者停电玩到一半刷新的，接着放刚才那首
 try { const last = JSON.parse(sessionStorage.getItem("music")), from = !last.dark && new URL(document.referrer); if (last.dark || from.origin === location.origin && from.pathname !== "/") held = last; } catch { /* 直接进来的 */ }
@@ -32,8 +34,8 @@ addEventListener("pagehide", () => { try { sessionStorage.setItem("music", JSON.
 
 // ---- 换台
 function paint() {
-  const c = channels[now], first = channels.findIndex(x => x.href);
-  if (!flashing) $("now-title").textContent = now === MUSIC ? player.song.title : c.title;
+  const c = channels[now], p = now === PROJECTS && projects[chosen];
+  if (!flashing) $("now-title").textContent = now === MUSIC ? player.song.title : p ? p.title : c.title;
   $("skip").hidden = now !== MUSIC;
   $("song-prev").hidden = $("song-next").hidden = player.songs.length < 2;
   $("mode").querySelector("path").setAttribute("d", ICON[player.mode]);
@@ -41,10 +43,15 @@ function paint() {
   $("now-title").hidden = now === 0; // 主页的名字显示器上已经够大了
   root.classList.toggle("titled", now !== 0);
   const go = $("go");
+  go.target = p?.out ? "_blank" : "";
+  go.rel = p?.out ? "noopener" : "";
+  go.classList.toggle("out", !!p?.out);
+  if (p) go.ariaLabel = `打开 ${p.title}${p.out ? "，新标签页" : ""}`; else go.removeAttribute("aria-label");
   if (now === MUSIC) { go.textContent = player.playing ? "暂停" : "播放"; go.href = "#music"; }
+  else if (p) { go.textContent = "打开"; go.href = p.url; }
   else if (c.href) { go.textContent = c.action; go.href = "/" + c.href; }
-  else if (now === 0 && root.classList.contains("flat")) go.textContent = "看全部网页";
-  else if (now === 0) { go.textContent = `换到${channels[first].title}`; go.href = "#" + channels[first].id; }
+  else if (now === 0 && root.classList.contains("flat")) go.textContent = "看全部项目";
+  else if (now === 0) { go.textContent = `换到${channels[PROJECTS].title}`; go.href = "#projects"; }
   else { go.textContent = "回主页"; go.href = "#home"; }
   measure();
 }
@@ -58,7 +65,9 @@ function flash(text) {
   flashing = setTimeout(() => { flashing = 0; root.classList.remove("flash"); paint(); }, 1100);
 }
 
-const address = () => "/" + (now === MUSIC && player.started ? "#music/" + encodeURIComponent(player.song.id) : now ? "#" + channels[now].id : "");
+const address = () => "/" + (now === MUSIC && player.started ? "#music/" + encodeURIComponent(player.song.id) : now === PROJECTS ? "#projects/" + projects[chosen].id : now ? "#" + channels[now].id : "");
+/** 多半接下来就要打开的网页，先取来 */
+const warm = url => { if (!document.querySelector(`link[href="${url}"]`)) document.head.append(Object.assign(document.createElement("link"), { rel: "prefetch", href: url })); };
 
 let painting;
 function tune(to, quick) {
@@ -76,26 +85,54 @@ function tune(to, quick) {
   root.classList.add("tuning");
   clearTimeout(painting);
   painting = setTimeout(() => { paint(); root.classList.remove("tuning"); }, quick ? 0 : 190);
-  if (c.href && !document.querySelector(`link[href="/${c.href}"]`)) {
-    document.head.append(Object.assign(document.createElement("link"), { rel: "prefetch", href: "/" + c.href }));
-  }
+  if (now === PROJECTS) picked(chosen); else if (c.href) warm("/" + c.href);
 }
+
+// ---- 项目频道里选一个：鼠标指到、手指点到、按方向键都算
+let settled;
+function picked(n) {
+  chosen = n;
+  if (now !== PROJECTS) return;
+  if (!root.classList.contains("tuning")) paint();
+  clearTimeout(settled);
+  settled = setTimeout(() => { // 鼠标一路划过去的不算，停住了才记进地址栏
+    if (now !== PROJECTS || page || shown || reading || game) return;
+    history.replaceState(history.state, "", address());
+    if (!projects[n].out) warm(projects[n].url);
+  }, 300);
+}
+const choose = n => { if (stage) stage.monitor.choose(n); else picked(n); };
 
 // ---- 打开网页：盖在房间上面，房间和音乐都还在，回来也不用重新加载
 let page = null;
-/** 网页读得出内容就算来了，不等里面的图片 */
-const arrive = frame => new Promise(done => {
-  const t = setInterval(() => { const d = frame.contentDocument; if (d && d.URL !== "about:blank" && d.readyState !== "loading") { clearInterval(t); done(); } }, 40);
+/** 网页读得出内容就算来了，不等里面的图片。old 是还没换走的上一页 */
+const arrive = (frame, old) => new Promise(done => {
+  const t = setInterval(() => { const d = frame.contentDocument; if (!frame.isConnected) clearInterval(t); else if (d && d !== old && d.URL !== "about:blank" && d.readyState !== "loading") { clearInterval(t); done(); } }, 40);
   frame.addEventListener("load", () => { clearInterval(t); done(); }, { once: true });
 });
 const shell = on => { for (const e of document.querySelectorAll("header, #tools, main")) e.inert = on; };
 function open(href, push = true) {
   if (page) return;
   const frame = Object.assign(document.createElement("iframe"), { id: "page", src: href, allow: "autoplay; fullscreen; clipboard-read; clipboard-write; gamepad; screen-wake-lock" }), me = page = { frame, title: document.title };
-  const here = arrive(frame), dive = stage && !calm;
-  if (push) history.pushState({ page: true }, "", href);
+  const here = arrive(frame), dive = stage && !calm, ours = /^\/(works|gallery)\//.test(href); // ours：自己带着“回到房间”的，地址栏写它的网址。别的仓库里的（比如 IP 测评）没带，地址栏还写房间，刷新了是回到屋里
+  if (push) {
+    if (now === PROJECTS) history.replaceState(history.state, "", address()); // 刚选中就打开的，这时还没记进地址栏，退回来会选错
+    history.pushState({ page: ours || href }, "", ours ? href : address());
+  }
   me.depth = history.length;
   document.body.append(frame);
+  const name = () => { if (page !== me || !frame.contentDocument) return; const { pathname, search, hash } = frame.contentWindow.location; document.title = frame.contentDocument.title || me.title; if (ours) history.replaceState(history.state, "", pathname + search + hash); };
+  const dress = () => { // 没带“回到房间”的替它加上；在里面换了页，新的一页也加
+    const d = frame.contentDocument;
+    if (!d) return;
+    if (!ours && !d.querySelector("script[data-home]")) {
+      const s = Object.assign(d.createElement("script"), { src: "/back.js" });
+      s.dataset.home = address();
+      d.body.append(s);
+    }
+    d.defaultView.addEventListener("pagehide", () => arrive(frame, d).then(() => { if (page === me) { dress(); name(); } }), { once: true });
+  };
+  here.then(dress);
   shell(true);
   sound.enter();
   root.classList.add("diving");
@@ -103,10 +140,10 @@ function open(href, push = true) {
   (dive ? stage.enter(here) : here).then(() => {
     if (page !== me) return;
     if (!frame.contentDocument) { location.href = href; return; } // 盖不上去就老老实实跳过去
-    const name = () => { if (page !== me || !frame.contentDocument) return; const { pathname, search, hash } = frame.contentWindow.location; document.title = frame.contentDocument.title || me.title; history.replaceState(history.state, "", pathname + search + hash); };
     name();
     frame.addEventListener("load", name);
     root.classList.add("inside");
+    frame.contentWindow.dispatchEvent(new Event("shown")); // 露面了，“回到房间”这时才量得出哪个角空着
     frame.focus();
     me.timer = setTimeout(() => stage?.sleep(true), 400);
   });
@@ -130,14 +167,15 @@ window.room = { player, me, leave: () => leave() }; // 网页里的“回到房�
 
 const plain = e => !(e.ctrlKey || e.metaKey || e.shiftKey);
 $("go").addEventListener("click", e => {
+  const p = now === PROJECTS && projects[chosen];
   if (!plain(e)) return;
+  if (p?.out) { paint(); return; } // 别的网站照链接开新标签页，房间和歌都留着。刚换过来的时候链接可能还没写上，先写好
   e.preventDefault();
-  const c = channels[now];
   if (now === MUSIC) player.toggle();
   else if (now === GALLERY) show(0);
-  else if (c.href) open("/" + c.href);
+  else if (p) open(p.url);
   else if (!stage && now === 0) list(true);
-  else tune(now === 0 ? channels.findIndex(x => x.href) : 0);
+  else tune(now === 0 ? PROJECTS : 0);
 });
 $("prev").addEventListener("click", () => tune(now - 1));
 $("next").addEventListener("click", () => tune(now + 1));
@@ -322,6 +360,7 @@ $("read-close").addEventListener("click", () => shut());
 
 function route() { // 前进、后退、手改地址
   if (!/^\/(index\.html)?$/.test(location.pathname)) { open(location.pathname + location.search, false); return; }
+  if (typeof history.state?.page === "string") { open(history.state.page, false); return; }
   if (game && !reading) { game.fold(); history.replaceState(history.state, "", address()); return; }   // 停电的时候：后退只会收起展开的纸，哪儿也不去
   leave(false);
   const w = where();
@@ -331,6 +370,7 @@ function route() { // 前进、后退、手改地址
   if (stage && w.pic >= 0) { if (w.pic !== shot || !shown) show(w.pic, false); return; }
   if (shown) hide(false);
   if (w.song >= 0 && w.song !== player.i) player.pick(w.song, player.playing);
+  if (w.project >= 0) choose(w.project);
   if (w.channel !== now) tune(w.channel);
 }
 
@@ -362,6 +402,10 @@ addEventListener("keydown", e => {
   if (player.adjustable && /^[-_=+]$/.test(e.key)) { player.volume += /[-_]/.test(e.key) ? -.05 : .05; return; }
   if (player.adjustable && e.key.toLowerCase() === "m") { player.mute(); return; }
   if (e.key === " " && document.activeElement === document.body && (now === MUSIC || player.started)) { player.toggle(); return; }
+  if (now === PROJECTS && stage && /^Arrow/.test(e.key)) { // 左右一个个选，上下换栏；到头了再换台
+    const back = /Left|Up/.test(e.key), n = /Left|Right/.test(e.key) ? chosen + (back ? -1 : 1) : projects.findIndex(p => p.group === projects[chosen].group + (back ? -1 : 1));
+    if (projects[n]) { sound.click(); choose(n); return; }
+  }
   if (e.key === "Escape") home();
   else if (["ArrowRight", "ArrowDown"].includes(e.key)) tune(now + 1);
   else if (["ArrowLeft", "ArrowUp"].includes(e.key)) tune(now - 1);
@@ -387,9 +431,10 @@ $("list").addEventListener("click", e => {
   if (!a || !plain(e)) return;
   e.preventDefault();
   list(false);
-  const i = channels.findIndex(c => "/" + c.href === a.pathname);
-  if (i >= 0 && i !== now) tune(i, true);
-  if (stage && i === GALLERY) show(0); else open(a.pathname); // 图库在房间里看就好
+  const to = a.getAttribute("href"), n = projects.findIndex(p => p.url === to), i = n >= 0 ? PROJECTS : GALLERY;
+  if (n >= 0) choose(n);
+  if (i !== now) tune(i, true);
+  if (stage && i === GALLERY) show(0); else open(to); // 图库在房间里看就好
 });
 $("sound").addEventListener("click", () => {
   sound.toggle();
@@ -409,12 +454,15 @@ function wire(canvas) {
     if (!hit) return;
     if (hit.name === "screen") {
       if (channels[now].screen === "home") { if (hit.channel >= 0) tune(hit.channel); }
+      else if (now === PROJECTS) { // 选中的再点就打开。鼠标指到就算选中了，手指要先点一下
+        const m = stage.monitor.projectAt(hit.uv), n = m?.item ?? (m && m.group !== projects[chosen].group ? projects.findIndex(p => p.group === m.group) : -1);
+        if (m?.item === chosen) $("go").click(); else if (n >= 0) { sound.click(); choose(n); }
+      }
       else if (now === GALLERY) show(stage.monitor.pictureAt(hit.uv));
       else if (now === MUSIC) {
         const m = stage.monitor.musicAt(hit.uv);
         if (m?.toggle) player.toggle(); else if (m?.mode) mode(); else if (m?.mute) player.mute(); else if (m?.seek !== undefined) player.play(); else if (m?.song >= 0) { if (m.song === player.i && player.started) player.toggle(); else player.pick(m.song); }
       }
-      else if (channels[now].href) $("go").click();
     } else if (hit.name === "dial") tune(now + 1);
     else if (hit.name === "guide" && hit.row >= 0) tune(hit.row);
     else if (hit.name === "card") show(hit.i);
@@ -557,7 +605,7 @@ let fading;
 const deeds = {
   /** 点音箱、耳机只会开始放歌，不会把正在放的停掉；平板上画着暂停键，点了才停 */
   music(pause) { if (!player.songs.length) return; if (pause) player.toggle(); else if (!player.playing) player.play(); },
-  channel(id) { const i = channels.findIndex(c => c.id === id); if (i >= 0 && free()) tune(i); },
+  project(id) { const n = projects.findIndex(p => p.id === id); if (n >= 0 && free()) { choose(n); tune(PROJECTS); } },
   gallery() { if (free()) show(stage.facing()); },
   /** 按文件名（不带后缀）打开一张图；图已经删掉了就从第一张看起 */
   picture(name) { if (free()) show(Math.max(0, pictures.findIndex(p => p.file.replace(/\.\w+$/, "") === name))); },
@@ -627,6 +675,7 @@ function flat() {
 }
 
 // ---- 开机
+if (history.state?.page) history.replaceState(null, ""); // 上面盖着网页的时候刷新的：网页没了，记的也清掉
 paint();
 addEventListener("popstate", route);
 addEventListener("hashchange", route);
@@ -636,6 +685,8 @@ addEventListener("hashchange", route);
     stage = new Stage($("stage"), channels, { calm, lite, player, tag: matchMedia("(hover: hover)").matches ? $("tag") : null });
     if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __player: player }); // 本地截封面图用，正式构建里没有
     await stage.load(p => { $("load").textContent = `正在开机 ${Math.round(p * 100)}%`; });
+    stage.onproject = picked;
+    stage.monitor.chosen = chosen;
     stage.tune(now, true);
     if (player.songs.length) player.wire(); // 接声卡要几十毫秒，趁还没进屋先接好
     const ms = stage.probe();

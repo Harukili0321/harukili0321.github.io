@@ -169,7 +169,7 @@ const TAPS = {
   lamp() { this.flip("pool", this.flip("lamp")); this.sound.snap(); },
   keyboard({ point }) { const i = this.keys.at(point); this.keys.press(i); this.sound.key(i); },
   mouse() { this.sound.key(3); },
-  piece() { for (const i of [0, 1, 2, 3]) this.nudge("piece" + i); this.sound.pop(); this.open(620, () => this.deeds.channel("puzzle")); },
+  piece() { for (const i of [0, 1, 2, 3]) this.nudge("piece" + i); this.sound.pop(); this.open(620, () => this.deeds.project("puzzle")); },
   holo() { this.stage.holo.poke(); this.sound.chime(1.2); },
   window({ uv }) { this.stage.city.wipe(uv); if (!this.calm) this.stage.city.strike(); this.sound.thunder(); },
 };

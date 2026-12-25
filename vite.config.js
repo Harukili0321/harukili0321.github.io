@@ -7,13 +7,13 @@ import gallery from "./tools/gallery.js";
 import me from "./tools/me.js";
 import music from "./tools/music.js";
 
-// 把频道表里的网页写进 HTML：列表视图用它，搜索引擎和没有脚本的浏览器也读得到
+// 把项目和图库写进 HTML：列表视图用它，搜索引擎和没有脚本的浏览器也读得到
 const works = {
   name: "works-list",
   transformIndexHtml(html) {
-    const items = JSON.parse(fs.readFileSync("src/channels.json", "utf8")).filter(c => c.href);
-    return html.replace("<!--works-->", items.map(c =>
-      `<li><a href="/${c.href}"><img src="/${c.clip}.webp" alt="" loading="lazy" width="512" height="384"><strong>${c.title}</strong></a></li>`).join(""));
+    const read = f => JSON.parse(fs.readFileSync(`src/${f}.json`, "utf8")), text = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+    const row = ({ href, clip, title }) => `<li><a ${/^https?:/.test(href) ? `href="${text(href)}" target="_blank" rel="noopener"` : `href="/${text(href)}"`}><img src="/${clip}.webp" alt="" loading="lazy" width="640" height="270"><strong>${text(title)}</strong></a></li>`;
+    return html.replace("<!--works-->", () => [...read("projects").filter(g => g.items.length).map(g => `<h2>${text(g.title)}</h2><ul>${g.items.map(row).join("")}</ul>`), `<ul>${read("channels").filter(c => c.href).map(row).join("")}</ul>`].join("\n  "));
   },
 };
 
@@ -35,6 +35,9 @@ const preload = {
   },
 };
 
+// IP 测评在另一个仓库里，线上和这里同一个域名；本地预览时去线上取
+const proxy = { "/egress-observatory": { target: "https://harukili0321.github.io", changeOrigin: true } };
+
 export default defineConfig({
   plugins: [works, sun, gallery(), music(), back(), me(), preload, fresh(), stamp()],
   build: {
@@ -48,6 +51,6 @@ export default defineConfig({
       },
     },
   },
-  server: { host: "127.0.0.1", port: 5188, strictPort: true },
-  preview: { host: "127.0.0.1", port: 5189, strictPort: true },
+  server: { host: "127.0.0.1", port: 5188, strictPort: true, proxy },
+  preview: { host: "127.0.0.1", port: 5189, strictPort: true, proxy },
 });

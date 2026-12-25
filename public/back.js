@@ -48,13 +48,14 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   const CORNERS = ["top left", "bottom left", "top right", "bottom right"], gap = side => `max(14px, env(safe-area-inset-${side}))`;
   let corner = 0;
   const put = i => { corner = i; for (const s of ["top", "bottom", "left", "right"]) host.style[s] = CORNERS[i].includes(s) ? gap(s) : "auto"; };
+  const stays = el => { for (let e = el; e; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true; return false; };
   const busy = () => {
-    const r = host.getBoundingClientRect();
+    const r = host.getBoundingClientRect(), passing = corner % 2 && document.documentElement.scrollHeight > innerHeight + 80; // 网页还能往下滚，下面两个角压着的内容一滚就过去了，不算
     host.style.visibility = "hidden";
     let hit = false;
     for (const x of [.08, .5, .92]) for (const y of [.15, .5, .85]) {
       const el = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y);
-      if (!el || el === document.body || el === document.documentElement) continue;
+      if (!el || el === document.body || el === document.documentElement || passing && !stays(el)) continue;
       if (el.closest("a, button, input, select, textarea, summary, label, [role=button], [onclick]") || (el.getBoundingClientRect().height < 220 && [...el.childNodes].some(n => n.nodeType === 3 && n.data.trim()))) hit = true;
     }
     host.style.visibility = "";
@@ -77,6 +78,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
     new MutationObserver(m => { if (m.some(x => x.target !== host)) later(); }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "open", "data-view", "style"] });
     addEventListener("resize", later);
     addEventListener("load", later);
+    addEventListener("shown", later); // 从房间里打开的，露面以前量不出角上有没有东西
+    new ResizeObserver(later).observe(document.documentElement); // 样式晚到，东西的位置会变
   };
   if (document.body) start(); else addEventListener("DOMContentLoaded", start);
 })();

@@ -6,14 +6,9 @@
     "holo": "cloud"
   },
   {
-    "id": "puzzle",
-    "title": "拼图",
-    "href": "works/puzzle/",
-    "action": "打开拼图",
-    "screen": "clip",
-    "clip": "clips/puzzle",
-    "holo": "jigsaw",
-    "back": "body[data-view=menu]"
+    "id": "projects",
+    "title": "项目",
+    "screen": "projects"
   },
   {
     "id": "gallery",
