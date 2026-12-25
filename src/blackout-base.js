@@ -305,7 +305,7 @@ export class Dark {
       Object.assign(neko, { stay: null, mute: false, k: 0 }); this.here = null;
       for (const k of [...Object.keys(HAUNT), "yanend"]) {
         delete SPOTS[k];
-        if (neko.name === k) { neko.name = neko.spot = null; for (const m of [neko.mesh, neko.shade, neko.glass, neko.arms]) m.visible = false; }
+        if (neko.name === k) { neko.name = neko.spot = null; for (const m of [neko.mesh, neko.shade, neko.glass, neko.arms, ...Object.values(neko.parts)]) m.visible = false; }
       }
       neko.drop("yan"); if (!this.on.done) neko.drop("yanlit");      // 走完了的，她还要穿着这身进门，见 part()
     }

@@ -18,9 +18,9 @@ out vec3 vW; out vec2 vUv;
 void main() { vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vUv = uv; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 const BODY = /* glsl */ `
-uniform sampler2D tMap, tFace, tFront;
-uniform vec3 uX, uY, uZ, uAmb, uLc[${LAMPS}]; uniform vec4 uLp[${LAMPS}], uBox;
-uniform vec2 uLook; uniform float uBack[${LAMPS}], uShow, uKey, uSat, uTime, uFloor, uFoot, uGround, uFront, uRatio, uEdge, uFace, uEyes, uLips;
+uniform sampler2D tMap, tFace, tFront, tPart;
+uniform vec3 uX, uY, uZ, uAmb, uLc[${LAMPS}]; uniform vec4 uLp[${LAMPS}], uBox, uPart;
+uniform vec2 uLook; uniform float uBack[${LAMPS}], uShow, uKey, uSat, uTime, uFloor, uFoot, uGround, uFront, uRatio, uEdge, uFace, uEyes, uLips, uOwn;
 // 脸上会变的东西都单独画好，一列五格：0 闭眼、1 眯眼笑、2 小猫嘴、3 眼珠、4 眼眶。盖上去就行，哪儿都不拉伸
 vec4 tile(vec2 uv, float row) {
   vec2 q = (uv - uBox.xy) / uBox.zw, i = step(vec2(0.), q) * step(q, vec2(1.));
@@ -32,9 +32,10 @@ vec4 face(vec4 m, vec2 uv) {
   if (uEyes > -.5) m = over(m, tile(uv, uEyes));
   return uLips < 0. ? m : over(m, tile(uv, uLips));
 }
+float body(vec2 uv) { float a = textureLod(tMap, uv, 2.).a; return uOwn > .5 ? max(a, textureLod(tPart, (uv - uPart.xy) / uPart.zw, 2.).a) : a; }
 void main() {
   vec2 uv = vec2(vUv.x, 1. - vUv.y);
-  vec4 m = uFloor > .5 ? textureLod(tMap, uv, 2.6) : crisp(tMap, uv);
+  vec4 m = uOwn > .5 ? crisp(tPart, (uv - uPart.xy) / uPart.zw) : uFloor > .5 ? textureLod(tMap, uv, 2.6) : crisp(tMap, uv);
   if (uFace > .5) m = face(m, uv);
   // 出现和离开：从下往上化成光点
   float edge = uShow * 1.24 - .12, y = vUv.y + (vnoise(vUv * vec2(34., 46.) + uTime) - .5) * .16;
@@ -52,7 +53,7 @@ void main() {
     d /= r;
     L += mix(vec3(dot(l, vec3(.30, .50, .20))), l, uSat) * (.5 + .5 * dot(uZ, d));
     vec2 to = normalize(vec2(dot(d, uX), dot(d, uY)) + 1e-4) * uEdge;
-    if (uBack[i] > 0.) rim += l * uBack[i] * smoothstep(.05, 1., m.a - .5 * (textureLod(tMap, uv + vec2(to.x / uRatio, -to.y), 2.).a + textureLod(tMap, uv + vec2(to.x / uRatio, -to.y) * .5, 2.).a));
+    if (uBack[i] > 0.) rim += l * uBack[i] * smoothstep(.05, 1., m.a - .5 * (body(uv + vec2(to.x / uRatio, -to.y)) + body(uv + vec2(to.x / uRatio, -to.y) * .5)));
   }
   float top = max(L.r, max(L.g, L.b));
   if (top > .78) L *= (1. - .22 * exp(-(top - .78) / .22)) / top;       // 屋里再亮也不超过原画的亮度，不然脸会白成一片
@@ -162,9 +163,9 @@ export class Neko {
     this.calm = calm;
     const V3 = () => ({ value: new THREE.Vector3() }), many = f => ({ value: Array.from({ length: LAMPS }, f) });
     this.u = {
-      tMap: { value: null }, tFace: { value: null }, tFront: { value: null }, uBox: { value: new THREE.Vector4(9, 9, 1, 1) }, uLook: { value: new THREE.Vector2() }, uX: V3(), uY: V3(), uZ: V3(), uAmb: V3(),
+      tMap: { value: null }, tFace: { value: null }, tFront: { value: null }, tPart: { value: null }, uPart: { value: new THREE.Vector4(0, 0, 1, 1) }, uBox: { value: new THREE.Vector4(9, 9, 1, 1) }, uLook: { value: new THREE.Vector2() }, uX: V3(), uY: V3(), uZ: V3(), uAmb: V3(),
       uLp: many(() => new THREE.Vector4(0, 0, 0, 1)), uLc: many(() => new THREE.Vector3()), uBack: many(() => 0),
-      ...Object.fromEntries(Object.entries({ uShow: 0, uKey: 1, uSat: .6, uTime: 0, uFloor: 0, uFoot: 1, uGround: 0, uFront: 0, uRatio: 1, uEdge: .0065, uFace: 0, uEyes: -1, uLips: -1 }).map(([k, value]) => [k, { value }])),
+      ...Object.fromEntries(Object.entries({ uShow: 0, uKey: 1, uSat: .6, uTime: 0, uFloor: 0, uFoot: 1, uGround: 0, uFront: 0, uRatio: 1, uEdge: .0065, uFace: 0, uEyes: -1, uLips: -1, uOwn: 0 }).map(([k, value]) => [k, { value }])),
     };
     this.geo = new THREE.PlaneGeometry(1, 1, lite ? 36 : 64, lite ? 54 : 96);
     this.mesh = Object.assign(new THREE.Mesh(this.geo, shader(BODY, this.u)), { name: "neko", frustumCulled: false, renderOrder: 34 }); // 在墙上的投影（21 到 30）前面
@@ -173,10 +174,13 @@ export class Neko {
     this.glass.material.depthTest = false;
     this.arms = Object.assign(new THREE.Mesh(this.geo, shader(BODY, { ...this.u, uFront: { value: 1 } })), { frustumCulled: false, renderOrder: 35 });   // 趴着的时候，手臂和袖子搭在东西上面
     this.arms.material.depthTest = false;
+    // 单独一层的东西：手在身前整块跟着袖口走，尾巴在身后自己甩。和身子画在同一张网上的话，头一歪手会被拉弯，尾巴一甩挨着的头发会被扯歪
+    const part = renderOrder => { const m = Object.assign(new THREE.Mesh(new THREE.BufferGeometry(), shader(BODY, { ...this.u, tPart: { value: null }, uPart: { value: new THREE.Vector4(0, 0, 1, 1) }, uOwn: { value: 1 }, uFace: { value: 0 } })), { frustumCulled: false, renderOrder }); m.material.depthTest = false; return m; };
+    this.parts = { tail: part(33.5), hands: part(35) };
     this.sparks = new Sparks();
     this.sparks.off = calm;
-    this.group = new THREE.Group().add(this.shade, this.glass, this.mesh, this.arms, this.sparks.points);
-    this.mesh.visible = this.shade.visible = this.glass.visible = this.arms.visible = false;
+    this.group = new THREE.Group().add(this.shade, this.glass, this.mesh, this.arms, ...Object.values(this.parts), this.sparks.points);
+    this.mesh.visible = this.shade.visible = this.glass.visible = this.arms.visible = this.parts.tail.visible = this.parts.hands.visible = false;
     this.arts = {}; this.ready = {};             // 下载中的、下好了的画
     this.o = Object.fromEntries(["c", "a", "n", "r", "u", "f"].map(k => [k, new THREE.Vector3()]));   // 怎么落到画面上，见 stand
     this.k = 0;                                  // 0 不在，1 站好了
@@ -197,16 +201,17 @@ export class Neko {
   art(name, priority = "high") {
     const load = async () => {
       const s = ARTS[name], { ext } = await window.early, file = k => picture(`/neko/${name}${k}.${ext}`, priority);
-      const [map, face, front] = await Promise.all([file(""), s.face ? file("-face") : null, s.front ? file("-front") : null]), ratio = map.userData.ratio;
-      this.ready[name] = { name, map, face, front, ratio, solid: outline(map.image), arms: front && outline(front.image, 0) };
-      this.ready[name].rest = this.bind(s, ratio, this.ready[name].solid);
+      const [map, face, front, tail, hands] = await Promise.all([file(""), ...["face", "front", "tail", "hands"].map(k => (s[k] ? file("-" + k) : null))]), ratio = map.userData.ratio, bare = outline(map.image);
+      const [x, y, w, h] = s.tail?.box ?? [], fur = tail && outline(tail.image), solid = !tail ? bare : (u, v) => { const a = (u * ratio - x) / w, b = (v - y) / h; return Math.max(bare(u, v), a > 0 && a < 1 && b > 0 && b < 1 ? fur(a, b) : 0); };   // 点尾巴也算点到她
+      const rest = this.bind(s, ratio, bare);
+      this.ready[name] = { name, map, face, front, ratio, solid, rest, arms: front && outline(front.image, 0), own: this.own(s, ratio, rest, { tail, hands }) };
     };
     return this.arts[name] ??= Promise.race([load(), new Promise((_, no) => setTimeout(no, 9e4, new Error(`${name} 下得太慢`)))])
       .catch(e => { console.warn(e); setTimeout(() => delete this.arts[name], 4000); });
   }
 
   /** 用不着了：从显存里放掉。下次要用会重新取 */
-  drop(name) { const a = this.ready[name]; delete this.ready[name]; delete this.arts[name]; for (const t of [a?.map, a?.face, a?.front]) t?.dispose(); }
+  drop(name) { const a = this.ready[name]; delete this.ready[name]; delete this.arts[name]; for (const t of [a?.map, a?.face, a?.front, ...Object.values(a?.own ?? {}).flatMap(o => [o.map, o.geo])]) t?.dispose(); }
 
   /** 还没进屋就先下第一眼要用的那张 */
   prepare(slim) { this.art(SPOTS[this.want(0, slim)].art); }
@@ -214,21 +219,46 @@ export class Neko {
   /** 每个顶点跟着什么动：头带动多少，哪几条骨头各带动多少。头是一整块（从头中间出发、脖子以上走得到的地方），往下在肩颈那一段慢慢减到 0，
       所以头歪过去，脸和发髻不会被拉长，也扯不到旁边举着的手。每张图只算一次 */
   bind(s, R, solid) {
-    const { widthSegments, heightSegments } = this.geo.parameters, g = new Sheet(widthSegments, heightSegments, R, solid), { c, r, neck, drop = .22 } = s.head, tall = Math.hypot(c[0] - neck[0], c[1] - neck[1]);
+    const { widthSegments, heightSegments } = this.geo.parameters, g = new Sheet(widthSegments, heightSegments, R, solid), { c, r, neck, drop = .22, fall } = s.head, tall = Math.hypot(c[0] - neck[0], c[1] - neck[1]);
     const above = i => ((g.x[i] - neck[0]) * (c[0] - neck[0]) + (g.y[i] - neck[1]) * (c[1] - neck[1])) / tall;                       // 顺着脖子往头顶的方向，高出脖子多少
     const side = i => Math.abs((g.x[i] - c[0]) * (c[1] - neck[1]) - (g.y[i] - c[1]) * (c[0] - neck[0])) / tall / r[0];                      // 往两边偏出去多少，头的半宽是 1
-    const list = s.bones.map((b, i) => { const f = chain(b.ear ? [b.pts[0].map((v, k) => v + (v - b.pts[1][k]) * .5), b.pts[1]] : b.pts), at = Array.from({ length: g.N }, (_, i) => f(g.x[i], g.y[i])); return { b: { ...b, tail: !i }, at, limb: !i || b.wave ? at.map(([d], i) => g.on[i] && d < (b.core ?? b.r * .8)) : null }; });
+    const list = s.bones.map((b, i) => { const f = chain(b.ear ? [b.pts[0].map((v, k) => v + (v - b.pts[1][k]) * .5), b.pts[1]] : b.pts), at = Array.from({ length: g.N }, (_, i) => f(g.x[i], g.y[i])); const tail = !i && !s.tail; return { b: { ...b, tail }, at, limb: tail || b.wave ? at.map(([d], i) => g.on[i] && d < (b.core ?? b.r * .8)) : null }; });
     const limb = i => list.some(o => o.limb?.[i]), skull = g.reach(...c, i => above(i) > .006 && side(i) < 1.1 && !limb(i)).map((v, i) => (v || g.on[i] && above(i) > .006 && Math.hypot((g.x[i] - c[0]) / r[0], (g.y[i] - c[1]) / r[1]) < .95 && !limb(i) ? 1 : 0));
-    const head = g.blend(skull, Uint8Array.from({ length: g.N }, (_, i) => (above(i) < -drop ? 1 : 0)), Uint8Array.from({ length: g.N }, (_, i) => (list.some(o => o.limb?.[i] && o.at[i][1] > .5) ? 1 : 0)));   // 尾巴尖、手碰着头发也不跟着头走
+    // 手和尾巴都拆成单独一层的画（写了 fall），身子上没有互不相干的东西了，直接按位置平滑地减：按连不连着来算，细发丝断开的地方会跳一下，头歪到底就掐出个豁口。两边减得早，头歪了，举着的手不跟着一高一低
+    const slope = (_, i) => { const k = smoothstep(side(i), .3, .8), [from, long] = [0, 1].map(q => lerp(fall[0][q], fall[1][q], k)); return 1 - smoothstep(from - above(i), 0, long); };
+    const head = fall ? Float32Array.from({ length: g.N }, slope) : g.blend(skull, Uint8Array.from({ length: g.N }, (_, i) => (above(i) < -drop ? 1 : 0)), Uint8Array.from({ length: g.N }, (_, i) => (list.some(o => o.limb?.[i] && o.at[i][1] > .5) ? 1 : 0)));   // 尾巴尖、手碰着头发也不跟着头走
     const curl = Uint8Array.from({ length: g.N }, (_, i) => (list.some(o => o.b.thin && o.at[i][0] < o.b.r) ? 1 : 0));                             // 呆毛夹在两只耳朵中间，耳朵动别带着它
     const bones = list.map(({ b, at }) => {                                                                                                // 尾巴、举着的手、头，互相当成墙，谁也不带动谁
-      b.turn = Math.sign(b.dir[0]) / Math.hypot(b.pts[0][0] - b.pts.at(-1)[0], b.pts[0][1] - b.pts.at(-1)[1]);
-      if (b.ear) { const [d] = g.far(at.map(([d, p], i) => (g.on[i] && p > .3 && d < b.r * .5 && !curl[i] ? d : 9)), at.map(a => a[1]), curl); return [b, g.grow(d.map((d, i) => (1 - smoothstep(d, b.r, b.r * 2.2)) * smoothstep(at[i][1], .05, .80))), at.map(a => a[1])]; } // 耳朵绕着根部转，根部那一小段慢慢弯过去
+      if (b.ear) { b.turn = Math.sign(b.dir[0]) / Math.hypot(b.pts[0][0] - b.pts.at(-1)[0], b.pts[0][1] - b.pts.at(-1)[1]); const [d] = g.far(at.map(([d, p], i) => (g.on[i] && p > .3 && d < b.r * .5 && !curl[i] ? d : 9)), at.map(a => a[1]), curl); return [b, g.grow(d.map((d, i) => (1 - smoothstep(d, b.r, b.r * 2.2)) * smoothstep(at[i][1], .05, .80))).map((w, i) => (curl[i] ? 0 : w)), at.map(a => a[1])]; } // 耳朵绕着根部转，根部那一小段慢慢弯过去。呆毛的尖太细，是空格子，也别算给耳朵
       if (b.thin) return [b, at.map(([d]) => 1 - smoothstep(d, b.r, b.r * 1.6)), at.map(a => a[1])];                                       // 呆毛太细，网格上连不成一条，直接按距离
       const wall = Uint8Array.from({ length: g.N }, (_, i) => (skull[i] || list.some(o => o.b !== b && o.limb?.[i]) ? 1 : 0)), [d, p] = g.far(at.map(([d], i) => (g.on[i] && !wall[i] && d < b.r * .4 ? d : 9)), at.map(a => a[1]), wall);
       return [b, g.grow(g.soften(d.map(d => 1 - smoothstep(d, b.r, b.r + (b.soft ?? .10))))), g.grow(g.soften(p.map(p => Math.min(1, p / (b.curl ?? 1)))))];
     });
     return Array.from({ length: g.N }, (_, i) => ({ x: g.x[i], y: g.y[i], hw: head[i], up: clamp(s.foot - g.y[i], 0, 1), b: bones.filter(b => b[1][i] > .001).map(([b, w, p]) => [b, w[i], p[i]]) }));
+  }
+
+  /** 单独一层的手和尾巴，各铺一小块自己的网格。每一点记着位置和自己甩多少：手是硬的一整块，不甩；尾巴从根到梢，卷起来的尖是一整块。
+      from 是它连着身子的地方，身子上那一点走到哪儿，整层就跟到哪儿 */
+  own(s, R, rest, maps) {
+    const { widthSegments: W, heightSegments: H } = this.geo.parameters, under = ([x, y]) => rest[Math.round(y * H) * (W + 1) + Math.round(x / R * W)], out = {};
+    const lay = (name, C, L, soft, list) => {
+      const uv = [], index = [], geo = new THREE.BufferGeometry();
+      const each = list.map(({ box: [x0, y0, w, h], root, much }) => {
+        const o = uv.length / 2, dots = [], n = C + 1;
+        for (let j = 0; j <= L; j++) for (let i = 0; i <= C; i++) {
+          const x = x0 + w * i / C, y = y0 + h * j / L, a = o + j * (C + 1) + i, b = a + C + 1;
+          dots.push([x, y, much(x, y)]); uv.push(x / R, 1 - y);
+          if (i < C && j < L) index.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+        for (let k = 0; k < soft; k++) { const m = dots.map(d => d[2]); dots.forEach((d, q) => { const i = q % n, j = Math.floor(q / n); d[2] = (m[q] * 2 + m[i ? q - 1 : q] + m[i < C ? q + 1 : q] + m[j ? q - n : q] + m[j < L ? q + n : q]) / 6; }); }   // 抹匀，弯的内侧才没有急转
+        return { from: under(root), dots };
+      });
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(uv.length / 2 * 3), 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(index);
+      out[name] = { map: maps[name], geo, each };
+    };
+    if (s.tail) { const f = chain(s.tail.pts); lay("tail", 20, 32, 14, [{ box: s.tail.box, root: s.tail.pts[0], much: (x, y) => Math.min(1, f(x, y)[1] / s.tail.curl) }]); }
+    if (s.hands) lay("hands", 8, 16, 0, s.hands.each.map(o => ({ ...o, much: () => 0 })));
+    return out;
   }
 
   /** 待的地方归哪一处算：同一个角落可以有两个站位 */
@@ -286,6 +316,7 @@ export class Neko {
     u.tMap.value = a.map; u.tFace.value = a.face; u.tFront.value = a.front;
     if (a.face) u.uBox.value.set(s.face[0] / R, s.face[1], s.face[2] / R, s.face[3]);
     u.uFace.value = a.face ? 1 : 0; u.uRatio.value = R; u.uFoot.value = s.foot;
+    for (const k in a.own) { const m = this.parts[k], [x, y, w, h] = s[k].box; m.geometry = a.own[k].geo; m.material.uniforms.tPart.value = a.own[k].map; m.material.uniforms.uPart.value.set(x / R, y, w / R, h); }
   }
 
   /** 换个地方待。画要先下好 */
@@ -300,6 +331,7 @@ export class Neko {
     this.smile = 5; this.waving = 3.4; this.bored = s.alt?.first ?? 10;
     this.lips = -1;
     this.fresh = true; this.leaving = false;
+    for (const k in SPOTS) if ((SPOTS[k].like ?? k) === this.by) this.art(SPOTS[k].art, "low");   // 同一处还有另一个站位的，画也先下好：手机上是走到哪儿才下哪儿的，转过去要能马上看见她
   }
 
   /** 看不见她了：咕噜声停下，心情也放下 */
@@ -380,8 +412,9 @@ export class Neko {
     this.shade.visible = m.visible && !!s.shade;
     this.glass.visible = m.visible && !!s.open;
     this.arms.visible = m.visible && !!s.front;
-    if (!m.visible) { this.quiet(); return; }
+    if (!m.visible) { for (const k in this.parts) this.parts[k].visible = false; this.quiet(); return; }
     this.turn(dt);
+    for (const k in this.parts) this.parts[k].visible = !!this.a.own[k];   // 换了姿势，上一张单独的手和尾巴当场收起来
     this.feel(t, dt, env);
     this.gaze(dt, env);
     this.temper.update(dt, env);
@@ -477,14 +510,15 @@ export class Neko {
   pose(t, dt, env) {
     const s = this.spot, R = this.a.ratio, H = s.head, duck = Math.sin(this.flip * Math.PI) * .045, live = this.calm ? 0 : 1, awake = s.asleep ? 0 : live, joy = this.grin, [ba, bw] = s.breath ?? [.0036, 1.75];
     // 只有趴着的时候跟着歌点头（nod）
-    const breath = Math.sin(t * bw) * ba * 1.6 * live, sway = Math.sin(t * .9) * .003 * awake, nod = s.front ? env.beat * .007 * live : 0, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
+    const air = t => Math.sin(t * bw) * ba * 1.6 * live, breath = air(t), sway = Math.sin(t * .9) * .003 * awake, nod = s.front ? env.beat * .007 * live : 0, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
     const nod1 = s.nod ?? 1, tilt = this.hx * .055 * nod1 + (Math.sin(t * .62) * .020 + joy * Math.sin(t * 5) * .010) * awake, ct = Math.cos(tilt), st = Math.sin(tilt), ears = (Math.sin(this.ears * 19) * .010 * this.ears * live) + joy * .010 + Math.min(1, this.shy * 4) * .016 * live, hand = Math.min(1, this.waving * 1.5);
     const pos = this.geo.attributes.position, back = s.behind ?? 1, rest = this.a.rest;
-    for (let i = 0; i < rest.length; i++) {
-      const v = rest[i];
+    let X = 0, Y = 0;
+    const move = v => { // 身子上的一点现在在哪儿
       let { x, y } = v;
       for (const [b, w, p] of v.b) {
         if (b.ear) { const q = ears * b.turn * w, X = x - b.pts[0][0], Y = y - b.pts[0][1]; x += X * (Math.cos(q) - 1) - Y * Math.sin(q); y += X * Math.sin(q) + Y * (Math.cos(q) - 1); continue; }
+        if (b.arm) { y += v.up * (breath - air(t - b.arm)) * p * w; continue; }
         const a = (b.amp * Math.sin(t * b.w - p * b.lag + (b.ph ?? 0)) * live * (b.wave ? hand : b.tail ? 1 + this.glad : 1)) * p ** (b.pow ?? 1.4) * w;
         x += b.dir[0] * a; y += b.dir[1] * a;
       }
@@ -496,10 +530,26 @@ export class Neko {
       y -= v.up * breath + jump * Math.min(1, v.up * 4);
       x += v.up * v.up * sway + (x - this.mid) * duck * .35;
       y += Math.max(0, s.foot - y) * duck;
-      this.put(v3, (x - this.mid) * s.h, (s.foot - y) * s.h, 0, back);
-      pos.setXYZ(i, v3.x, v3.y, v3.z);
-    }
+      X = x; Y = y;
+    };
+    for (let i = 0; i < rest.length; i++) { move(rest[i]); this.put(v3, (X - this.mid) * s.h, (s.foot - Y) * s.h, 0, back); pos.setXYZ(i, v3.x, v3.y, v3.z); }
     pos.needsUpdate = true;
+    const T = s.tail;
+    for (const k in this.a.own) {
+      const { geo, each } = this.a.own[k], P = geo.attributes.position;
+      let i = 0;
+      for (const { from, dots } of each) {
+        move(from);
+        const dx = X - from.x, dy = Y - from.y;
+        for (const [x, y, much] of dots) {
+          let a = x, b = y;
+          if (much) { const q = T.amp * Math.sin(t * T.w - much * T.lag) * live * (1 + this.glad) * much ** T.pow; a += T.dir[0] * q; b += T.dir[1] * q; }
+          this.put(v3, (a + dx - this.mid) * s.h, (s.foot - b - dy) * s.h, 0, back);
+          P.setXYZ(i++, v3.x, v3.y, v3.z);
+        }
+      }
+      P.needsUpdate = true;
+    }
     if (!this.glass.visible) return;
     const { position: P, uv: U } = this.glass.geometry.attributes;
     for (let i = 0; i < P.count; i++) {

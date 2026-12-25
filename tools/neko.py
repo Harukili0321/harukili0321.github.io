@@ -5,8 +5,9 @@
 <立绘>-shut.png 闭眼，-happy.png 眯眼笑，-idle.png 小猫嘴，-iris.png 眼珠（要画完整，被眼皮挡住的部分也画），-hole.png 眼眶（不透明的地方才看得见眼珠）。
 睡着的姿势不用这些。同一个地方换着用的几个姿势，画布要一样大、身子在同一个位置；把其他几张也写在后面，就会按同一个框裁，换的时候身子不会挪。
 趴着的姿势再配一张 <立绘>-front.png（白色是手臂和袖子），网页会把这部分搭在东西上面，其余留在背后。
-输出 public/neko/：<名> 立绘，<名>-face 脸（从上到下就是上面那五格），<名>-front 手臂。每张存 AVIF 和 WebP 两份：AVIF 不到一半大，浏览器不认才用 WebP。
-最后打印的 face 是这几格盖在哪儿，填进 src/neko-spots.js。要装 pillow numpy scipy
+举在身前要动的手、挨着头发的尾巴，画成单独一层 <立绘>-hands.png（只有手，连着露出袖口的那截小臂）、<立绘>-tail.png（整条尾巴，被挡住的根也画），立绘里它们的位置补上后面的东西；不拆开的话，它们一动，挨着的头发和衣服会被一起扯歪。
+输出 public/neko/：<名> 立绘，<名>-face 脸（从上到下就是上面那五格），<名>-front 手臂，<名>-hands 手，<名>-tail 尾巴。每张存 AVIF 和 WebP 两份：AVIF 不到一半大，浏览器不认才用 WebP。
+最后打印的 face、hands、tail 是它们盖在哪儿，填进 src/neko-spots.js。要装 pillow numpy scipy
 """
 import pathlib
 import sys
@@ -28,7 +29,7 @@ if n > 1:  # 去掉飘在外面的碎点；发丝和挂饰离主体很近，留�
     near = nd.binary_dilation(lab == 1 + int(np.argmax(size)), iterations=26)
     al = al * nd.binary_dilation(np.isin(lab, [i + 1 for i, s in enumerate(size) if s > 40 and near[lab == i + 1].any()]), iterations=4)
 seen = al > 0.02
-for f in sys.argv[4:]:
+for f in [*sys.argv[4:], *(g for k in ("tail", "hands") if (g := src.with_name(f"{src.stem}-{k}.png")).exists())]:
     seen |= np.asarray(Image.open(f).convert("RGBA"))[..., 3] > 5
 ys, xs = np.where(seen)
 y0, y1, x0, x1 = max(0, ys.min() - 8), min(al.shape[0], ys.max() + 9), max(0, xs.min() - 8), min(al.shape[1], xs.max() + 9)
@@ -49,6 +50,18 @@ put(fit(Image.fromarray((np.dstack([rgb, al]).clip(0, 1) * 255 + 0.5).astype(np.
 
 if (f := src.with_name(f"{src.stem}-front.png")).exists():
     put(fit(Image.open(f).convert("L")).convert("RGB"), f"{name}-front")
+
+for k in ("tail", "hands"):
+    if not (f := src.with_name(f"{src.stem}-{k}.png")).exists():
+        continue
+    im, pad = fit(Image.open(f).convert("RGBA")), round(H * 0.006)
+    q = lambda b: (b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad)
+    say = lambda b: [round(v / H, 4) for v in (b[0], b[1], b[2] - b[0], b[3] - b[1])]
+    box = q(im.getchannel("A").getbbox())
+    put(im.crop(box), f"{name}-{k}")
+    lab, n = nd.label(np.asarray(im)[..., 3] > 40)
+    each = sorted(q((c.start, r.start, c.stop, r.stop)) for r, c in nd.find_objects(lab) if (r.stop - r.start) > H * 0.02)
+    print(f"{k}:", say(box), *(["每只:", *map(say, each)] if len(each) > 1 else []))
 
 faces = [src.with_name(f"{src.stem}-{k}.png") for k in ("shut", "happy", "idle", "iris", "hole")]
 if any(f.exists() for f in faces):
