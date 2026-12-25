@@ -368,6 +368,7 @@ function unfold({ bad, open }, at) {
   sound.slide();
   setTimeout(() => (bad ? sound.buzz() : sound.chime(1.2)), calm ? 0 : 340);
 }
+const slips = () => import("./luck.js").then(m => m.draw(pictures));
 function fold() { if (slip && !folding) { folding = true; history.back(); } } // 和按后退键走同一条路，真正收走在 route 里
 function folded() {
   slip();
@@ -635,7 +636,7 @@ const deeds = {
   gallery() { if (free()) show(stage.facing()); },
   /** 礼物盒里的今日运势。叫的时候就去取，返回的函数过会儿再叫，才真的摊开：at 去问礼物盒这会儿在屏幕上的哪儿，要是已经在点别的了就说不用 */
   luck() {
-    const load = import("./luck.js").then(m => m.draw(pictures));
+    const load = slips();
     return at => load.then(s => { const p = free() && at(); if (p) unfold(s, p); }).catch(e => console.warn(e));
   },
   /** 门锁连着按了五下：锁马上变红，代码和图取来了就停电。get 去取 blackout.js；go 是 false 时只先取，不停电 */
@@ -749,7 +750,7 @@ addEventListener("hashchange", route);
       setTimeout(() => {
         stage.started = true;
         stage.loadRest();
-        stage.loadToys(sound, deeds);
+        stage.loadToys(sound, deeds).then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
         const { pic, book } = where();
         if (pic >= 0) show(pic, false);
         greet();

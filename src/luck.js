@@ -33,13 +33,20 @@ function today() {
   return kept;
 }
 
-/** 抽今天的签，图和字都取好。返回 { bad, open(at, done) }：bad 是抽到了凶；at 是礼物盒在屏幕上的位置，done 是点了收下以后；open 返回收起来的函数 */
-export async function draw(pictures) {
-  const slip = today(), { tone, ink = "#120b2e", who } = SLIPS[slip.name], { date } = tokyo();
+let ready = null;
+/** 抽今天的签，图和字都取好，当天都用这一份。返回 { bad, open(at, done) }：bad 是抽到了凶；at 是礼物盒在屏幕上的位置，done 是点了收下以后；open 返回收起来的函数 */
+export function draw(pictures) {
+  const slip = today();
+  if (ready?.date !== slip.date) ready = { date: slip.date, got: prepare(slip, pictures) };
+  return ready.got;
+}
+
+async function prepare(slip, pictures) {
+  const { tone, ink = "#120b2e", who } = SLIPS[slip.name], { date } = tokyo();
   const pic = [slip.who, ...who].map(k => pictures.find(p => p.cut && p.id.startsWith(k))).find(Boolean), img = new Image();
-  if (pic) { img.src = pic.full; img.alt = pic.title; }
-  const ready = [document.fonts.load('30px "HK Display"', "今日运势人品宜忌收下" + slip.name + slip.say + slip.yes.join("") + slip.no.join("") + date), pic && img.decode()];
-  await Promise.race([Promise.allSettled(ready), new Promise(r => setTimeout(r, 4000))]);
+  if (pic) Object.assign(img, { fetchPriority: "low", alt: pic.title, src: pic.full, onerror: () => { img.remove(); ready = null; } }); // 没下到的，下回再拆时重新取
+  const waits = [document.fonts.load('30px "HK Display"', "今日运势人品宜忌收下" + slip.name + slip.say + slip.yes.join("") + slip.no.join("") + date), pic && img.decode()];
+  await Promise.race([Promise.allSettled(waits), new Promise(r => setTimeout(r, 4000))]);
 
   return { bad: slip.name === "凶", open(at, done) {
     const box = document.createElement("div");
@@ -58,7 +65,7 @@ export async function draw(pictures) {
       <button class="go" type="button">收下</button>
     </article>`;
     const card = box.firstElementChild;
-    if (pic) { card.firstElementChild.className = pic.h > pic.w ? "tall" : ""; card.firstElementChild.append(img); } else box.className = "bare";
+    if (pic && (img.naturalWidth || !img.complete)) { card.firstElementChild.className = pic.h > pic.w ? "tall" : ""; card.firstElementChild.append(img); } else box.className = "bare";
     document.body.append(box);
     const r = card.getBoundingClientRect();
     card.style.setProperty("--x", `${at[0] - r.left - r.width / 2}px`);
