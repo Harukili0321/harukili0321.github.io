@@ -80,6 +80,8 @@ export const spineGlow = (t, h) => { const k = 2400, W = t + HALO * 2, H = h + H
 
 // ---- 雪花点：一幅黑白画拆成两张，单看哪张都是乱的，叠在一起才出来
 export const SNOW = { W: 64, H: 27 };
+/** 只有右半截的那张，纸从左数第几个像素开始 */
+export const RAG = 560;
 /** 两把钥匙，右边那把是猫头的：这间屋子登记了两位住户。k 是一格多大 */
 export function pair(x, k = 1) {
   x.save(); x.scale(k, k);
@@ -112,31 +114,45 @@ export function snows() {
 }
 
 // ---- 撕成两半的信
-const PAGE = { w: 1180, h: 780, x: 96, y: 118, step: 82, size: 46 };
+const PAGE = { w: 1000, h: 780, x: 96, y: 118, step: 82, size: 46 };
+/** 从左数第 a 到第 b 像素，裁下一条 */
+export const crop = (c, a, b = c.width) => sheet(b - a, c.height, x => x.drawImage(c, -a, 0));
 /** 撕口：每一行都正好从左右两截中间穿过去。返回从上到下的一串点 */
 function tear(x) {
   const r = seeded(31), pts = [], at = LETTER.map(([a]) => { x.font = `${PAGE.size}px ${PAPER}`; return a ? PAGE.x + x.measureText(a).width : null; });
-  at[5] = at[4] + 120; x.font = `34px ${PAPER}`; at.push(PAGE.x + x.measureText(PROOF[0]).width);
+  x.font = `34px ${PAPER}`; at.push(PAGE.x + x.measureText(PROOF[0]).width);
+  at.forEach((v, i) => { at[i] = v ?? (at[i - 1] + at[i + 1]) / 2; });                      // 左边没有字的那一行，走上下两行的中间
   for (let y = 0; y <= PAGE.h; y += 9) { // 每一行字的高度里是直的，到两行中间才拐过去
     const n = Math.max(0, Math.min(at.length - 1, (y - PAGE.y) / PAGE.step)), i = Math.floor(n), k = Math.max(0, Math.min(1, (n - i - .34) / .32)), e = k * k * (3 - 2 * k);
     pts.push([at[i] + ((at[i + 1] ?? at[i]) - at[i]) * e + 4 + (r() - .5) * 9, y]);
   }
   return pts;
 }
-/** part：left 她手里那半，right 门缝底下那半，both 拼起来 */
-export const letter = part => sheet(PAGE.w, PAGE.h, (x, w, h) => {
-  const rip = tear(x), clip = side => { x.beginPath(); rip.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](a, b)); x.lineTo(side === "left" ? 0 : w, h); x.lineTo(side === "left" ? 0 : w, 0); x.closePath(); };
+/** part：left 她手里那半，right 门缝底下那半，both 拼起来。半张纸只留有纸的那一截，不带空白 */
+export const letter = part => {
+  let rip;
+  const page = sheet(PAGE.w, PAGE.h, (x, w, h) => { rip = tear(x); write(x, w, h, rip, part); });
+  if (part === "both") return page;
+  const edge = rip.map(p => p[0]);
+  return part === "left" ? crop(page, 0, Math.ceil(Math.max(...edge)) + 8) : crop(page, Math.floor(Math.min(...edge)) - 8);
+};
+function write(x, w, h, rip, part) {
+  const clip = side => { x.beginPath(); rip.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](a, b)); x.lineTo(side === "left" ? 0 : w, h); x.lineTo(side === "left" ? 0 : w, 0); x.closePath(); };
   for (const side of part === "both" ? ["left", "right"] : [part]) {
     x.save(); clip(side); x.fillStyle = "#efe9f6"; x.fill(); x.clip();
     x.textBaseline = "middle"; x.fillStyle = "#2a2048"; x.font = `${PAGE.size}px ${PAPER}`;
-    LETTER.forEach(([a, b], i) => { const y = PAGE.y + i * PAGE.step, k = x.measureText(a).width; if (!a) { x.textAlign = "right"; x.fillText(b, w - 110, y); x.textAlign = "left"; return; } x.fillText(a, PAGE.x, y); x.fillText(b, PAGE.x + k + (a === "您" ? 8 : 0), y); });
+    LETTER.forEach(([a, b], i) => {
+      const y = PAGE.y + i * PAGE.step;
+      if (!a) { x.textAlign = "right"; x.fillText(b, w - 110, y); x.textAlign = "left"; return; }
+      x.fillText(a, PAGE.x, y); x.fillText(b, PAGE.x + x.measureText(a).width, y);
+    });
     x.font = `34px ${PAPER}`; x.fillStyle = "rgb(42 32 72 / .72)"; { const y = PAGE.y + 6 * PAGE.step + 20; x.fillText(PROOF[0], PAGE.x, y); x.fillText(PROOF[1], PAGE.x + x.measureText(PROOF[0]).width, y); }
     x.restore();
     x.strokeStyle = "#fff"; x.lineWidth = part === "both" ? 3 : 7; x.beginPath(); rip.forEach(([a, b], i) => x[i ? "lineTo" : "moveTo"](a, b)); x.stroke();   // 撕开的毛边
     if (part === "both") { x.strokeStyle = "rgb(60 40 100 / .45)"; x.lineWidth = 1.5; x.stroke(); }
   }
   if (part === "both") for (const y of [70, 400, 690]) { const [a] = rip[Math.round(y / 9)]; x.save(); x.translate(a, y); x.rotate(.05); x.fillStyle = "rgb(255 214 238 / .72)"; x.fillRect(-62, -19, 124, 38); x.restore(); }   // 粉胶带
-});
+}
 /** 物品栏里的样子：斜着放的一张纸 */
 export const icon = c => { const o = canvas(256, 256), x = o.getContext("2d"), k = 232 / Math.max(c.width, c.height); x.translate(128, 128); x.rotate(-.16); x.shadowColor = "rgb(0 0 0 / .5)"; x.shadowBlur = 12; x.shadowOffsetY = 5; x.imageSmoothingQuality = "high"; x.drawImage(c, -c.width * k / 2, -c.height * k / 2, c.width * k, c.height * k); return o.toDataURL(); };
 

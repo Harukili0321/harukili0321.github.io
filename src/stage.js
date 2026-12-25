@@ -410,8 +410,10 @@ export class Stage {
       h = Math.min(.97, 2.1 / a);
       const near = z - .04, eyes = y - .02, w = 2 * half / (near - lip), first = Math.max(w / (.62 * a), .78), right = .5 + w / first / a / 2;
       const low = right > this.deck.left - .01 ? this.deck.low + .014 : .04;   // 显示器下沿刚好落在按钮上面；够宽、碰不到按钮的时候可以再低一点
-      const foot = (s.c[1] - s.h / 2 - eyes) / (near - lip), sign = (room.neon[1] + .48 - eyes) / (near - room.neon[2]), tight = Math.min(h, Math.max(first, (sign - foot) / (.985 - low))); // 上面要放得下整块霓虹字
-      cy = lerp(-.100, foot + (.5 - low) * tight, f);
+      const foot = (s.c[1] - s.h / 2 - eyes) / (near - lip), sign = (room.neon[1] + .48 - eyes) / (near - room.neon[2]), { keys } = this.deck;
+      const tight = Math.min(h, keys ? first : Math.max(first, (sign - foot) / (.985 - low))); // 上面要放得下整块霓虹字
+      const desk = (.765 - eyes) / (near - .43) - .012;                                        // 键盘前沿。停电的时候（keys）它和旋钮要露在物品栏上面，镜头低一点，霓虹字就不管了
+      cy = lerp(-.100, keys ? desk + (.5 - this.deck.low) * tight : foot + (.5 - low) * tight, f);
       z = lerp(z, near, f);
       y = lerp(y, eyes, f);
       h = lerp(h, tight, f * (1 - away));      // 转开看别处时视野照旧

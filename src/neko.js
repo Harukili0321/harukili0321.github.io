@@ -205,6 +205,9 @@ export class Neko {
       .catch(e => { console.warn(e); setTimeout(() => delete this.arts[name], 4000); });
   }
 
+  /** 用不着了：从显存里放掉。下次要用会重新取 */
+  drop(name) { const a = this.ready[name]; delete this.ready[name]; delete this.arts[name]; for (const t of [a?.map, a?.face, a?.front]) t?.dispose(); }
+
   /** 还没进屋就先下第一眼要用的那张 */
   prepare(slim) { this.art(SPOTS[this.want(0, slim)].art); }
 

@@ -31,13 +31,19 @@ void main() {
 }`;
 /** 现画的纸片：红灯照着是红的，手电照着才看得见本来的颜色 */
 const SLIP = /* glsl */ `
-uniform sampler2D tMap; uniform vec3 uLamps, uSafe; uniform float uSelf, uGlare, uNear, uPan;
+uniform sampler2D tMap; uniform vec3 uLamps, uSafe; uniform float uSelf, uGlare, uNear, uPan, uFlip, uRim;   // uFlip：图是从上往下存的。uRim：轮廓描多亮
 void main() {
-  vec4 t = crisp(tMap, vUv); vec3 a = toLinear(t.rgb / max(t.a, .004)), l = uSafe - vW, n = normalize(vN);
+  vec2 uv = vec2(vUv.x, uFlip > .5 ? 1. - vUv.y : vUv.y);
+  vec4 t = crisp(tMap, uv); vec3 a = toLinear(t.rgb / max(t.a, .004)), l = uSafe - vW, n = normalize(vN);
   float r = dot(l, l), s = (.30 + .70 * max(dot(normalize(l), n), 0.)) / r;
   vec3 c = vec3(1., .030, .016) * dot(a, mix(vec3(.78, .16, .06), vec3(.42, .40, .18), uPan)) * s * .46 * uNear * uLamps.x + blackout(a * .56, vW, 0.) + a * uSelf;
   if (uGlare > 0.) c += vec3(1., .2, .2) * uGlare * smoothstep(.10, .0, abs(vUv.x + vUv.y * .6 - .9)) * .05 * uLamps.x;
   o = vec4(c * t.a, t.a);
+  if (uRim > 0.) { // 四周有多少是它自己：越靠边越少，边上描亮，外面再晕开一点
+    float near = 0.;
+    for (int i = 0; i < 8; i++) { float q = float(i) * .7854; near += textureLod(tMap, uv + vec2(cos(q), sin(q)) * .030, 1.).a * .125; }
+    o.rgb += (vec3(1., .15, .09) * (1. - smoothstep(.5, 1., near)) * t.a + vec3(1., .05, .03) * .30 * near * near * (1. - t.a)) * uRim * uLamps.x;
+  }
 }`;
 
 export class Den {
@@ -49,8 +55,8 @@ export class Den {
     this.focus = 1;                                // 放大机的旋钮在第几格
     this.sheet = null;                             // 手里那张相纸：{ lit 曝过光没有，sharp 清不清楚，step 过了几个盘子 }
     this.chain = [0];                              // 红线依次绕过了哪几根钉子
-    this.word = "";
-    this.miss = 0;
+    this.word = ""; this.early = [];               // early：正在核对的时候按的，核对完接着填
+    this.miss = 0; this.bad = 0;                   // bad：答错了，红到什么时候
     this.big = {};                                 // 放大看的照片
   }
 
@@ -59,9 +65,9 @@ export class Den {
     return this.loading ??= (async () => {
       const { ext } = await window.early, get = k => picture(`/blackout/${k}.webp`), img = async k => { const i = new Image(); i.src = `/blackout/${k}.webp`; await i.decode(); return i; };
       const walls = await Promise.all(Object.keys(SIDES).flatMap(k => ["base", "lamp"].map(l => picture(`/blackout/den/${this.g.stage.lite ? "lo/" : ""}${k}-${l}.${ext}`))));
-      const [film, thread, kit, ...days] = await Promise.all([get("film"), get("thread"), img("snap/00"), ...[1, 2, 3, 4, 5, 6].map(n => img("day" + n))]);
+      const [thread, kit, ...days] = await Promise.all([get("thread"), img("snap/00"), ...[1, 2, 3, 4, 5, 6].map(n => img("day" + n))]);
       { const im = days[5], c = canvas(im.width, im.height), x = c.getContext("2d"); x.drawImage(im, 0, 0); Art.dayTag(x, 0, 0, im.width, this.g.day); days[5] = c; }   // 今晚那张：吊牌上写着第几天
-      this.days = [kit, ...days];
+      this.days = [kit, ...days]; this.walls = walls;            // 正面那两张，门洞里看进来的时候也用（blackout.js 的 portal）
       this.build(walls, thread, await Promise.all(["plush-stool", "plush-empty"].map(get)));
     })().catch(e => { this.loading = null; throw e; });
   }
@@ -79,7 +85,10 @@ export class Den {
     /** 贴一张纸。face 是朝哪边 */
     const slip = this.slip = (c, w, p, face, { turn = 0, order = 2, h, tex } = {}) => {
       const t = tex ?? texOf(c, true); if (!tex) t.premultiplyAlpha = true;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h ?? w * c.height / c.width), world(LIT + (tex ? SLIP.replace("crisp(tMap, vUv)", "crisp(tMap, vec2(vUv.x, 1. - vUv.y))") : SLIP), { ...shared, tMap: { value: t }, uLamps: this.lamps, uSafe: { value: SAFE }, uSelf: { value: 0 }, uGlare: { value: 0 }, uNear: { value: 1 }, uPan: { value: 0 } }, { ...MIX, depthTest: false }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h ?? w * c.height / c.width), world(LIT + SLIP, {
+        ...shared, tMap: { value: t }, uLamps: this.lamps, uSafe: { value: SAFE }, uFlip: { value: tex ? 1 : 0 }, uNear: { value: 1 },
+        ...Object.fromEntries(["uSelf", "uGlare", "uPan", "uRim"].map(k => [k, { value: 0 }])),
+      }, { ...MIX, depthTest: false }));
       m.position.copy(p); m.lookAt(p.clone().add(face)); m.rotateZ(turn); m.renderOrder = order;
       return add(m);
     };
@@ -117,7 +126,9 @@ export class Den {
     this.dots = this.prints.map(m => { const d = add(new THREE.Mesh(new THREE.CircleGeometry(.0062, 20), world(LIT + "uniform vec3 uLamps; void main() { o = vec4(vec3(.85, .02, .02) * .55 * uLamps.x + blackout(vec3(.62, .02, .03), vW, 0.), 1.); }", { ...shared, uLamps: this.lamps }, { depthTest: false }))); d.position.copy(m.pin); d.rotation.y = -Math.PI / 2; d.renderOrder = 7; return d; });
     this.empty = hit(.03, .21, .25, V3(...den.pins[AT(6)]));
     this.spool = slip({ width: 1, height: 1 }, .096, V3(...den.pins[0]).add(V3(-.02, .168, .150)), W, { tex: thread, order: 5 });
+    this.spool.material.uniforms.uNear.value = 2; this.spool.material.uniforms.uRim.value = .16;      // 红线在红灯底下看不见，轮廓提亮一点
     this.tip = slip(this.memo(LINES.string), .210, V3(...den.pins[0]).add(V3(-.004, .160, -.150)), W, { turn: -.05, order: 3 });
+    this.note = hit(.02, .085, .230, this.tip.position);                                              // 纸条太扁，上下多一点也算点中
     this.yarn = [...Array(8)].map(() => { const m = add(new THREE.Mesh(new THREE.PlaneGeometry(1, .0068), world(LIT + "uniform vec3 uLamps; uniform float uHot; void main() { float s = .7 + .3 * sin(vUv.x * 260. + vUv.y * 6.); o = vec4((vec3(1., .02, .02) * (.80 * uLamps.x + uHot) + blackout(vec3(.80, .02, .04), vW, 0.)) * s, 1.); }", { ...shared, uLamps: this.lamps, uHot: { value: 0 } }, { depthTest: false, side: THREE.DoubleSide }))); m.renderOrder = 6; m.visible = false; return m; });
     this.loose = V3(...den.pins[0]);
     const [cx, cy, cz, cw, ch] = den.case;
@@ -148,9 +159,20 @@ export class Den {
   }
 
   face(n, k) { return Art.print3(this.days[n], { k, ...(n === 0 ? { day: "3.12" } : { seed: n === 6 ? 0 : n * 7 }) }); }
-  memo(s) { const c = canvas(640, 150), x = c.getContext("2d"); x.fillStyle = "#f7e3a4"; x.fillRect(0, 0, 640, 150); x.fillStyle = "#a0305c"; x.font = `48px ${FONT}`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(s, 320, 78, 600); return c; }
-  /** 玻璃框里那半封信：竖着裁一条，看得见最前面几个字 */
-  torn() { const l = Art.letter("left"), c = canvas(430, 560), x = c.getContext("2d"); x.drawImage(l, 40, 0, 560, 780, 15, 0, 400, 557); return c; }
+  /** 墙上的纸条。k 是画大几倍，点开看的那张画得细一点 */
+  memo(s, k = 1) {
+    const c = canvas(640 * k, 150 * k), x = c.getContext("2d");
+    x.scale(k, k); x.fillStyle = "#f7e3a4"; x.fillRect(0, 0, 640, 150);
+    x.fillStyle = "#a0305c"; x.font = `48px ${FONT}`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(s, 320, 78, 600);
+    return c;
+  }
+  /** 玻璃框里那半封信：下半截折到后面去了，只看得见最前面几行的开头 */
+  torn() {
+    const l = Art.letter("left"), c = canvas(430, 560), x = c.getContext("2d");
+    x.drawImage(l, 76, 40, 306, 372, 38, 65, 354, 430);
+    x.fillStyle = "rgb(60 40 100 / .28)"; x.fillRect(38, 487, 354, 8);
+    return c;
+  }
 
   /** 不玩了：几张大图从显存里放掉 */
   free() { this.scene.traverse(o => { const u = o.material?.uniforms; for (const k of ["tBase", "tLamp", "tMap"]) u?.[k]?.value?.dispose?.(); o.geometry?.dispose(); o.material?.dispose(); }); }
@@ -172,14 +194,23 @@ export class Den {
   targets() {
     const { on, got, close } = this.g, busy = !!on.caught && !on.free;
     const wall = close === "wall" ? this.prints.filter(m => m.visible).map(m => ["pin", m]) : [];
-    return [["film", !got.film && this.film], ["knob", close === "enl" && this.knob], ["button", close === "enl" && this.button], ["enl", this.machine, close === "enl"], ["enl", this.easel], ["pbox", this.pbox], ...this.trays.map((m, i) => ["tray" + i, m]), ["poster", this.poster], ["jars", this.jars], ...this.tvs.map(m => ["tv", m]), ...wall, ["empty", close === "wall" && !on.pinned && this.empty], ["spool", !got.thread && this.spool], ["case", this.case], ["board", this.board], ["quiz", busy && this.lock], ["doll", !on.caught && this.poke], ["exit", this.door]];
+    return [
+      ["film", !got.film && this.film], ["knob", close === "enl" && this.knob], ["button", close === "enl" && this.button], ["enl", this.machine, close === "enl"], ["enl", this.easel],
+      ["pbox", this.pbox], ...this.trays.map((m, i) => ["tray" + i, m]), ["poster", this.poster], ["jars", this.jars], ...this.tvs.map(m => ["tv", m]),
+      ...wall, ["empty", close === "wall" && !on.pinned && this.empty], ["tip", this.note], ["spool", !got.thread && this.spool], ["case", this.case], ["board", this.board],
+      ["quiz", busy && this.lock], ["doll", !on.caught && this.poke], ["exit", this.door],
+    ];
   }
   view(what, tall) {
     const [ex, ey] = den.easel;
     const jar = this.jar >= 0 ? den.jars[this.jar][2] : null;
-    return { poster: [V3(...den.poster), .62, .36], enl: [V3(tall ? ex - .01 : ex, 1.215, .30), tall ? .60 : .62, .66], trays: [V3(-.235, .965, .36), tall ? .95 : 1.20, .42], jars: jar === null ? [V3(-1.14, 1.300, 1.40), 1.96, .42] : [V3(-1.14, 1.290, jar), tall ? .46 : .52, .30], wall: [V3(1.29, 1.375, 1.40), tall ? 1.18 : 1.40, 1.30], quiz: [this.lock.position, .40, .32] }[what];
+    return {
+      poster: [V3(...den.poster), .62, .36], enl: [V3(tall ? ex - .01 : ex, 1.215, .30), tall ? .60 : .62, .66], trays: [V3(-.235, .965, .36), tall ? .95 : 1.20, .42],
+      jars: jar === null ? [V3(-1.14, 1.300, 1.40), 1.96, .42] : [V3(-1.14, 1.290, jar), tall ? .46 : .52, .30],
+      wall: [V3(1.29, 1.375, 1.40), tall ? 1.18 : 1.40, 1.30], quiz: [this.lock.position, tall ? .37 : .40, .32],
+    }[what];
   }
-  same(close) { return { poster: ["poster"], enl: ["enl", "knob", "button"], trays: ["tray", "poster"], jars: ["jars"], wall: ["pin", "empty", "spool", "case", "board"], quiz: ["quiz"] }[close]; }
+  same(close) { return { poster: ["poster"], enl: ["enl", "knob", "button"], trays: ["tray", "poster"], jars: ["jars"], wall: ["pin", "empty", "spool", "tip", "case", "board"], quiz: ["quiz"] }[close]; }
 
   // ---- 点
   tap(k, hit) {
@@ -198,6 +229,7 @@ export class Den {
     if (k === "tv") { sound.tick(); return; }
     if (k === "spool") { g.take("thread", this.spool.position); this.spool.visible = false; if (close !== "wall") g.lean("wall"); return; }
     if (k === "pin") { this.leaf(hit.obj.n); return; }
+    if (k === "tip") { g.unfold(`<article class="memo"><img src="${this.big.tip ??= this.memo(LINES.string, 2).toDataURL()}" alt=""></article>`); return; }
     if (k === "case") { if (on.bound && !got.half) { this.found(); return; } if (close !== "wall") g.lean("wall"); else sound.rattle(); return; }
     if (k === "board" || k === "empty") { if (close !== "wall") g.lean("wall"); else if (k === "board") this.peek(hit.point); return; }
     if (k === "quiz") { if (close !== "quiz") g.lean("quiz"); else this.key(this.keyAt(hit.uv)); return; }
@@ -207,6 +239,7 @@ export class Den {
   /** 拿着东西去点。用上了返回 true */
   use(item, k, hit) {
     const { g } = this, { on } = g, n = +hit?.name.match(/\d$/)?.[0];
+    if (k === "tip") { this.tap(k, hit); return true; }                                               // 手里拿着什么都能看纸条
     if (item === "film" && k === "enl") { g.drop("film"); g.pass("film"); g.sound.snap(); this.want.y = 1; if (g.close !== "enl") g.lean("enl"); return true; }
     if (item === "paper" && k === "enl") { if (on.film) this.expose(); else g.refuse(); return true; }
     if (item === "paper" && k === "tray") { this.dip(n); return true; }
@@ -276,6 +309,7 @@ export class Den {
     g.busy = true;
     g.hold(null);
     g.sound.slosh();
+    if (k === 2 && s.lit && s.step === 2) this.sheet = null;     // 定住了，再也不怕光
     const good = k === s.step, src = this.zoom(6), state = !s.lit ? "white" : good ? ["emerge", "keep", "done"][k] : "ruin", soft = s.sharp ? "" : " soft";
     g.unfold(`<article class="bath ${state}${soft}" data-from="${s.step}"><div class="sheet"><img src="${src}" alt=""></div></article>`);
     if (state === "emerge") { g.sound.drone?.(4.6); await rest(4700); }
@@ -285,12 +319,10 @@ export class Den {
     if (state === "ruin" || state === "white") { this.sheet = null; g.fold(); g.drop("paper"); return; }
     s.step++;
     if (s.step < 3) { if (k) g.fold(); return; }
-    this.sheet = null;
-    if (!s.sharp) { await rest(700); g.fold(); g.drop("paper"); return; }                      // 糊的那张留着没用
-    g.on.print = true; this.want.y = 0;
-    g.drop("paper"); g.fold();
-    g.take("print", V3(...den.trays[i]));
-    g.sound.chime(.8);
+    // 彩色的停在盘子里慢慢看，点一下才收起来。糊的那张留着没用
+    if (s.sharp) { g.on.print = true; this.want.y = 0; g.save(); }
+    g.after = () => { g.drop("paper"); if (s.sharp) { g.take("print", V3(...den.trays[i])); g.sound.chime(.8); } };
+    if (!g.paper.classList.contains("on")) g.folded();          // 手机的返回键早就把它收起来了
   }
   stick() {
     const { g } = this;
@@ -317,7 +349,7 @@ export class Den {
     g.busy = true;
     g.later(420, () => { this.closed = true; this.lay(); this.tight = 1; g.sound.chime(.75); });
     g.later(1500, () => { g.sound.snap(); g.sound.creak(); g.drop("thread"); g.pass("bound"); this.swing = 1; });
-    g.later(2300, () => { this.glass.visible = false; g.busy = false; });
+    g.later(2300, () => { g.busy = false; });
   }
   /** 把线摆到钉子之间 */
   lay() {
@@ -346,9 +378,8 @@ export class Den {
     if (g.gone || !await g.show("yanden")) { g.black = false; g.busy = false; return; }
     g.stage.neko.k = 0; this.rise = { t: 0 };               // 眼睛慢慢升高，一直升到她的高度
     g.sound.creak();
-    g.stage.look.face(Math.PI, -.04);
-    await rest(RISE * 1000 + 500);
-    if (g.gone) return;
+    if (innerWidth > innerHeight) g.stage.look.face(Math.PI, -.04);      // 竖着的屏幕窄，两头放不下，镜头跟着那双眼睛走，见 tell()
+    while (this.rise.t < RISE + .5) { await rest(30); if (g.gone) return; }      // 等它真的走完：画面卡的时候，它走得比钟慢
     this.rise = null; this.stood = true; g.stage.neko.k = 1;
     await rest(300);
     g.black = false; g.lamp = 1; g.fill(); g.sound.snap(); g.short = .12;
@@ -364,33 +395,41 @@ export class Den {
   keyAt(uv) { if (!uv) return null; const x = uv.x * 1020, y = (1 - uv.y) * 780, i = Math.floor((x - 30) / 107), j = Math.floor((y - 392) / 122); return y < 392 || i < 0 || i > 8 || j < 0 || j > 2 ? null : "ABCDEFGHIJKLMNOPQRSTUVWXYZ删"[j * 9 + i] ?? null; }
   key(k) {
     const { g } = this;
-    if (!k || this.judging || g.on.free) return;
+    if (!k || this.right || g.on.free) return;
     g.sound.beep(k === "删" ? 520 : 660 + k.charCodeAt(0) * 3, .04);
+    this.put(k);
+  }
+  put(k) {
+    const { g } = this;
+    if (this.judging) { this.early.push(k); return; }
     this.word = k === "删" ? this.word.slice(0, -1) : this.word + k;
     this.paintLock();
     if (this.word.length < NAME.length) return;
     this.judging = true;
-    g.later(420, async () => {
+    g.later(420, () => {
+      this.judging = false;
       if (this.word === NAME) { g.sound.chime(1); this.right = true; this.paintLock(); g.busy = true; g.later(700, () => this.freed()); return; }
-      this.word = ""; this.bad = true; this.paintLock(); g.sound.buzz(); this.lamps.value.x = 0; g.short = .3;
+      this.word = ""; this.bad = performance.now() + 600; this.paintLock(); g.sound.buzz(); this.lamps.value.x = 0; g.short = .3;
       g.voice(LINES.no[Math.min(2, this.miss++)]);
-      g.later(620, () => { this.bad = false; this.judging = false; this.paintLock(); });
+      g.later(620, () => this.paintLock());
+      for (const q of this.early.splice(0)) this.put(q);
     });
   }
   async freed() {
     const { g } = this;
     g.away();
     await rest(300);
+    await g.meet();
     await g.speak(LINES.yes);
     if (g.gone) return;
     g.pass("free");
     await g.blink(null);
     this.want.set(1, 0, .55); g.sound.snap(); g.sound.creak();
-    g.busy = false; this.judging = false;
+    g.busy = false;
   }
   paintLock() {
     const { c, tex } = this.quiz, x = c.getContext("2d"), hot = this.hover, pink = this.right ? "#ff9fd0" : "#ff4a6a";
-    x.fillStyle = this.bad ? "#5c0412" : "#16040c"; x.fillRect(0, 0, 1020, 780);
+    x.fillStyle = performance.now() < this.bad ? "#5c0412" : "#16040c"; x.fillRect(0, 0, 1020, 780);
     x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = pink; x.font = `76px ${FONT}`; x.fillText(LINES.ask, 510, 96);
     for (let i = 0; i < 6; i++) { const X = 150 + i * 122; x.fillStyle = "#33101e"; x.beginPath(); x.roundRect(X, 184, 108, 140, 14); x.fill(); if (this.word[i]) { x.fillStyle = this.right ? "#ffd3ea" : "#ffe4ea"; x.font = `104px ${FONT}`; x.fillText(this.word[i], X + 54, 259); } else { x.fillStyle = pink; x.fillRect(X + 28, 300, 52, 6); } }
     [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ删"].forEach((k, n) => { const X = 30 + n % 9 * 107 + 4, Y = 392 + Math.floor(n / 9) * 122 + 4; x.fillStyle = hot === k ? "#8a1c3c" : "#43101f"; x.beginPath(); x.roundRect(X, Y, 99, 112, 12); x.fill(); x.fillStyle = "#ffd9e2"; x.font = `${k === "删" ? 46 : 64}px ${FONT}`; x.fillText(k, X + 49, Y + 60); });
@@ -410,7 +449,7 @@ export class Den {
     if (g.shining && this.sheet && g.bag.includes("paper") && !this.fogged && g.t > this.sheet.at + 1.1) { this.fogged = true; this.spoil(); }        // 相纸只认红灯。刚拿的等它落进格子再说
     this.tight = Math.max(0, (this.tight ?? 0) - dt * .5);
     this.yarn.forEach(m => { m.material.uniforms.uHot.value = this.tight * .8; });
-    if (this.swing) { this.swing = Math.max(0, this.swing - dt * 1.4); this.glass.position.y = den.case[1] - (1 - this.swing) ** 2 * .5; }
+    if (this.swing) { this.swing = Math.max(0, this.swing - dt * 1.4); this.glass.position.y = den.case[1] - (1 - this.swing) ** 2 * .5; if (!this.swing) this.glass.visible = false; }
     // 手里拿着线：线头跟着鼠标走
     const free = this.yarn[7], on1 = g.held === "thread" && g.close === "wall" && !on.bound && !this.snapping && this.chain.length < 7;
     free.visible = on1;
@@ -422,7 +461,10 @@ export class Den {
     // 凳子上那只：眼睛一直亮着，盯着人的时候更亮。她站起来以后，凳子就空了
     const sits = !on.caught && !this.rise && !this.stood;
     this.sit.visible = sits; this.stool.visible = !sits;
-    if (this.rise) { this.rise.t += dt; g.stage.neko.k = 0; }
+    if (this.rise) {
+      this.rise.t += dt; g.stage.neko.k = 0;
+      if (innerWidth < innerHeight) g.face(this.peers[0].position.clone().lerp(this.peers[1].position, .5));
+    }
     this.peers.forEach((m, i) => {
       m.visible = sits || !!this.rise;
       if (!m.visible) return;

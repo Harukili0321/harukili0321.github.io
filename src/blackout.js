@@ -25,13 +25,14 @@ const LED = { m: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, .71, 1.144, 3.9590, 1], 
 const DRAWER = { m: [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, .070, .228, 3.9742, 1], w: .270, h: .105 }; // 床底下左边那个抽屉上的密码锁
 const NICHE = { x: 1.7705, z0: 2.768, z1: 3.387, top: 1.745, cut: 3.19 }, INTO = Math.atan2(1.7705, -1.6775);          // 右边墙角那块会开的墙板（正好横跨两张底图，cut 是接缝），和走进去的方向
 const PORT = V3(-1.3080, .7920, 3.2035), DOOR = V3(1.176, 1.088, 4.0), LOCK = V3(.71, 1.25, 3.95), STAR = V3(...boxes.star);
-const PUT = { torch: V3(-.36, .752, 4.34), box: V3(.318, 1.418, 4.86), frame: V3(-.610, 1.112, 5.006), letter: V3(1.10, .012, 3.925), note: V3(.088, .7580, .428), gift: V3(1.424, .742, 1.706), tag: V3(1.420, .826, 1.690), fish: V3(1.47, .665, 1.725), eye: V3(-1.302, 1.247, 1.062) };
+const PUT = { torch: V3(-.36, .752, 4.34), box: V3(.318, 1.418, 4.86), frame: V3(-.610, 1.112, 5.006), letter: V3(1.135, .012, 3.914), note: V3(.088, .7580, .428), gift: V3(1.424, .742, 1.706), tag: V3(1.420, .826, 1.690), fish: V3(1.47, .665, 1.725), eye: V3(-1.302, 1.247, 1.062) };
 const TRAIL = [[-.66, 3.37], [-.34, 3.31], [-.17, 3.28], [.22, 3.22], [.60, 3.03], [.90, 2.73], [1.02, 2.52], [1.13, 2.16], [1.22, 1.87]];
 const FORK = [[-.50, 3.50], [-.36, 3.55], [.02, 3.64], [.17, 3.66], [.52, 3.72]];                             // 岔出去的一串，走到门锁底下，爬上墙
 const SPINES = ["一千零一夜", "1973年的弹子球", "一九八四", "2001：太空漫游"];   // 这四本的书脊涂了夜光漆
 const STOPS = { stuck: [-.52, 2.36], stuck1: [.62, 3.10], stuck2: [-.20, 3.02], stuck3: [1.06, 2.40], bed: [-.80, 3.14], behind: [.62, 3.10], wall: [1.10, 2.86] };   // 机器人会停在哪儿。卡住的地方有几处，就近
 const STROKES = { white: ["deg", "bc", "bc"], violet: ["ab", "a", ""], glow: ["", "", "deg"] };               // 门上的三层字：c11，271，27d
 
+const EMBER = 24;                                // 便签上的夜光亮几秒，和 blackout.css 里的 ember 一样
 const DOLL = V3(boxes.plush[0], boxes.plush[1] + boxes.plush[4] + .02, boxes.plush[2]);        // 床上那只玩偶的头顶
 
 /** 立在屋里的一张小图，一直正对着镜头。uSelf 自己发多少光，uShine 两只眼睛的反光，各是什么颜色 */
@@ -62,6 +63,8 @@ in vec3 position; in vec2 uv; out vec3 vW, vN; out vec2 vUv;
 void main() { vec3 w = (modelMatrix * vec4(position, 1.)).xyz; float z = max(w.z - uSlide, ${NICHE.z0.toFixed(4)}); vW = vec3(w.xy, z + uSlide); vUv = uv; vN = vec3(-1., 0., 0.); gl_Position = projectionMatrix * viewMatrix * vec4(w.x - .004, w.y, z, 1.); }`;
 /** 画亮 k 倍：同一张再叠一层（苹果的浏览器不认画布的 filter） */
 const brighter = (x, k, ...a) => { x.drawImage(...a); x.globalCompositeOperation = "lighter"; x.globalAlpha = k - 1; x.drawImage(...a); x.globalCompositeOperation = "source-over"; x.globalAlpha = 1; };
+/** 合照印成拍立得：一团闪光和她都要在里面 */
+const snap = (x, duo) => x.drawImage(duo, -34, 0, 900, 600);
 /** 一个会亮的小点 */
 const spot = (size, color, p) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), world("uniform vec3 uCol; uniform float uOn; void main() { float d = length(vUv - .5) * 2.; o = vec4(uCol * (exp(-d * d * 46.) * 7. + exp(-d * 5.) * .5 * smoothstep(1., .4, d)) * uOn, 0.); }", { uCol: { value: V3(...color) }, uOn: { value: 1 } }, { ...ADD, depthTest: false })); m.position.copy(p); m.lookAt(EYE); m.renderOrder = 9; return m; };
 
@@ -76,7 +79,8 @@ export class Blackout extends Dark {
     const now = tokyo();
     this.clock ??= `${now.hour}:${now.minute}`;    // 几点停的电。门锁后来会问
     this.hour = +this.clock.slice(0, 2) || 24;
-    this.day = Math.floor((Date.now() / 6e4 + 540) / 1440) - Math.floor(Date.UTC(FIRST[0], FIRST[1] - 1, FIRST[2]) / 864e5) + 1;   // 从第一次见面数起，今天是第几天（东京时间）
+    const today = Math.floor((Date.now() / 6e4 + 540) / 1440), first = Math.floor(Date.UTC(FIRST[0], FIRST[1] - 1, FIRST[2]) / 864e5);
+    this.day = clamp(today - first + 1, 1, 999);   // 从第一次见面数起，今天是第几天（东京时间）。抽屉的锁只有三位，数到 999 就不再往上数
     if (!(on.day > 0)) on.day = this.day; else this.day = on.day;                              // 玩过半夜也不变
     this.shotBefore = this.evidence();
 
@@ -94,7 +98,7 @@ export class Blackout extends Dark {
     if (!on.torch) picture(art("plush-face")).then(t => { this.mask.material.uniforms.tMap.value = t; }).catch(() => {});
 
     // 二、门缝下的半封信、机柜上的条子、备用电源；椅子上拖下来的红丝带
-    this.letter = ink("chalk", lampU, Art.letter("right"), .26, PUT.letter, V3(0, 1, 0), { turn: .30 });
+    this.letter = ink("chalk", lampU, Art.letter("right"), .165, PUT.letter, V3(0, 1, 0), { turn: .30 });
     ink("white", lampU, this.ribbon(), .15, V3(-.21, .0185, 1.98), V3(0, 1, 0), { turn: .24 }); ink("white", lampU, this.ribbon(), .13, V3(.26, .0185, 1.90), V3(0, 1, 0), { turn: -.42 });
     ink("white", lampU, Art.sticker(), .190, V3(-1.2915, .334, 3.386), V3(1, 0, 0), { turn: .03 });
     this.ups = new Panel(UPS, 1188, 336, .9);
@@ -102,7 +106,7 @@ export class Blackout extends Dark {
     this.led = spec(new THREE.Mesh(new THREE.PlaneGeometry(LED.w, LED.h), world("uniform vec3 uCol; uniform float uOn; void main() { vec2 p = (vUv - .5) * 2.; o = vec4(uCol * (smoothstep(.34, .20, abs(p.y)) * smoothstep(.86, .80, abs(p.x)) * 2.6 + exp(-abs(p.y) * 3.) * .4) * uOn, .6); }", { uOn: { value: 1 }, uCol: { value: V3(1, .015, .03) } })), LED.m);
     this.led.translateZ(.0016);
     this.gauge = { c: canvas(512, 512) };
-    this.gauge.tex = texOf(this.gauge.c, true); this.gauge.tex.flipY = false;
+    this.gauge.tex = texOf(this.gauge.c, true); this.gauge.tex.flipY = false; this.extra.add(this.gauge.tex);
     stage.props.pump.material.uniforms.tMap.value = this.gauge.tex;
     this.bits = on.ups ? [1, 0, 1, 0, 1] : [0, 0, 0, 0, 0];
 
@@ -179,7 +183,10 @@ export class Blackout extends Dark {
     this.edgeHit = box(1.72, .075, .07); this.edgeHit.position.set(0, .728, .605);
     this.safe = new Panel(DRAWER, 810, 315, .62); this.dials = on.drawer ? [...String(this.day).padStart(3, "0")] : [0, 0, 0]; this.paintSafe();
     this.hideout(g);
-    { const [a, b] = room.glass, u = stage.city.glass.material.uniforms; u.tNote.value = texOf(Art.breath((.02 - a[0]) / (b[0] - a[0]), 1 - (1.80 - a[1]) / (b[1] - a[1]))); }
+    {
+      const [a, b] = room.glass, breath = texOf(Art.breath((.02 - a[0]) / (b[0] - a[0]), 1 - (1.80 - a[1]) / (b[1] - a[1])));
+      stage.city.glass.material.uniforms.tNote.value = breath; this.extra.add(breath);
+    }
 
     // 最后：相机的小红灯，按在锁孔上的那只爪子
     this.eye = spot(.09, [1, .05, .05], PUT.eye);
@@ -188,9 +195,9 @@ export class Blackout extends Dark {
 
     this.desk = new Desk({ on, before: () => this.shotBefore, feed: n => this.feeds?.[n - 1], day: this.day, glass: (...a) => this.glass(...a), said: (what, more) => this.said(what, more) });
     this.desk.snow = Art.snows();
-    stage.city.pass.u.tScreen.value = this.sign();
+    this.board();
     g.add(this.boxLed, this.ups.mesh, this.led, this.rider, pc, this.sticky, this.tail, this.cord, this.portLed, this.portHit, this.rainbow, this.ray, this.codeHit, this.eye, this.edgeHit, this.safe.mesh);
-    this.code = "";
+    this.code = ""; this.early = [];
     this.paintUps();
     this.paintGauge();
     this.den = new Den(this);
@@ -231,7 +238,10 @@ export class Blackout extends Dark {
     x.fillStyle = "#ff5a8a"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = `${Math.min(210, 880 / say.length)}px ${FONT}`; x.fillText(say, 640, 250); Art.paw(x, 640, 440, 34);
     return texOf(c, true);
   }
-  board() { this.stage.city.pass.u.tScreen.value = this.sign(); }
+  board() {
+    if (this.extra.delete(this.billboard)) this.billboard.dispose();
+    this.extra.add(this.billboard = this.stage.city.pass.u.tScreen.value = this.sign());
+  }
 
   /** 右边墙角那扇暗门：平时就是两块墙板；她躲进去以后，缝里漏出红光；敲对了才开 */
   hideout(g) {
@@ -243,20 +253,18 @@ export class Blackout extends Dark {
     this.wallHit = new THREE.Mesh(new THREE.BoxGeometry(.05, top, W), new THREE.MeshBasicMaterial({ visible: false })); this.wallHit.position.set(x + .01, top / 2, mid); g.add(this.wallHit);
     this.ajar = 0; this.wantAjar = 0;
   }
-  /** 门洞里看见的暗室：贴图下好了才有。方向和走进去以后一致，进去时画面接得上 */
+  /** 门洞里看见的暗室：用的就是暗室正面那两张图，下好了才有。方向和走进去以后一致，进去时画面接得上 */
   portal() {
-    const { x, z0, z1, top } = NICHE, W = z1 - z0;
-    window.early.then(({ ext }) => Promise.all(["base", "lamp"].map(k => picture(`/blackout/den/${this.stage.lite ? "lo/" : ""}front-${k}.${ext}`)))).then(([base, lamp]) => {
-      if (this.gone) return;
-      const m = this.hole = new THREE.Mesh(new THREE.PlaneGeometry(W, top), world(LIT + `uniform sampler2D tBase, tLamp; uniform float uOpen, uPulse;
+    if (this.hole || !this.den.walls) return;
+    const { x, z0, z1, top } = NICHE, [base, lamp] = this.den.walls;
+    const m = this.hole = new THREE.Mesh(new THREE.PlaneGeometry(z1 - z0, top), world(LIT + `uniform sampler2D tBase, tLamp; uniform float uOpen, uPulse;
 void main() {
   vec3 d = vW - vec3(${EYE.toArray().map(v => v.toFixed(4)).join(", ")}); float c = ${Math.cos(INTO).toFixed(6)}, s = ${Math.sin(INTO).toFixed(6)}, X = d.x * c + d.z * s, Z = d.x * s - d.z * c;
   vec2 q = vec2(X, d.y) / Z / 1.004, uv = vec2(.5 + q.x * .5, .5 - q.y * .5);
   o = vec4((vec3(1., .030, .016) * hdr(texture(tLamp, uv).rgb).r * uPulse + blackout(seen(hdr(texture(tBase, uv).rgb)), vW, 0.) * .5) * smoothstep(0., .25, uOpen), 1.);
 }`, { ...this.stage.shared, tBase: { value: base }, tLamp: { value: lamp }, uOpen: { value: 0 }, uPulse: { value: 1 } }));
-      m.rotation.y = -Math.PI / 2; m.position.set(x - .001, top / 2, (z0 + z1) / 2); m.frustumCulled = false; m.renderOrder = 2; m.visible = false;
-      this.group.add(m); m.updateMatrixWorld();
-    }).catch(e => console.warn(e));
+    m.rotation.y = -Math.PI / 2; m.position.set(x - .001, top / 2, (z0 + z1) / 2); m.frustumCulled = false; m.renderOrder = 2; m.visible = false;
+    this.group.add(m); m.updateMatrixWorld();
   }
   /** 她在黑屏里的影子：只有轮廓。眼睛单独一张（glint），由电脑那边慢慢显出来：就是她画上的眼睛，很暗，边上只有一点微光，不是两盏灯 */
   silhouette(im) {
@@ -276,6 +284,7 @@ void main() {
     const { on, got, stage, toys } = this, gone = k => toys.bend(k, boxes[k], [() => ({ up: 9 }), Infinity, -1, 0]);
     if (this.bag.includes("paper")) { this.bag = this.bag.filter(k => k !== "paper"); got.paper = false; }     // 没冲完的相纸不留
     if (got.half) on.caught = true;                 // 拿到了她那半封信就离开的：她已经来了
+    if (on.print && !got.print) { got.print = true; this.bag.push("print"); }                                  // 照片洗好了，没收起来就离开的
     if (on.torch) this.lamp = 1;
     if (on.ups) { this.want.pc = 1; this.leaving = !on.caught; }
     if (on.ram) { stage.monitor.cut = false; this.desk.page = on.login ? "desk" : "login"; }
@@ -585,13 +594,19 @@ void main() {
   }
   paperOf(k) {
     if (k !== "note") {
-      const part = { letter: "right", half: "left", whole: "both" }[k], url = (this.sheets ??= {})[k] ??= [Art.letter(part).toDataURL(), k === "half" ? "" : this.desk.snow[k === "whole" ? 1 : 2].toDataURL()];
-      return [`<article class="letter two"><div class="front"><img src="${url[0]}" alt=""></div><div class="back">${url[1] ? `<img src="${url[1]}" alt="">` : ""}</div></article>`, k !== "half"];
+      const [front, back, ratio] = (this.sheets ??= {})[k] ??= this.printed(k);
+      return [`<article class="letter two" style="--ratio: ${ratio}"><div class="front"><img src="${front}" alt=""></div><div class="back">${back ? `<img src="${back}" alt="">` : ""}</div></article>`, !!back];
     }
     const paw = (x, y) => `<g transform="translate(${x} ${y}) scale(.62)"><ellipse cy="3" rx="13" ry="10"/><ellipse cx="-15" cy="-11" rx="4.8" ry="6.2"/><ellipse cx="-6" cy="-19" rx="5" ry="6.6"/><ellipse cx="6" cy="-19" rx="5" ry="6.6"/><ellipse cx="15" cy="-11" rx="4.8" ry="6.2"/></g>`;
     const book = (x, at) => `<rect x="${x}" y="24" width="38" height="152" rx="3"/>${[1, 2, 3].map(i => `<path d="M${x} ${24 + i * 38}h38"/>`).join("")}${paw(x + 19, 24 + (at - .5) * 38 + 4)}`;
     const less = x => `<path d="M${x + 14} 86l-13 14 13 14"/>`;
-    return [`<article class="sticky${this.shining ? " hot" : ""}"><svg class="moon" viewBox="0 0 40 40"><path d="M27 5a16 16 0 1 0 8 22A14 14 0 0 1 27 5z"/></svg><svg class="ghost" viewBox="0 0 300 200">${book(18, 2)}${less(66)}${book(92, 4)}${less(140)}${book(166, 1)}${less(214)}${book(240, 1)}</svg></article>`, false];
+    const faded = this.shining ? 0 : (performance.now() - (this.dimmed ?? -1e9)) / 1000;              // 合着的时候被照过也算：夜光已经褪了几秒，接着往下褪
+    return [`<article class="sticky${faded < EMBER ? " hot" : ""}" style="--faded: ${-faded.toFixed(2)}s"><svg class="moon" viewBox="0 0 40 40"><path d="M27 5a16 16 0 1 0 8 22A14 14 0 0 1 27 5z"/></svg><svg class="ghost" viewBox="0 0 300 200">${book(18, 2)}${less(66)}${book(92, 4)}${less(140)}${book(166, 1)}${less(214)}${book(240, 1)}</svg></article>`, false];
+  }
+  /** 信的正面、背面，和正面的宽高比。半封信只有半张纸宽；她那半张背面没有东西 */
+  printed(k) {
+    const front = Art.letter({ letter: "right", half: "left", whole: "both" }[k]), { snow } = this.desk, back = { letter: Art.crop(snow[2], Art.RAG), whole: snow[1] }[k];
+    return [front.toDataURL(), back?.toDataURL() ?? "", (front.width / front.height).toFixed(3)];
   }
   /** 翻日记：点右半边往后，点左半边往前，翻完就合上 */
   read(i = 0) {
@@ -721,9 +736,13 @@ void main() {
     if (this.gone) return;
     await this.pounce();
     if (this.gone) return;
-    stage.unzoom(); stage.look.face(3.36, -.09);          // 它又在床上睡着了，像什么都没发生过
-    this.plea = .7;                                      // 地垫上的字留着，等手电亮了再灭
+    this.begin();
     this.busy = false;
+  }
+  /** 开场演完是什么样：它又在床上睡着了，像什么都没发生过；地垫上的字留着，等手电亮了再灭。看过开场的人直接从这儿开始 */
+  begin() {
+    this.toys.mat.say(LINES.leave, 230, "#ff3a52"); this.plea = .7;
+    this.stage.unzoom(); this.stage.look.face(3.36, -.09);
   }
   /** 灯一闪，它贴到了脸前，脖子上挂着大门钥匙：先是两只眼睛，再是脸。灯又一闪，人家好好地躺在床上 */
   async pounce() {
@@ -923,9 +942,14 @@ void main() {
     if (k === "paw") { this.denied = this.t + 1.7; sound.buzz(); toys.lock.draw(); this.later(1750, () => toys.lock.draw()); return; }
     if (on.cable && !on.auth) return;
     if (!on.auth || on.code) { sound.buzz(); return; }
-    if (k === null || this.checking) return;
-    if (k === "删") this.code = this.code.slice(0, -1); else this.code += k;
+    if (k === null) return;
     sound.beep(740 + (+k || 0) * 40, .05);
+    this.punch(k);
+  }
+  punch(k) {
+    const { sound, toys } = this;
+    if (this.checking) { this.early.push(k); return; }      // 正在核对，先记着，核对完接着填
+    if (k === "删") this.code = this.code.slice(0, -1); else this.code += k;
     toys.lock.draw();
     if (this.code.length < 3) return;
     this.checking = true;
@@ -936,6 +960,7 @@ void main() {
       sound.buzz();
       this.wrong = true; toys.lock.draw();
       this.later(500, () => { this.wrong = false; toys.lock.draw(); });
+      for (const q of this.early.splice(0)) this.punch(q);
     });
   }
   paintLock(c, w, h) {
@@ -1079,6 +1104,7 @@ void main() {
     this.entering = this.busy = true;
     try { await this.den.load(); } catch { this.entering = this.busy = false; this.refuse(); return; }
     if (this.gone) return;
+    this.portal();
     if (!back) { this.stage.lean([NICHE.x, 1.05, 3.08], 3.4); this.sound.sweep(200, 700, .7, .08, .8); await rest(380); }
     this.den.settle();
     await this.cross(this.den.scene, 0, -.10, () => { if (this.here) this.hide(); });
@@ -1144,6 +1170,7 @@ void main() {
   turn(step = 1) {
     if (!this.on.login) { this.sound.tick(); return; }
     this.desk.turn((this.desk.channel + step + 5) % 5);
+    this.row(this.desk.channel);
     this.stage.dial.to += step * Math.PI / 6; this.dialed = null;
     this.stage.monitor.glitch = this.calm ? 0 : .5;
     this.sound.tick();
@@ -1168,7 +1195,7 @@ void main() {
     this.later(420, () => {
       const c = canvas(800, 600), x = c.getContext("2d"), good = mirror && !lit && this.near > .86 && this.duo;
       if (mirror) {
-        if (good) x.drawImage(this.duo, -34, 0, 900, 600); else brighter(x, 1.5, this.behind(), 330, 0, 720, 540, 0, 0, 800, 600);
+        if (good) snap(x, this.duo); else brighter(x, 1.5, this.behind(), 330, 0, 720, 540, 0, 0, 800, 600);
         if (!good && lit) { // 开着手电拍镜子：只有一片白
           const g = x.createRadialGradient(150, 470, 0, 150, 470, 760);
           g.addColorStop(0, "#fffdf4"); g.addColorStop(.55, "rgb(255 250 235 / .75)"); g.addColorStop(1, "rgb(255 250 235 / 0)");
@@ -1187,7 +1214,11 @@ void main() {
     });
   }
   /** 合照夹进床头的大相框 */
-  pin() { const t = texOf(Art.frame(this.duo), true); t.premultiplyAlpha = true; this.frame.material.uniforms.tMap.value = t; }
+  pin() {
+    const u = this.frame.material.uniforms.tMap, t = texOf(Art.frame(this.duo), true);
+    t.premultiplyAlpha = true;
+    u.value.dispose(); u.value = t;
+  }
 
   // ---- 最后：照片夹上去，把光还回去
   hang() {
@@ -1208,7 +1239,7 @@ void main() {
     if (this.gone) return;
     on.torch = false; this.pass("lit"); this.fill();
     sound.chime(.9); sound.sweep(200, 1300, 1.3, .08, .8);
-    this.face([.18, 1.06, 4.2]);
+    this.face([innerWidth < innerHeight ? .54 : .18, 1.06, 4.2]);      // 竖着的屏幕窄，对准她；横着的连床一起看
     await this.show("yanbed");
     await rest(1100);
     sound.purr(); this.glad = this.t + 60;
@@ -1258,9 +1289,9 @@ void main() {
     if (this.before.song) this.revive(player);
     await rest(1900);
     if (this.gone) return;
-    const { pairs } = this;
+    const { duo } = this;
     this.stop();
-    if (pairs) { const c = canvas(800, 600), x = c.getContext("2d"), h = 1000 * pairs.height / pairs.width; x.drawImage(pairs, -96, -42, 1000, h); this.ask.photo(c, `停电 ${time}`); }
+    if (duo) { const c = canvas(800, 600); snap(c.getContext("2d"), duo); this.ask.photo(c, `停电 ${time}`); }      // 和相框里的是同一张
     await rest(1500);
     if (toys.quiet) return;
     this.part(LINES.after);

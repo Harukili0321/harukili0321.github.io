@@ -24,6 +24,7 @@ export class Desk {
     this.over = null;
     this.page = "off";
     this.typed = "";
+    this.early = [];                             // 正在核对密码的时候按的，先记着，核对完接着填
     this.shake = 0;
     this.channel = 0;                            // 旋钮拧到哪个台：0 是桌面，1 到 3 是她的镜头，4 是雪花
     this.laid = 0;                               // 纸盖在雪花上没有：0 没有，1 放反了，2 放正了
@@ -37,9 +38,20 @@ export class Desk {
   }
 
   boot() { this.page = "post"; this.since = performance.now(); }
-  turn(n) { this.channel = n; this.laid = 0; this.word = ""; this.near = this.wantNear = 0; this.tuned = performance.now(); this.told = false; }
+  turn(n) { this.channel = n; this.laid = 0; this.word = ""; this.early = []; this.near = this.wantNear = 0; this.tuned = performance.now(); this.told = false; }
   /** 把信背面那片小方块盖上来；已经盖着就转半圈 */
   lay(sheet = this.sheet) { this.sheet = sheet; this.laid = this.laid === 1 ? 2 : 1; this.laidAt = performance.now(); this.told = false; }
+
+  /** 竖着拿的手机：显示器只有窄窄一条，按键排大一点，镜头也凑近一点 */
+  get tall() { return innerWidth < innerHeight; }
+  /** 这会儿在用画面的哪一段，[从, 到]。镜头凑近的就是这一段（blackout-base.js 的 sit）；整块都要看的时候没有 */
+  get part() {
+    if (this.channel) return this.locked3 ? [304, 1222] : null;
+    if (this.page === "login") return [126, 1172];
+    return this.page === "desk" && this.win ? [236, 244 + this.wide] : null;
+  }
+  /** 开着的窗口多宽 */
+  get wide() { return this.tall && this.win === "calc" ? 806 : W - 264; }
 
   // ---- 点和按键
   spot(uv) {
@@ -56,7 +68,7 @@ export class Desk {
     if (this.locked3 && (/^[a-z]$/i.test(k) || k === "Backspace")) { this.letter(k === "Backspace" ? "删" : k.toUpperCase()); this.ask.said("key"); return true; }
     if (this.channel) return false;
     if (this.page === "login") {
-      if (/^\d$/.test(k)) this.digit(k); else if (k === "Backspace") this.typed = this.typed.slice(0, -1); else return false;
+      if (/^\d$/.test(k)) this.digit(k); else if (k === "Backspace") this.digit("删"); else return false;
       this.ask.said("key");
       return true;
     }
@@ -71,26 +83,31 @@ export class Desk {
   }
 
   digit(d) {
-    if (this.locked) return;
-    this.typed += d;
+    if (this.locked) { this.early.push(d); return; }
+    this.typed = d === "删" ? this.typed.slice(0, -1) : this.typed + d;
     if (this.typed.length < PASS.length) return;
     this.locked = true;
     setTimeout(() => {
-      this.locked = false;
-      if (this.typed === PASS) { this.page = "desk"; this.ask.said("login"); }
-      else { this.shake = 1; this.ask.said("wrong"); }
-      this.typed = "";
+      const ok = this.typed === PASS;
+      this.locked = false; this.typed = "";
+      if (ok) { this.early = []; this.page = "desk"; this.ask.said("login"); return; }
+      this.shake = 1; this.ask.said("wrong");
+      for (const q of this.early.splice(0)) this.digit(q);
     }, 260);
   }
 
   /** 正停在上了锁的监控频道 */
   get locked3() { const { on } = this.ask, n = this.channel; return on.auth && !on.watch && n > 0 && n < 4; }
   letter(k) {
-    if (this.locked) return;
+    if (this.locked) { this.early.push(k); return; }
     this.word = k === "删" ? this.word.slice(0, -1) : this.word + k;
     if (this.word.length < WORD.length) return;
     this.locked = true;
-    setTimeout(() => { if (this.word === WORD) { this.known = true; this.shake = 0; setTimeout(() => { this.locked = false; this.ask.said("watch"); }, 1700); } else { this.locked = false; this.word = ""; this.shake = 1; this.ask.said("wrong"); } }, 300);
+    setTimeout(() => {
+      if (this.word === WORD) { this.known = true; this.shake = 0; setTimeout(() => { this.locked = false; this.early = []; this.ask.said("watch"); }, 1700); return; }
+      this.locked = false; this.word = ""; this.shake = 1; this.ask.said("wrong");
+      for (const q of this.early.splice(0)) this.letter(q);
+    }, 300);
   }
 
   open(app) { this.win = app; this.file = null; this.ask.said("open", app); }
@@ -171,7 +188,7 @@ export class Desk {
     }
     [..."123456789"].forEach((d, i) => this.button(c, "n" + d, d, 740 + i % 3 * 142, 46 + Math.floor(i / 3) * 114, 132, 104, () => this.digit(d), { size: 60 }));
     this.button(c, "n0", "0", 740 + 142, 46 + 342, 132, 104, () => this.digit("0"), { size: 60 });
-    this.button(c, "nx", "删", 740 + 284, 46 + 342, 132, 104, () => { this.typed = this.typed.slice(0, -1); }, { size: 46 });
+    this.button(c, "nx", "删", 740 + 284, 46 + 342, 132, 104, () => this.digit("删"), { size: 46 });
   }
 
   /** 别的台：她的镜头，满屏雪花；雪花解开以后屏幕全黑，能当镜子 */
@@ -192,8 +209,9 @@ export class Desk {
       }
     }
     if (n < 4 && on.watch) return;
-    c.fillStyle = "rgb(8 5 20 / .82)"; c.fillRect(W - 128, 20, 108, 62);
-    this.text(c, "0" + n, W - 74, 53, 46, PALE, "center");
+    const right = this.tall && this.part ? this.part[1] - 16 : W - 20;                          // 凑近了看，角上的台号也得在画面里
+    c.fillStyle = "rgb(8 5 20 / .82)"; c.fillRect(right - 108, 20, 108, 62);
+    this.text(c, "0" + n, right - 54, 53, 46, PALE, "center");
   }
   bars(c) {
     ["#d8cff5", "#b9a8ff", "#8f7fd6", "#6a5bb0", "#483c86", "#2b2160", "#171033"].forEach((s, i) => { c.fillStyle = s; c.fillRect(i * W / 7, 0, W / 7 + 1, H); });
@@ -203,15 +221,19 @@ export class Desk {
   /** 三只镜头都上了锁，要六个字母 */
   gate(c) {
     this.back(c);
-    const dx = Math.sin(this.shake * 26) * this.shake * 16;
+    // 竖屏一排七个，键高一点；整个靠右放，镜头凑近了旋钮还在画面里
+    const dx = Math.sin(this.shake * 26) * this.shake * 16, { tall } = this;
+    const [left, boxY, boxH] = tall ? [320, 92, 88] : [74, 166, 104], [cols, keyY, step, keyH] = tall ? [7, 196, 85, 78] : [9, 298, 77, 69];
+    c.save(); if (tall) c.translate(left - 74, -42);
     c.strokeStyle = ROSE; c.lineWidth = 7; c.beginPath(); c.moveTo(74, 92); c.quadraticCurveTo(128, 34, 182, 92); c.quadraticCurveTo(128, 150, 74, 92); c.stroke(); c.fillStyle = ROSE; this.paw(c, 128, 97, 1.15);
     this.text(c, this.known ? LINES.master : LINES.hint, 214, 94, 46, ROSE);
+    c.restore();
     [...WORD].forEach((_, i) => {
-      const x = 74 + i * 112 + dx;
-      this.slab(c, x, 166, 100, 104, 14); c.fillStyle = this.shake > .05 ? "#5a1230" : "#0f0a26"; c.fill();
-      if (this.word[i]) this.text(c, this.word[i], x + 50, 221, 74, PALE, "center"); else { c.fillStyle = DIM; c.fillRect(x + 30, 252, 40, 5); }
+      const x = left + i * 112 + dx;
+      this.slab(c, x, boxY, 100, boxH, 14); c.fillStyle = this.shake > .05 ? "#5a1230" : "#0f0a26"; c.fill();
+      if (this.word[i]) this.text(c, this.word[i], x + 50, boxY + boxH / 2 + 3, 74, PALE, "center"); else { c.fillStyle = DIM; c.fillRect(x + 30, boxY + boxH - 18, 40, 5); }
     });
-    [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ删"].forEach((k, i) => this.button(c, "w" + k, k, 74 + i % 9 * 126, 298 + Math.floor(i / 9) * 77, 119, 69, () => this.letter(k), { size: k === "删" ? 34 : 44 }));
+    [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ删"].forEach((k, i) => this.button(c, "w" + k, k, left + i % cols * 126, keyY + Math.floor(i / cols) * step, 119, keyH, () => this.letter(k), { size: k === "删" ? 34 : 44 }));
   }
   /** 镜头里的画面。点哪儿就放大哪儿，再点缩回去 */
   feed(c, n, t) {
@@ -268,7 +290,7 @@ export class Desk {
   }
 
   window(c, net) {
-    const x = 240, y = 24, w = W - 264, h = H - 48;
+    const x = 240, y = 24, w = this.wide, h = H - 48;
     c.fillStyle = "rgb(12 8 30 / .94)"; c.fillRect(x, y, w, h);
     c.fillStyle = "#2b2160"; c.fillRect(x, y, w, 62);
     const name = this.file ?? APPS.find(a => a[0] === this.win)[1];
@@ -315,19 +337,21 @@ export class Desk {
   }
 
   w_calc(c, x, y, w, h) {
-    const v = this.value;
+    // 竖屏：读数窄一点，按键大一点。w 读数多宽，x、y 按键从哪儿排起，step、row 隔多远，key、h 一个多大
+    const v = this.value, K = this.tall ? { w: 330, fit: 330, x: 372, y: 10, step: 106, row: 84, key: 99, h: 78 } : { w: 508, fit: 620, x: 556, y: 24, step: 114, row: 80, key: 106, h: 72 };
     [["HEX", 16, "十六进制"], ["DEC", 10, "十进制"], ["BIN", 2, "二进制"]].forEach(([s, b, name], i) => {
-      const Y = y + 24 + i * 132, on = this.base === b, over = this.hot(s, x + 22, Y, 508, 118, () => this.swap(b));
-      c.fillStyle = on ? "#4b3aa0" : over ? "#35297a" : "rgb(43 33 96 / .5)"; c.fillRect(x + 22, Y, 508, 118);
+      const Y = y + 24 + i * 132, on = this.base === b, over = this.hot(s, x + 22, Y, K.w, 118, () => this.swap(b));
+      c.fillStyle = on ? "#4b3aa0" : over ? "#35297a" : "rgb(43 33 96 / .5)"; c.fillRect(x + 22, Y, K.w, 118);
       if (on) { c.fillStyle = LILAC; c.fillRect(x + 22, Y, 8, 118); }
       this.text(c, s, x + 50, Y + 40, 40, on ? PALE : SOFT);
       this.text(c, name, x + 50, Y + 86, 27, SOFT);
       const n = (on ? this.sum || "0" : v.toString(b).toUpperCase());
-      this.text(c, n, x + 506, Y + 62, b === 2 ? Math.min(46, 620 / n.length) : 70, PALE, "right");
+      this.text(c, n, x + K.w - 2, Y + 62, Math.min(b === 2 ? 46 : 70, K.fit / n.length), PALE, "right");
     });
     const keys = ["A", "7", "8", "9", "B", "4", "5", "6", "C", "1", "2", "3", "D", "E", "F", "0"];
-    keys.forEach((k, i) => this.button(c, "k" + k, k, x + 556 + i % 4 * 114, y + 24 + Math.floor(i / 4) * 80, 106, 72, () => this.enter(k), { size: 44, off: parseInt(k, 16) >= this.base }));
-    this.button(c, "kx", "删", x + 556, y + 24 + 320, 220, 72, () => { this.sum = this.sum.slice(0, -1); }, { size: 38 });
-    this.button(c, "kc", "清空", x + 556 + 228, y + 24 + 320, 220, 72, () => { this.sum = ""; }, { size: 38 });
+    keys.forEach((k, i) => this.button(c, "k" + k, k, x + K.x + i % 4 * K.step, y + K.y + Math.floor(i / 4) * K.row, K.key, K.h, () => this.enter(k), { size: 44, off: parseInt(k, 16) >= this.base }));
+    const wide = K.step + K.key, low = y + K.y + 4 * K.row;
+    this.button(c, "kx", "删", x + K.x, low, wide, K.h, () => { this.sum = this.sum.slice(0, -1); }, { size: 38 });
+    this.button(c, "kc", "清空", x + K.x + 2 * K.step, low, wide, K.h, () => { this.sum = ""; }, { size: 38 });
   }
 }
