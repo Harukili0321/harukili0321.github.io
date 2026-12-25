@@ -99,7 +99,7 @@ const TAPS = {
     const s = this.pad.tap();
     if (s === "start") { this.stage.lean(boxes.pad, 3.4); this.sound.coin(); } else if (s) this.sound.jump();
   },
-  block() { this.sound.click(); this.open(520, () => this.deeds.picture("cat-bread")); },
+  block() { this.sound.click(); }, // 印着图的摆设（亚克力砖、照片、灯牌）只晃一下，不跳去图库
   clock() { const p = this.stage.props; p.mode = (p.mode + 1) % 3; p.tick(); this.sound.beep(880); },
   switch() { this.wantDark = 1 - this.wantDark; this.sound.snap(); },
   rack() { this.busy = this.stage.props.rush = 1; this.sound.data(); },
@@ -117,7 +117,7 @@ const TAPS = {
   nook() { this.flip("nook"); this.sound.snap(); },
   fairy() { this.bulbs.next(); this.sound.beep(1200, .05); },
   mug({ top }) { this.sound.beep(1900, .04); this.sparks.burst("puff", top, { n: 7, wait: .12, v: [0, .13, 0], wide: .03, size: .05, life: 1.8, colors: ["#e9dcff"], drag: .7, grow: 1.6, alpha: .42 }); },
-  photo({ n }) { this.sound.click(); this.open(420, () => this.deeds.picture(["gift-from-gemini", "cat-selfie", "dragon-selfie", "gift-from-gpt"][n])); },
+  photo() { this.sound.click(); },
   // 门边和地上
   aircon() {
     this.degrees = this.degrees > 18 ? this.degrees - 1 : 26;
@@ -143,21 +143,22 @@ const TAPS = {
   vacuum() { this.sound.beep(this.robot.toggle() ? 988 : 660, .12); },
   floor({ point }) { this.step(point); this.sound.pad(); },
   // 右墙
-  gift({ top }) { // 晃一晃，喷彩纸，拿出图里的那两份礼物
+  gift({ top }) { // 晃一晃，喷彩纸，拆出一张今日运势
+    const unfold = this.deeds.luck();   // 现在就去取，彩纸喷完正好摊开
     this.sound.rattle();
     this.later(this.calm ? 0 : 760, () => {
       this.sound.party();
       this.sparks.burst("paper", top, { n: 46, v: [-.25, .95, 0], wide: .62, size: .032, life: 2.4, colors: PARTY, fall: 1.15, drag: .9, spin: 7 });
       this.sparks.burst("star", top, { n: 8, v: [-.2, .7, 0], wide: .5, size: .04, life: 1.6, colors: GOLD, fall: .5, spin: 3 });
     });
-    this.open(this.calm ? 0 : 1250, () => this.deeds.picture(["gift-from-gemini", "gift-from-gpt"][this.gifts++ % 2]));
+    this.open(this.calm ? 0 : 1250, () => { const { opening } = this; unfold(() => opening === this.opening && this.onScreen("gift")); });
   },
   sign() { this.sound.beep(660, .1); this.flicker("sign"); this.open(480, () => this.deeds.gallery()); },
   figure({ point }) { this.sound.jump(); this.sparks.burst("star", point, { n: 7, v: [-.1, .12, 0], wide: .24, size: .036, life: 1.1, colors: PARTY, spin: 2 }); },
   hexes() { this.stage.recolor(); this.sound.chime(.9); },
   // 桌上和窗外
   ramen() { this.soup = 3; this.sound.slurp(); },
-  cat({ k }) { this.sound.click(); this.open(520, () => this.deeds.picture(k + "-selfie")); },
+  cat() { this.sound.click(); },
   bonsai({ b: [x, y, z] }) { // 花瓣飞起来，慢慢落回苔藓上。贴着玻璃罩的外面转，看上去就是在里面飞
     const r = [...Array(60)].map(() => [Math.random() * TAU, Math.random(), .6 + Math.random()]), path = (p, t, i) => {
       const [a, h, s] = r[i], lift = Math.min(1, t * 1.8) * Math.exp(-Math.max(0, t - .7) * .42), q = a + t * (s * 3.2 * lift + .2);
@@ -175,7 +176,7 @@ const TAPS = {
 };
 
 export class Toys {
-  /** deeds：点了以后要网页去做的事（放歌、换台、打开图……），由 main.js 给 */
+  /** deeds：点了以后要网页去做的事（放歌、换台、摊开运势……），由 main.js 给 */
   constructor(stage, sound, deeds) {
     Object.assign(this, { stage, sound, deeds });
     this.group = new THREE.Group();
@@ -189,7 +190,7 @@ export class Toys {
     this.hot = null; this.warm = 0;
     this.nextIdle = 9;
     this.degrees = 24;
-    this.shots = this.gifts = this.soup = this.breeze = this.busy = 0;
+    this.shots = this.soup = this.breeze = this.busy = 0;
     const { shared, player } = stage, add = (...m) => this.group.add(...m);
 
     this.sparks = new Sparks();
@@ -388,9 +389,11 @@ export class Toys {
     return true;
   }
   later(ms, f) { setTimeout(f, ms); }
-  /** 动作演完再打开图或频道。还没打开就点了别的，那就不打开了 */
+  /** 动作演完再打开图库、频道、运势。还没打开就点了别的，那就不打开了 */
   open(ms, f) { this.opening = setTimeout(f, ms); }
-  forget() { clearTimeout(this.opening); }
+  forget() { clearTimeout(this.opening); this.opening = 0; }
+  /** 一样东西这会儿在屏幕上的哪儿。已经转过身去了，就算在画面中间 */
+  onScreen(k) { const p = V3(...boxes[k]).project(this.stage.camera); return p.z < 1 ? [(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight] : [innerWidth / 2, innerHeight / 2]; }
 
   key(code) { const i = this.keys.index(code); if (i >= 0) this.keys.press(i, false); }
 

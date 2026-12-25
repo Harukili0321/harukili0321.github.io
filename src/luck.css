@@ -1,0 +1,74 @@
+/* 礼物盒里的今日运势（luck.js）：左边一块底色站着角色，右边一块写字，斜边和按钮一个角度。
+   --k 是一格多少像素，整张卡跟着窗口一起放大缩小；--x --y 是从卡片中间到礼物盒有多远 */
+#luck { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; overflow: hidden; color: var(--ink); font: 400 calc(27 * var(--k)) / 1 var(--display); --k: min(100vw / 1180, 100vh / 690, 1.35px); --l: calc(75 * var(--k)); }
+#luck::before { content: ""; position: absolute; inset: 0; background: rgb(5 5 14 / .66); opacity: 0; transition: opacity .3s; }
+#luck.on::before { opacity: 1; }
+.lucky :is(header, #tools, main) { opacity: 0; pointer-events: none; }
+#luck.off { pointer-events: none; }
+#luck.off::before { opacity: 0; }
+
+#luck article { position: relative; width: calc(1080 * var(--k)); height: calc(440 * var(--k)); margin-top: calc(46 * var(--k)); opacity: 0; transform: translate(var(--x), var(--y)) rotate(-16deg) scale(.04); }
+#luck.on article { opacity: 1; transform: none; transition: transform .5s cubic-bezier(.2, 1.1, .4, 1), opacity .08s; }
+#luck.off article { opacity: 0; transform: translate(var(--x), var(--y)) rotate(12deg) scale(.04); transition: transform .3s cubic-bezier(.5, 0, .85, .4), opacity .1s .2s; }
+
+/* 角色从底色块上沿探出头来，右边压在写字的那块下面。自拍那几张（tall）伸出去的手臂在图边上是切断的，下半截照着斜边裁，看不出切口 */
+#luck figure { position: absolute; left: 0; top: 0; width: calc(490 * var(--k)); height: 100%; margin: 0; clip-path: polygon(-20% -40%, 130% -40%, 130% 100%, -20% 100%); }
+#luck .tall { clip-path: polygon(-20% -40%, 130% -40%, 130% 100%, 0 100%, calc(var(--l) * .42) 58%, -20% 58%); }
+#luck figure svg { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--tone); fill: rgb(255 255 255 / .5); clip-path: polygon(var(--l) 0, 100% 0, calc(100% - var(--l)) 100%, 0 100%); }
+#luck img { position: absolute; left: calc(32 * var(--k)); bottom: 0; height: calc(474 * var(--k)); width: auto; transform: translateY(16%); opacity: 0; }
+#luck .tall img { left: calc(-3 * var(--k)); bottom: calc(-170 * var(--k)); height: calc(698 * var(--k)); }
+#luck.on img { transform: none; opacity: 1; transition: transform .5s cubic-bezier(.2, 1.5, .4, 1) .2s, opacity .12s .2s; }
+
+#luck section { position: absolute; left: calc(423 * var(--k)); right: 0; top: 0; bottom: 0; padding: calc(38 * var(--k)) calc(40 * var(--k)) 0 calc(38 * var(--k)); background: var(--pale); clip-path: polygon(var(--l) 0, 100% 0, calc(100% - var(--l)) 100%, 0 100%); }
+#luck section > i { float: left; width: var(--l); height: calc(402 * var(--k)); shape-outside: polygon(0 0, 100% 0, 0 100%); } /* 每行字的开头跟着斜边走 */
+/* 右边的星星里写着人品 */
+#luck .rp { position: absolute; right: calc(-30 * var(--k)); top: calc(-26 * var(--k)); width: calc(300 * var(--k)); height: calc(300 * var(--k)); display: grid; place-content: center; justify-items: center; color: var(--on); font-size: calc(28 * var(--k)); }
+#luck .rp svg { position: absolute; inset: 0; fill: var(--tone); transform: rotate(-80deg) scale(.3); }
+#luck.on .rp svg { transform: none; transition: transform .7s cubic-bezier(.2, 1.2, .4, 1) .16s; }
+#luck .rp span { position: relative; }
+#luck .rp .n { font-size: 3.3em; line-height: .92; }
+#luck .rp.full .n { font-size: 2.6em; line-height: 1.1; }
+#luck h2 { position: relative; font-size: calc(33 * var(--k)); }
+#luck time { margin-left: .5em; font-size: calc(25 * var(--k)); color: #5b4d8c; }
+#luck strong { position: relative; display: block; margin: calc(12 * var(--k)) 0 calc(14 * var(--k)); font-weight: 400; font-size: calc(168 * var(--k)); line-height: .96; transform: scale(1.7) rotate(-5deg); transform-origin: 30% 50%; opacity: 0; }
+#luck.on strong { transform: none; opacity: 1; transition: transform .26s cubic-bezier(.3, 1.3, .5, 1) .34s, opacity .08s .34s; }
+#luck p { position: relative; margin-bottom: calc(22 * var(--k)); font-size: calc(32 * var(--k)); line-height: 1.3; opacity: 0; transform: translateX(calc(22 * var(--k))); }
+#luck p span { display: inline-block; }
+#luck.on p { opacity: 1; transform: none; transition: opacity .2s .46s, transform .3s cubic-bezier(.2, .9, .3, 1) .46s; }
+#luck .do { --in: calc(58 * var(--k)); margin-bottom: calc(6 * var(--k)); font-size: calc(27 * var(--k)); line-height: calc(40 * var(--k)); }
+#luck.on .do { transition-delay: .54s; }
+#luck.on .not { transition-delay: .60s; }
+#luck .do i { display: inline-block; max-width: calc(100% - var(--in) - var(--l)); vertical-align: top; font-style: normal; }
+#luck .do span { margin-right: .35em; }
+#luck b { display: inline-block; width: calc(var(--in) - 12 * var(--k)); margin-right: calc(12 * var(--k)); line-height: calc(34 * var(--k)); text-align: center; font-weight: 400; background: var(--tone); color: var(--on); clip-path: polygon(calc(6 * var(--k)) 0, 100% 0, calc(100% - 6 * var(--k)) 100%, 0 100%); }
+#luck .not b { background: var(--ink); color: var(--pale); }
+#luck .go { position: absolute; right: calc(76 * var(--k)); bottom: calc(-28 * var(--k)); width: calc(170 * var(--k)); height: calc(58 * var(--k)); padding: 0; font-size: calc(29 * var(--k)); --lean: calc(10 * var(--k)); }
+#luck .go:not(:hover, :active) { background: var(--panel); color: var(--pale); }
+
+/* 图库里没有能配的图了：只留写字的那块 */
+#luck.bare figure { display: none; }
+#luck.bare section { left: calc(210 * var(--k)); right: calc(210 * var(--k)); }
+#luck.bare .go { right: calc(286 * var(--k)); }
+
+@media (max-aspect-ratio: 1/1) { /* 竖屏：上面是角色，下面写字 */
+  #luck { --k: min(100vw / 390, 100vh / 760, 1.7px); --l: calc(20 * var(--k)); font-size: calc(23 * var(--k)); }
+  #luck article { width: calc(362 * var(--k)); height: calc(600 * var(--k)); margin-top: calc(24 * var(--k)); }
+  #luck figure { width: 100%; height: calc(258 * var(--k)); clip-path: polygon(-20% -40%, 100% -40%, 100% 0, calc(100% - var(--l)) 100%, -20% 100%); }
+  #luck .tall { clip-path: polygon(-20% -40%, 100% -40%, 100% 0, calc(100% - var(--l)) 100%, 0 100%, calc(var(--l) * .3) 70%, -20% 70%); }
+  #luck img { left: auto; right: calc(-2 * var(--k)); height: calc(322 * var(--k)); }
+  #luck .tall img { bottom: calc(-205 * var(--k)); height: calc(558 * var(--k)); }
+  #luck section { left: 0; top: calc(250 * var(--k)); padding: calc(24 * var(--k)) calc(26 * var(--k)) 0 calc(20 * var(--k)); }
+  #luck section > i { height: calc(326 * var(--k)); }
+  #luck .rp { right: calc(-42 * var(--k)); top: calc(3 * var(--k)); width: calc(176 * var(--k)); height: calc(176 * var(--k)); font-size: calc(17 * var(--k)); }
+  #luck h2 { font-size: calc(26 * var(--k)); }
+  #luck time { font-size: calc(21 * var(--k)); }
+  #luck strong { margin: calc(8 * var(--k)) 0 calc(10 * var(--k)); font-size: calc(108 * var(--k)); }
+  #luck p { margin-bottom: calc(15 * var(--k)); font-size: calc(25 * var(--k)); }
+  #luck .do { --in: calc(48 * var(--k)); margin-bottom: calc(4 * var(--k)); font-size: calc(23 * var(--k)); line-height: calc(34 * var(--k)); }
+  #luck b { line-height: calc(29 * var(--k)); }
+  #luck .go { right: calc(34 * var(--k)); width: calc(140 * var(--k)); height: calc(54 * var(--k)); font-size: calc(26 * var(--k)); }
+  #luck.bare section { left: 0; right: 0; }
+  #luck.bare .go { right: calc(34 * var(--k)); }
+}
+
+@media (prefers-reduced-motion: reduce) { #luck, #luck * { transition-delay: 0s !important; } }

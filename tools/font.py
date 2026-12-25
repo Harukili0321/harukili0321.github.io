@@ -4,6 +4,7 @@
 输出: src/fonts.css，和 public/fonts/ 里的
     display.woff2         得意黑：页面上用到的字。一打开就下载，所以要小
     display-books.woff2   得意黑：书名和作者。鼠标指到书架才会下
+    display-luck.woff2    得意黑：今日运势（src/luck.js）里才有的字。拆礼物盒的时候下；书架上的书名也会用到其中一些
     display-dark.woff2    得意黑：停电解谜（src/blackout*.js）里才有的字。门锁连着按了几下才下
     display-full.woff2    得意黑全字库：写了新字又没重跑时，浏览器自动来这里取，不会缺字，只是多下载 1 MB
     song.woff2            思源宋体：书脊和封面上的字
@@ -75,8 +76,8 @@ def css(family, out, r):
     return f'@font-face {{ font-family: "{family}"; src: url("/fonts/{out}") format("woff2"); font-display: swap; unicode-range: {span}; }}'
 
 
-DARK = sorted((ROOT / "src").glob("blackout*.js"))
-pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(p for p in (ROOT / "src").rglob("*.js") if p not in DARK), *(ROOT / f"src/{n}.json" for n in ("channels", "projects", "captions", "songs"))]
+DARK, LUCK = sorted((ROOT / "src").glob("blackout*.js")), [ROOT / "src/luck.js"]
+pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(p for p in (ROOT / "src").rglob("*.js") if p not in DARK + LUCK), *(ROOT / f"src/{n}.json" for n in ("channels", "projects", "captions", "songs"))]
 read = lambda pages: "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
 shown = lambda c: c.isprintable() or c == "\u3000"  # noqa: E731  全角空格也得算：isprintable 不认它，漏掉的话浏览器会为了一个空格去下全字库
 used = {ord(c) for c in read(pages) if shown(c)} | set(range(0x20, 0x7F))
@@ -93,12 +94,13 @@ names = code("".join(need.values()))
 
 rules = []
 page = make("display", "HK Display", "display.woff2", used)
-books = make("display", "HK Display", "display-books.woff2", names - page)
-books -= page
-dark = make("display", "HK Display", "display-dark.woff2", {ord(c) for c in read(DARK) if shown(c)} - page - books)
+luck = make("display", "HK Display", "display-luck.woff2", {ord(c) for c in read(LUCK) if shown(c)} - page) - page   # 排在书名前面：这份小，看书架时多下它，比抽签时去下书名那份划算
+books = make("display", "HK Display", "display-books.woff2", names - page - luck) - page - luck
+dark = make("display", "HK Display", "display-dark.woff2", {ord(c) for c in read(DARK) if shown(c)} - page - luck - books)
 make("display", "HK Display", "display-full.woff2", None)
-gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *spans(page | books | dark)], [*spans(page | books | dark), [0x110000, 0]]) if b - a > 1]
-rules += [css("HK Display", "display.woff2", spans(page)), css("HK Display", "display-books.woff2", spans(books)), css("HK Display", "display-dark.woff2", spans(dark)), css("HK Display", "display-full.woff2", gaps)]
+have = spans(page | luck | books | dark)
+gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *have], [*have, [0x110000, 0]]) if b - a > 1]
+rules += [css("HK Display", f"display{n}.woff2", r) for n, r in (("", spans(page)), ("-luck", spans(luck)), ("-books", spans(books)), ("-dark", spans(dark)), ("-full", gaps))]
 song = make("song", "HK Song", "song.woff2", code(need["song"]) | set(range(0x20, 0x7F)))
 more = make("song", "HK Song", "song-notes.woff2", code(notes) - song) - song
 rules += [css("HK Song", "song.woff2", spans(song)), css("HK Song", "song-notes.woff2", spans(more))]

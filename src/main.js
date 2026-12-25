@@ -193,7 +193,7 @@ player.onchange = () => {
     b.setAttribute("aria-label", player.playing ? "暂停" : "播放");
     b.lastElementChild.textContent = player.song.title;
   }
-  if (now === MUSIC && !root.classList.contains("tuning")) { paint(); if (!shown && !reading && !page) history.replaceState(null, "", address()); }
+  if (now === MUSIC && !root.classList.contains("tuning")) { paint(); if (!shown && !reading && !page && !slip) history.replaceState(null, "", address()); }
   if (stage) stage.monitor.dirty = true;
   dispatchEvent(new Event("music"));
 };
@@ -358,7 +358,29 @@ $("read-next").addEventListener("click", () => turn(1));
 $("read-flip").addEventListener("click", flip);
 $("read-close").addEventListener("click", () => shut());
 
+// ---- 今日运势：礼物盒里拆出来的一张签（luck.js）。点哪儿都能收起，后退键也行
+let slip = null, folding = false; // slip：摊开着的时候，是把它收走的函数
+function unfold({ bad, open }, at) {
+  slip = open(at, fold);
+  history.pushState({ luck: true }, "", location.href);
+  root.classList.add("lucky");
+  shell(true);
+  sound.slide();
+  setTimeout(() => (bad ? sound.buzz() : sound.chime(1.2)), calm ? 0 : 340);
+}
+function fold() { if (slip && !folding) { folding = true; history.back(); } } // 和按后退键走同一条路，真正收走在 route 里
+function folded() {
+  slip();
+  slip = null;
+  folding = false;
+  root.classList.remove("lucky");
+  shell(false);
+  sound.click();
+  if (now === MUSIC) history.replaceState(null, "", address()); // 摊开的时候可能换过歌
+}
+
 function route() { // 前进、后退、手改地址
+  if (slip) { folded(); return; }
   if (!/^\/(index\.html)?$/.test(location.pathname)) { open(location.pathname + location.search, false); return; }
   if (typeof history.state?.page === "string") { open(history.state.page, false); return; }
   if (game && !reading) { game.fold(); history.replaceState(history.state, "", address()); return; }   // 停电的时候：后退只会收起展开的纸，哪儿也不去
@@ -389,6 +411,10 @@ addEventListener("keydown", e => {
     else if (e.key === "ArrowRight") step(1);
     else if (e.key === "ArrowLeft") step(-1);
     return;
+  }
+  if (slip) {
+    if (e.key === "Escape") fold();
+    if (!/^[-_=+m]$/i.test(e.key)) return; // 音量照旧
   }
   if (reading) {
     if (e.key === "Escape") { if (stage.zoomed) stage.unzoom(); else shut(); }
@@ -600,15 +626,18 @@ function wire(canvas) {
 }
 
 // ---- 摆设点了以后要网页做的事。有的要等动作演完，轮到时要是已经在看别的，就算了
-const free = () => !game && !shown && !reading && !page && !root.classList.contains("listing");
+const free = () => !game && !shown && !reading && !page && !slip && !root.classList.contains("listing");
 let fading;
 const deeds = {
   /** 点音箱、耳机只会开始放歌，不会把正在放的停掉；平板上画着暂停键，点了才停 */
   music(pause) { if (!player.songs.length) return; if (pause) player.toggle(); else if (!player.playing) player.play(); },
   project(id) { const n = projects.findIndex(p => p.id === id); if (n >= 0 && free()) { choose(n); tune(PROJECTS); } },
   gallery() { if (free()) show(stage.facing()); },
-  /** 按文件名（不带后缀）打开一张图；图已经删掉了就从第一张看起 */
-  picture(name) { if (free()) show(Math.max(0, pictures.findIndex(p => p.file.replace(/\.\w+$/, "") === name))); },
+  /** 礼物盒里的今日运势。叫的时候就去取，返回的函数过会儿再叫，才真的摊开：at 去问礼物盒这会儿在屏幕上的哪儿，要是已经在点别的了就说不用 */
+  luck() {
+    const load = import("./luck.js").then(m => m.draw(pictures));
+    return at => load.then(s => { const p = free() && at(); if (p) unfold(s, p); }).catch(e => console.warn(e));
+  },
   /** 门锁连着按了五下：锁马上变红，代码和图取来了就停电。get 去取 blackout.js；go 是 false 时只先取，不停电 */
   async blackout(get, go) {
     if (!free() || !stage.shelf) return;
