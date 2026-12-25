@@ -202,7 +202,7 @@ async function greet() {
 }
 
 // ---- 投影图库：在房间里直接看，不跳页面
-let shown = false, pushed = false, shot = -1;
+let shown = false, pushed = false, shot = -1, winding;
 const spot = i => "#gallery/" + encodeURIComponent(pictures[i].id), link = p => ORIGIN + p.url;
 
 function label(i) {
@@ -212,6 +212,8 @@ function label(i) {
   $("show-down").download = p.file;
   for (const b of document.querySelectorAll(".copied")) b.classList.remove("copied");
   if (shown) history.replaceState(history.state, "", spot(i));
+  clearTimeout(winding);
+  winding = setTimeout(() => stage.monitor.seek(i), stage.gallery.e < 1 ? 900 : 300); // 等人转过去、翻页停下来再换胶片，这时看不到显示器
   measure(); // 图名长短不同，操作条高度会变
 }
 
@@ -234,6 +236,7 @@ function show(i, push = true) {
 function hide(sync = true) {
   if (!shown) return;
   shown = false;
+  clearTimeout(winding);
   root.classList.remove("showing");
   $("show").inert = true;
   zone(stage.zone);

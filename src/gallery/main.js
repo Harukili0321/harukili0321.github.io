@@ -30,7 +30,6 @@ let current = -1;
 let loadToken = 0;
 let viewerOpened = false;
 let pushedHistory = false;
-let triggerEl = null;
 
 // 每回访问只播放一次开机动效
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -219,14 +218,14 @@ function showItem(index) {
   }
 }
 
-function openViewer(index, { push = false, trigger = null } = {}) {
+function openViewer(index, { push = false } = {}) {
   if (!items.length || index < 0 || index >= items.length) return;
   viewerOpened = true;
-  triggerEl = trigger || document.activeElement;
   showItem(index);
 
   const item = items[current];
   if (push) {
+    history.scrollRestoration = "manual"; // 退出时停在哪儿由 reveal 决定，浏览器别再滚回点开时的位置
     history.pushState({ viewer: item.id }, "", hashFor(item));
     pushedHistory = true;
   }
@@ -269,12 +268,16 @@ function closeViewer({ syncHistory = true } = {}) {
     }
   }
 
-  let target = triggerEl;
-  if ((!target || !document.contains(target) || target === document.body) && closedItem) {
-    target = grid.querySelector(`[data-open="${CSS.escape(closedItem.id)}"]`);
-  }
-  triggerEl = null;
-  target?.focus({ preventScroll: true });
+  reveal(closedItem);
+}
+
+/** 网格停到最后看的那张；它露着一半以上就不动 */
+function reveal(item) {
+  const link = item && grid.querySelector(`[data-open="${CSS.escape(item.id)}"]`);
+  if (!link) return;
+  link.focus({ preventScroll: true });
+  const { top, bottom } = link.getBoundingClientRect();
+  if (top + bottom < 0 || top + bottom > innerHeight * 2) link.scrollIntoView({ block: "center" });
 }
 
 // ---- 网格点击与复制
@@ -294,7 +297,7 @@ grid.addEventListener("click", e => {
   const idx = indexById.get(link.dataset.open);
   if (idx === undefined) return;
   e.preventDefault();
-  openViewer(idx, { push: true, trigger: link });
+  openViewer(idx, { push: true });
 });
 
 // ---- 查看器按钮与键盘
@@ -362,6 +365,7 @@ function syncFromHash() {
 }
 
 addEventListener("popstate", syncFromHash);
+addEventListener("pagehide", () => { history.scrollRestoration = "auto"; }); // 刷新、从别的页面回来，照旧回到原处
 addEventListener("hashchange", syncFromHash);
 
 // ---- 回到房间：从房间直达且未打开过大图时优先 history.back()
