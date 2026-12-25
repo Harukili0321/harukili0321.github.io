@@ -1,8 +1,9 @@
-// 把图片、歌、网页放上网站：清掉隐私信息、起名、找封面、录预告、提交、推送，直链放进剪贴板。
+// 把图片、歌、网页和网址放上网站：清附加信息、起名、选分组、录预告，发布后把链接放进剪贴板。
 //
-//   node tools/add.mjs 文件...      弹出一个小页面，看着缩略图起名字，点发布。传完页面自己关掉，网站更新好了弹一条系统通知
+//   node tools/add.mjs 文件或网址...  弹出小页面，起名字、选分组，再点发布。网站更新好了会弹通知
 //   --yes      不弹页面，直接发布    --names "名字1|名字2"  按顺序起名，歌写成“歌名/歌手”，空着就用默认的
-//   --no-push  只放进仓库，不提交也不发布
+//   --to 小游戏  给这次的网页和网址选分组，也可以写分组代号
+//   --no-push  只放进仓库，不提交也不发布；设置 ADD_NO_OPEN=1 时打印小页面地址
 //   --menu on  在资源管理器右键“发送到”里加一项（--menu off 去掉）
 import { execFile, execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -15,7 +16,7 @@ import { find } from "./covers.js";
 import { helper } from "./cutout.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), SITE = "https://harukili0321.github.io";
-const args = process.argv.slice(2), flag = n => args.includes(n), windows = process.platform === "win32", quiet = flag("--yes") || flag("--no-push");
+const args = process.argv.slice(2), flag = n => args.includes(n), windows = process.platform === "win32", local = flag("--no-push"), quiet = flag("--yes") || (local && !process.env.ADD_NO_OPEN);
 const IMAGE = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]), AUDIO = new Set([".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma", ".aif", ".aiff"]);
 class Stop extends Error {}
 const stop = m => { throw new Stop(m); }, rest = ms => new Promise(r => setTimeout(r, ms));
@@ -30,11 +31,13 @@ const taken = new Set();
 function naming(base, prefix) {
   const slug = base.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60), cjk = /[\u3400-\u9fff\u3040-\u30ff]/.test(base);
   const auto = /^(微信图片|微信截图|屏幕截图|截图|截屏|QQ图片|QQ截图|图片|新建)/.test(base);
-  return { slug: cjk || slug.length < 2 ? `${prefix}-${stamp()}` : slug, title: cjk && !auto ? base.replace(/[_\s]+/g, " ").trim().slice(0, 40) : "" };
+  const stamped = cjk || slug.length < 2;
+  return { slug: stamped ? `${prefix}-${stamp()}` : slug, stamped, title: cjk && !auto ? base.replace(/[_\s]+/g, " ").trim().slice(0, 40) : "" };
 }
 /** 找一个没人用的名字。不同后缀也算重名，因为封面、预告都跟着主名走 */
 function vacant(dir, slug, ext) {
-  const names = d => (fs.existsSync(at(d)) ? fs.readdirSync(at(d)) : []).map(f => (ext ? path.parse(f).name : f)), used = new Set([...names(dir), ...(dir === "public/img" ? names("public/holo") : [])]); // 图片和抠好的图同名
+  const works = dir === "public/works", names = (d, stems = !!ext) => (fs.existsSync(at(d)) ? fs.readdirSync(at(d)) : []).map(f => stems ? path.parse(f).name : f);
+  const used = new Set([...names(dir), ...(dir === "public/img" ? names("public/holo") : []), ...(works ? [...projects().flatMap(g => g.items.map(p => p.id)), ...names("public/clips", true)] : [])].map(n => works ? n.toLowerCase() : n));
   let base = slug;
   for (let n = 2; taken.has(dir + base) || used.has(base); n++) base = `${slug}-${n}`;
   taken.add(dir + base);
@@ -190,7 +193,18 @@ async function addSong(p) {
   return [...new Set([...paths, "src/songs.json", ...[p.name, p.id + ".webp"].map(f => `public/music/${f}`).filter(f => fs.existsSync(at(f)))])]; // 上次没传成功的也带上，没改动的 git 自己会略过
 }
 
-// ---- 网页：整个放进 works，录一段预告，加一个频道
+// ---- 网页和网址：录一段预告，放进项目分组
+let groups;
+function projects() {
+  try { return groups ??= JSON.parse(fs.readFileSync(at("src/projects.json"), "utf8")); } catch { stop("读不了 src/projects.json。"); }
+}
+const WEB = /^https?:\/\//i, GAME = /游戏|遊戲|拼[图圖]|消消[乐樂]|棋|迷[宫宮]|\b(?:games?|puzzles?|play|maze|tetris|sudoku|arcade|solitaire|match-3)\b/i;
+const shortTitle = full => full.split(/\s*[|｜·–—:：_]\s*|\s+-\s+/)[0].slice(0, 16);
+const htmlTitle = html => (html.match(/<title\b[^>]*>([^<]*)/i)?.[1] ?? "").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "’").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+const tidy = href => { const u = new URL(href, SITE); return u.host.replace(/^www\./, "") + u.pathname.replace(/(\.git)?\/*$/, "") + u.search + u.hash; }; // 同一个地址的几种写法算一样
+const projectGroup = href => projects().find(g => g.items.some(p => tidy(p.href) === tidy(href)));
+const groupId = id => (projects().find(g => g.id === id) ?? projects()[0]).id; // 那一栏改了代号或者删了，就放第一栏
+
 const SECRET = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AIza[A-Za-z0-9_-]{30,}|AKIA[A-Z0-9]{16}|xox[abp]-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 
 function walk(dir, base = dir, out = []) {
@@ -211,20 +225,44 @@ async function planPage(input) {
     if (/\.(html?|m?js|css|json|txt|md|ya?ml|toml)$/i.test(f) && SECRET.test(fs.readFileSync(path.join(from, f), "utf8"))) stop(`${f} 里像是写着密钥或私钥。网站是公开的，先把它拿掉再发。`);
   }
   const warn = !dir && /(?:src|href)\s*=\s*["'](?!https?:|data:|#|\/\/|mailto:|javascript:|blob:)[^"']+\.(?:js|css|png|jpe?g|webp|mp4|json)/i.test(html) ? "这个网页还引用了旁边的文件，只发它一个可能打不开，最好发整个文件夹。" : "";
-  const full = (html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "’").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim() || path.basename(input, dir ? "" : path.extname(input));
-  const { slug } = naming(path.basename(input, dir ? "" : path.extname(input)), "page"), left = at("public/works", slug, "index.html"); // 上次放进来却没提交的同一个网页，接着用那个名字
-  const id = fs.existsSync(left) && fs.readFileSync(left, "utf8") === html && !(await git("ls-files", "--", `public/works/${slug}`)).trim() ? slug : vacant("public/works", slug, "");
-  return { kind: "page", from, files, index, id, warn, title: full.split(/\s*[|｜·–—:：_]\s*|\s+-\s+/)[0].slice(0, 16), url: `${SITE}/works/${id}/` };
+  const base = path.basename(input, dir ? "" : path.extname(input)), full = htmlTitle(html) || base, { slug, stamped } = naming(base, "page");
+  const family = new RegExp(`^(?:${stamped ? "page-\\d{8}-\\d{6}" : slug})(?:-\\d+)?$`); // 中文文件名用时间当代号，重发时按内容找回
+  const matches = id => { const f = at("public/works", id, "index.html"); return fs.existsSync(f) && fs.readFileSync(f, "utf8") === html; };
+  const old = projects().flatMap(g => g.items).find(p => p.href === `works/${p.id}/` && family.test(p.id) && matches(p.id));
+  const retry = !old && !projects().some(g => g.items.some(p => p.id === slug)) && matches(slug) && !(await git("ls-files", "--", `public/works/${slug}`)).trim();
+  const id = old?.id ?? (retry ? slug : vacant("public/works", slug, "")), href = `works/${id}/`;
+  return { kind: "page", from, files, index, id, href, warn, title: old?.title ?? shortTitle(full), group: old && projectGroup(href).id, game: GAME.test(`${base} ${full}`.replace(/_/g, " ")), url: `${SITE}/${href}` };
+}
+
+async function planLink(address, plans) {
+  let live;
+  try { if (WEB.test(address)) live = new URL(address); } catch { /* 地址写坏了 */ }
+  if (!live) stop("网址要以 http:// 或 https:// 开头。");
+  const own = live.origin === SITE, href = own ? (live.pathname.slice(1) || "./") + live.search + live.hash : live.href;
+  const same = p => tidy(p.href) === tidy(href), old = projectGroup(href)?.items.find(same) ?? plans.find(p => p.kind === "link" && same(p));
+  if (old) return { kind: "link", id: old.id, href: old.href, live: live.href, title: old.title, group: projectGroup(href)?.id ?? old.group, url: `${SITE}/#projects/${old.id}` }; // 发过的：名字、栏先用原来的
+  const seen = await browse(live.href, async send => JSON.parse((await send("Runtime.evaluate", { expression: "JSON.stringify([document.title, performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0])", returnByValue: true })).result.value))
+    .catch(e => stop(`${live.href} 打不开：${e.message}`)) || await fetch(live, { signal: AbortSignal.timeout(10000) }).then(async r => [htmlTitle(await r.text()), r.status]).catch(() => stop(`${live.href} 打不开。`)); // 没有浏览器就直接去取
+  if (seen[1] >= 400) stop(`${live.href} 打不开，网站回了 ${seen[1]}。`);
+  const github = live.hostname === "github.com" && live.pathname.match(/^\/([^/]+)\/([^/]+)/); // GitHub 的标题都以 GitHub 开头，用仓库名
+  const title = github?.[2].replace(/\.git$/, "") || shortTitle(seen[0].replace(/\s+/g, " ").trim()) || live.hostname, id = vacant("public/works", naming(title, "link").slug, "");
+  return { kind: "link", id, href, live: live.href, title, group: groupId(own || /^harukili0321$/i.test(github?.[1]) ? "mine" : "picks"), url: `${SITE}/#projects/${id}` };
+}
+
+function shortcut(file) {
+  const buf = fs.readFileSync(file), s = buf.toString(buf[0] === 0xff && buf[1] === 0xfe ? "utf16le" : "utf8");
+  const address = s.match(/^\s*URL[ \t]*=(.+)$/im)?.[1].trim();
+  if (!address) stop(`${path.basename(file)} 里找不到网址。`);
+  return address;
 }
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".woff2": "font/woff2", ".wasm": "application/wasm" };
 
-/** 打开网页，慢慢滚到下面再回来，录成 21:9 的预告；没有 Chrome 时返回 false，没有 ffmpeg 就只有封面 */
-async function record(id) {
+async function browse(address, visit) {
   const chrome = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find(f => fs.existsSync(f));
   if (!chrome) return false;
   const pub = at("public"), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clip-"));
-  const server = http.createServer((q, s) => {
+  const live = WEB.test(address), server = live ? null : http.createServer((q, s) => {
     let f = path.join(pub, decodeURIComponent(new URL(q.url, "http://x").pathname));
     if (!f.startsWith(pub)) { s.writeHead(403).end(); return; }
     if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");
@@ -232,7 +270,7 @@ async function record(id) {
     s.writeHead(200, { "content-type": TYPES[path.extname(f).toLowerCase()] ?? "application/octet-stream" });
     fs.createReadStream(f).pipe(s);
   });
-  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  if (server) await new Promise(r => server.listen(0, "127.0.0.1", r));
   const child = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${path.join(tmp, "profile")}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", "--ignore-gpu-blocklist", ...(windows ? ["--use-angle=d3d11"] : []), "--window-size=1280,540", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   let ws;
   try {
@@ -240,58 +278,93 @@ async function record(id) {
     const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === "page");
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise(r => { ws.onopen = r; });
-    let n = 0;
-    const pending = new Map(), frames = [];
+    let n = 0, loaded, frame;
+    const pending = new Map();
     const send = (method, params = {}) => new Promise(r => { pending.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
       if (m.id) { pending.get(m.id)?.(m.result); pending.delete(m.id); return; }
-      if (m.method !== "Page.screencastFrame") return;
-      const f = path.join(tmp, `${frames.length}.jpg`);
-      fs.writeFileSync(f, Buffer.from(m.params.data, "base64"));
-      frames.push([f, m.params.metadata.timestamp]);
-      send("Page.screencastFrameAck", { sessionId: m.params.sessionId });
+      if (m.method === "Page.loadEventFired") loaded?.();
+      if (m.method === "Page.screencastFrame") frame?.(m.params);
     };
     await send("Page.enable");
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 540, deviceScaleFactor: 1.5, mobile: false });
-    await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/works/${id}/` });
-    await rest(3500);
+    if (live) {
+      const load = new Promise(r => { loaded = r; }), limit = rest(15000);
+      const nav = await Promise.race([send("Page.navigate", { url: address }), limit]);
+      if (!nav || nav.errorText) throw new Error(nav?.errorText || "网页打开超时");
+      await Promise.race([load.then(() => rest(1200)), limit]);
+    } else {
+      await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/${address}` });
+      await rest(3500);
+    }
+    return await visit(send, tmp, f => { frame = f; });
+  } finally {
+    ws?.close();
+    child.kill();
+    server?.close();
+    await rest(400);
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** 在网页里跑：上面有没有写着公网 IP。那多半就是这台电脑的，录下来就公开了。内网的和文档里举例用的不算 */
+const exposed = () => {
+  const text = [document.body?.innerText, ...[...document.querySelectorAll("input, textarea")].map(e => e.value)].join("\n");
+  const real = ([a, b, c, d]) => Math.max(a, b, c, d) < 256 && a > 0 && a < 224 && a !== 10 && a !== 127 && !(a === 192 && (b === 168 || b === 0)) && !(a === 172 && b > 15 && b < 32) && !(a === 169 && b === 254) && !(a === 100 && b > 63 && b < 128) && !(a === 198 && [18, 19, 51].includes(b)) && !(a === 203 && b === 0 && c === 113);
+  return (text.match(/(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.]*\d)/g) ?? []).some(s => real(s.split(".").map(Number))) || (text.match(/(?<![\w:])[23][0-9a-f]{3}:(?:[0-9a-f]{0,4}:){2,6}[0-9a-f]{0,4}(?![\w:])/gi) ?? []).some(s => !/^2001:0?db8:/i.test(s));
+};
+
+/** 慢慢滚到下面再回来，录成 21:9 的预告；没有 ffmpeg 就只有封面。返回没录成的原因，录成了是空的 */
+async function record(id, address) {
+  return browse(address, async (send, tmp, onFrame) => {
+    const frames = [];
+    onFrame(({ data, metadata, sessionId }) => {
+      const f = path.join(tmp, `${frames.length}.jpg`);
+      fs.writeFileSync(f, Buffer.from(data, "base64"));
+      frames.push([f, metadata.timestamp]);
+      send("Page.screencastFrameAck", { sessionId });
+    });
     await send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: 1920, maxHeight: 810 });
     await send("Runtime.evaluate", { awaitPromise: true, expression: `new Promise(done => {
       const el = document.scrollingElement, far = Math.min(1500, el.scrollHeight - innerHeight), T = 9000, t0 = performance.now();
       const step = () => { const k = Math.min(1, (performance.now() - t0) / T), s = (1 - Math.cos(k * 2 * Math.PI)) / 2; if (far > 40) el.scrollTo(0, far * s); k < 1 ? requestAnimationFrame(step) : done(); };
       step(); })` });
     await send("Page.stopScreencast");
-    if (!frames.length) return false;
+    if (!frames.length) return "浏览器没给画面";
+    if ((await send("Runtime.evaluate", { expression: `(${exposed})()`, returnByValue: true }))?.result?.value !== false) return "网页上写着公网 IP，多半是这台电脑的，录下来就公开了";
+    fs.mkdirSync(at("public/clips"), { recursive: true });
     const { default: sharp } = await import("sharp"), out = at("public/clips", id);
     await sharp(frames[Math.floor(frames.length * .3)][0]).resize(1280, 540, { fit: "cover" }).webp({ quality: 80 }).toFile(out + ".webp");
     const end = frames[0][1] + 9, name = f => `file '${f.replace(/\\/g, "/")}'\n`;
     fs.writeFileSync(path.join(tmp, "list.txt"), frames.map(([f, t], i) => `${name(f)}duration ${Math.max(.001, (frames[i + 1]?.[1] ?? Math.max(end, t + .04)) - t).toFixed(4)}\n`).join("") + name(frames.at(-1)[0]));
     for (const crf of [24, 29, 34]) {
-      try { await run("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", path.join(tmp, "list.txt"), "-vf", "fps=30,scale=1280:540:flags=lanczos,format=yuv420p", "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", String(crf), "-movflags", "+faststart", "-an", out + ".mp4"]); } catch { return true; }
+      try { await run("ffmpeg", ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", path.join(tmp, "list.txt"), "-vf", "fps=30,scale=1280:540:flags=lanczos,format=yuv420p", "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", String(crf), "-movflags", "+faststart", "-an", out + ".mp4"]); } catch { return ""; }
       if (fs.statSync(out + ".mp4").size < 1.8e6) break;
     }
-    return true;
-  } catch (e) { console.log("预告没录成：" + e.message); return false; } finally {
-    ws?.close();
-    child.kill();
-    server.close();
-    await rest(400);
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
-  }
+    return "";
+  }).then(why => (why === false ? "没找到 Chrome 或 Edge" : why), e => e.message);
 }
 
-async function addPage(p) {
-  for (const f of p.files) {
+const filmed = p => fs.existsSync(at("public/clips", p.id + ".webp"));
+async function addProject(p) {
+  for (const f of p.files ?? []) {
     const t = at("public/works", p.id, f === p.index ? "index.html" : f);
     fs.mkdirSync(path.dirname(t), { recursive: true });
-    fs.copyFileSync(path.join(p.from, f), t);
+    const source = path.join(p.from, f);
+    if (source !== t) fs.copyFileSync(source, t);
   }
-  await record(p.id);
-  const channels = json("src/channels.json", []).filter(c => c.id !== p.id), k = channels.findIndex(c => c.screen === "idle");
-  channels.splice(k < 0 ? channels.length : k, 0, { id: p.id, title: p.title, href: `works/${p.id}/`, action: `打开${p.title}`, screen: "clip", clip: `clips/${p.id}`, holo: `clips/${p.id}` });
-  save("src/channels.json", channels);
-  return [`public/works/${p.id}`, "src/channels.json", ...["mp4", "webp"].map(x => `public/clips/${p.id}.${x}`).filter(f => fs.existsSync(at(f)))];
+  if (!filmed(p)) { // 已经有预告的不重录，手工做的不会被冲掉。想重录先删掉那一份
+    const why = await record(p.id, p.live ?? p.href);
+    if (why && p.kind === "link") stop(`预告没录成：${why}。`); // 只有链接的，没有预告就什么都没有了
+    if (why) console.log("预告没录成：" + why);
+  }
+  const group = projects().find(g => g.id === p.group), before = projects().find(g => g.items.some(item => item.id === p.id)), i = before?.items.findIndex(item => item.id === p.id);
+  const clip = `clips/${p.id}`, item = before?.items[i] ?? { id: p.id, title: p.title, href: p.href, clip, holo: clip };
+  Object.assign(item, { title: p.title, href: p.href });
+  if (before !== group) { before?.items.splice(i, 1); group.items.push(item); }
+  save("src/projects.json", groups);
+  return [...(p.files ? [`public/works/${p.id}`] : []), "src/projects.json", ...["mp4", "webp"].map(x => `public/clips/${p.id}.${x}`).filter(f => fs.existsSync(at(f)))];
 }
 
 // ---- 放进仓库、发布
@@ -300,8 +373,8 @@ async function publish(plans, tell) {
     tell(say);
     try { for (const x of await f(p)) paths.add(x); } catch (e) { p.bad = e instanceof Stop ? e.message : (e.out || e.message).trim().split("\n").at(-1); }
   };
-  for (const p of plans) if (p.kind === "song") await one(p, `正在处理《${p.title}》`, addSong); else if (p.kind === "page") await one(p, `正在给《${p.title}》录预告`, addPage); // 哪个出错就跳过哪个，不连累别的
-  const songs = plans.filter(p => p.kind === "song" && !p.bad), pages = plans.filter(p => p.kind === "page" && !p.bad);
+  for (const p of plans) if (p.kind === "song") await one(p, `正在处理《${p.title}》`, addSong); else if (p.group) await one(p, filmed(p) ? `正在更新《${p.title}》` : `正在给《${p.title}》录预告`, addProject); // 哪个出错就跳过哪个，不连累别的
+  const songs = plans.filter(p => p.kind === "song" && !p.bad), pages = plans.filter(p => p.group && !p.bad);
   if (pics.length) {
     tell("正在整理图片");
     fs.mkdirSync(at("public/img"), { recursive: true });
@@ -329,12 +402,12 @@ async function publish(plans, tell) {
     for (const f of ["src/captions.json", "src/plain.json"]) if (fs.existsSync(at(f))) paths.add(f); // 没改动的 git 自己会略过；上次放进来却没传成功的，这次一起传
   }
   if (!paths.size) return false;
-  if (flag("--no-push")) return true;
+  if (local) return true;
   tell("正在上传");
   if (!(await git("status", "--porcelain", "--", ...paths)).trim()) return +await git("rev-list", "--count", "@{u}..HEAD") ? await upload() : false; // 没有新东西；上次提交了没传上去的补传
   await git("add", "--", ...paths);
   const added = songs.filter(p => !p.same), renamed = [...pics, ...songs].filter(p => p.renamed), dressed = songs.filter(p => p.same && p.cover !== p.had), recut = pics.filter(p => p.recut);
-  const what = [fresh.length && `图库加 ${fresh.length} 张图`, added.length && `加 ${added.length} 首歌`, renamed.length && `改 ${renamed.length} 个名字`, dressed.length && `换 ${dressed.length} 张封面`, recut.length && `重新抠 ${recut.length} 张图`, ...pages.map(p => `加网页《${p.title}》`)].filter(Boolean).join("，");
+  const what = [fresh.length && `图库加 ${fresh.length} 张图`, added.length && `加 ${added.length} 首歌`, renamed.length && `改 ${renamed.length} 个名字`, dressed.length && `换 ${dressed.length} 张封面`, recut.length && `重新抠 ${recut.length} 张图`, ...pages.map(p => `加${p.kind === "link" ? "项目" : "网页"}《${p.title}》`)].filter(Boolean).join("，");
   await git("commit", "-m", `feat: ${what || "补传上次没传完的"}`, "--", ...paths);
   return upload();
 }
@@ -403,7 +476,7 @@ function menu(on) {
   execFileSync("powershell", ["-NoProfile", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { stdio: "ignore" });
   fs.copyFileSync(plain, link);
   fs.rmSync(plain, { force: true });
-  console.log("好了：选中图片、歌、html 文件或网页文件夹，右键，发送到，放到个人网站。");
+  console.log("选中图片、歌、网页或网址快捷方式，右键 → 发送到 → 放到个人网站。");
 }
 
 // ---- 起名的小页面：只在本机打开，地址里带一次性的口令
@@ -423,6 +496,11 @@ main { display: grid; gap: 34px; max-width: 980px; }
 .seek > * { animation: seek .8s ease-in-out infinite alternate; }
 @keyframes seek { to { opacity: .4; } }
 .strip { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+.groups { gap: 8px; margin-top: 12px; }
+.group { padding: 0; border: 0; background: none; color: #b9a8ff; cursor: pointer; font-size: 16px; }
+.group span { display: grid; place-items: center; min-height: 34px; padding: 0 13px; background: #221a4a; clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+.group[aria-pressed="true"] { color: #120b2e; }
+.group[aria-pressed="true"] span { background: #b9a8ff; }
 .pick { width: 60px; height: 60px; padding: 0; border: 0; display: grid; grid-template: 100% / 100%; place-items: center; background: #221a4a; color: #b9a8ff; cursor: pointer; opacity: .6; transition: opacity .15s; }
 .pick img, .pick b { width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; }
 .pick b { background: linear-gradient(135deg, #2a1c5e, #8d6cf0); color: #f6f1ff; font: 32px/1 "HK Display", sans-serif; }
@@ -448,21 +526,31 @@ footer { position: fixed; inset: auto 0 0; display: flex; align-items: center; g
 .failed #say { color: #ffb3a0; }
 :focus-visible { outline: 3px solid #ff9fd0; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .seek > * { animation: none; } }
-@media (max-width: 640px) { .item { grid-template-columns: 110px 1fr 36px; gap: 14px; } .art, .art b { height: 110px; } .art b { width: 110px; } .art img { max-height: 110px; } }
+@media (max-width: 640px) { .item { grid-template-columns: 110px minmax(0, 1fr) 36px; gap: 14px; } .art, .art b { height: 110px; } .art b { width: 110px; } .art img { max-height: 110px; } .groups { gap: 6px; } .group { font-size: 14px; } .group span { min-height: 38px; padding: 0 9px; } }
 </style><h1>放到个人网站</h1><main></main><footer><button id="go" type="button">公开发布</button><p id="say" role="status"></p></footer><script>
-const items = __ITEMS__, main = document.querySelector("main"), say = document.getElementById("say"), go = document.getElementById("go"), root = document.documentElement;
+const { items, groups, local } = __DATA__, main = document.querySelector("main"), say = document.getElementById("say"), go = document.getElementById("go"), root = document.documentElement;
+if (local) go.textContent = "放进仓库";
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const svg = d => { const e = document.createElementNS("http://www.w3.org/2000/svg", "svg"); e.setAttribute("viewBox", "0 0 24 24"); e.innerHTML = '<path d="' + d + '"/>'; return e; };
 let line = Promise.resolve(), sent = false;
 const rows = items.map((p, i) => {
-  const song = p.kind === "song", name = el("input", { value: p.title, placeholder: { image: "名字，可以留空", song: "歌名", page: "频道名" }[p.kind], required: song, maxLength: 60, autocomplete: "off" }), by = song && el("input", { value: p.artist, placeholder: "歌手", maxLength: 60, autocomplete: "off" });
+  const song = p.kind === "song", name = el("input", { value: p.title, placeholder: { image: "名字，可以留空", song: "歌名" }[p.kind] ?? "名字", required: song, maxLength: 60, autocomplete: "off" }), by = song && el("input", { value: p.artist, placeholder: "歌手", maxLength: 60, autocomplete: "off" });
   const x = el("button", { className: "x", type: "button", ariaLabel: "这个不发" }, svg("m6 6 12 12M18 6 6 18")), warn = el("p", { className: "warn", textContent: p.warn, hidden: !p.warn });
-  const me = { name, by, cover: p.cover }, art = el("div", { className: "art" }), strip = el("div", { className: "strip" });
+  const me = { name, by, cover: p.cover, group: p.group }, art = el("div", { className: "art" }), strip = el("div", { className: "strip" });
   const face = key => key ? el("img", { src: "pic/" + key, alt: "" }) : el("b", { textContent: [...(name.value.trim() || "♪")][0] });
   const paint = () => { art.replaceChildren(face(me.cover)); for (const b of strip.children) if (b.dataset.key !== undefined) b.setAttribute("aria-pressed", b.dataset.key === me.cover); };
   me.row = el("div", { className: "item" }, art, el("div", {}, name, ...(song ? [by] : []), strip, warn), x);
   x.onclick = () => { me.row.remove(); me.gone = true; if (rows.every(r => r.gone)) window.close(); };
   main.append(me.row);
+  if (p.group) {
+    strip.classList.add("groups");
+    strip.setAttribute("role", "group");
+    strip.setAttribute("aria-label", "项目分组");
+    const choose = id => { me.group = id; for (const b of strip.children) b.setAttribute("aria-pressed", b.value === id); };
+    strip.append(...groups.map(({ id, title }) => el("button", { className: "group", type: "button", value: id, onclick: () => choose(id) }, el("span", { textContent: title }))));
+    choose(p.group);
+    name.addEventListener("input", paint);
+  }
   if (p.kind === "image") { // 白底图：抠好的和原图，点哪张用哪张。一张张来；没抠完就点了发布的，发布时接着抠
     paint();
     art.classList.add("seek");
@@ -531,7 +619,7 @@ go.onclick = async () => {
     say.textContent = "正在找封面";
     await Promise.race([Promise.all(waiting), new Promise(r => setTimeout(r, 9000 + 2500 * waiting.length))]);
   }
-  fetch("go", { method: "POST", body: JSON.stringify(rows.map((r, i) => r.gone ? null : { i, title: r.name.value.trim(), artist: r.by ? r.by.value.trim() : "", cover: r.cover, chosen: !!r.chosen }).filter(Boolean)) });
+  fetch("go", { method: "POST", body: JSON.stringify(rows.map((r, i) => r.gone ? null : { i, title: r.name.value.trim(), artist: r.by ? r.by.value.trim() : "", cover: r.cover, chosen: !!r.chosen, group: r.group }).filter(Boolean)) });
 };
 (boxes().find(b => b.required && !b.value) ?? boxes()[0])?.focus();
 document.activeElement.select?.();
@@ -543,7 +631,7 @@ feed.onmessage = e => {
   for (const b of boxes()) b.readOnly = s.phase !== "form";
   if (s.phase !== "done") return;
   feed.close(); // 传完了：这一页自己关掉
-  setTimeout(() => { window.close(); setTimeout(() => { say.textContent = "已上传，这一页可以关了"; }, 400); }, 1400);
+  setTimeout(() => { window.close(); if (!local) setTimeout(() => { say.textContent = "已上传，这一页可以关了"; }, 400); }, 1400);
 };
 </script></html>`;
 
@@ -577,7 +665,7 @@ async function form(plans, trouble) {
     } else if (what === "pic") { const a = art.get(i); if (a) give("image/webp", a.small); else s.writeHead(404).end(); }
     else if (what === "font") give("font/woff2", fs.readFileSync(at("public/fonts/display-full.woff2")));
     else if (what === "icon") give("image/svg+xml", fs.readFileSync(at("public/favicon.svg")));
-    else give("text/html; charset=utf-8", PAGE.replace("__ITEMS__", () => JSON.stringify(plans.map(p => ({ kind: p.kind, title: p.title, artist: p.artist ?? "", warn: p.warn ?? "", cover: p.cover ?? "", known: !!p.mid }))).replace(/</g, "\\u003c")));
+    else give("text/html; charset=utf-8", PAGE.replace("__DATA__", () => JSON.stringify({ local, groups: groups?.map(({ id, title }) => ({ id, title })) ?? [], items: plans.map(p => ({ kind: p.kind, title: p.title, artist: p.artist ?? "", warn: p.warn ?? "", cover: p.cover ?? "", known: !!p.mid, group: p.group })) }).replace(/</g, "\\u003c")));
   });
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${server.address().port}/${key}/`;
@@ -592,26 +680,33 @@ async function main() {
   const k = args.indexOf("--menu"), w = args.indexOf("--watch");
   if (k >= 0) { menu(args[k + 1] !== "off"); return; }
   if (w >= 0) { await notify(...args.slice(w + 1)); return; }
-  const n = args.indexOf("--names"), names = n >= 0 ? args[n + 1].split("|") : [], inputs = args.filter((a, i) => !a.startsWith("--") && i !== (n >= 0 ? n + 1 : -1)).map(a => path.resolve(a));
-  if (!inputs.length) stop("把图片、歌、html 文件或网页文件夹的路径写在后面，比如：node tools/add.mjs 照片.jpg");
+  const n = args.indexOf("--names"), g = args.indexOf("--to"), names = n >= 0 ? (args[n + 1] ?? "").split("|") : [];
+  const to = g < 0 ? "" : projects().find(p => p.id === args[g + 1] || p.title === args[g + 1])?.id;
+  if (g >= 0 && !to) stop(`分组“${args[g + 1] ?? ""}”不存在。可选：${projects().map(p => `${p.title}（${p.id}）`).join("、")}。`);
+  const inputs = args.filter((a, i) => !a.startsWith("--") && i !== (n >= 0 ? n + 1 : -1) && i !== (g >= 0 ? g + 1 : -1)).map(a => WEB.test(a) ? a : path.resolve(a));
+  if (!inputs.length) stop("把图片、歌、网页或网址写在后面，比如：node tools/add.mjs 照片.jpg");
   let plans = [];
-  const skipped = [], add = p => {
+  const skipped = [], add = (p, i) => {
     if (p.kind === "image" && plans.some(q => q.kind === "image" && q.buf.equals(p.buf))) return skipped.push(`${path.basename(p.file)} 和前面一张一样`);
-    const [a, b] = (names[inputs.indexOf(p.file)] ?? "").split("/");
+    const [a, b] = (names[i] ?? "").split("/");
     if (a.trim()) p.title = a.trim();
     if (b?.trim()) p.artist = b.trim();
+    if (p.kind === "page") p.group = to || p.group || groupId(p.game || GAME.test(p.title) ? "games" : "mine");
+    if (p.kind === "link") p.group = to || p.group;
     plans.push(p);
   };
-  for (const f of inputs) {
+  for (const [i, f] of inputs.entries()) {
     const ext = path.extname(f).toLowerCase(), name = path.basename(f);
     try {
-      if (!fs.existsSync(f)) skipped.push(`找不到 ${name}`);
-      else if (fs.statSync(f).isDirectory()) { if (fs.existsSync(path.join(f, "index.html"))) add({ ...await planPage(f), file: f }); else skipped.push(`${name} 里没有 index.html`); }
-      else if (IMAGE.has(ext)) add({ ...await planImage(f), file: f });
-      else if (AUDIO.has(ext)) add(await planSong(f));
-      else if ([".html", ".htm"].includes(ext)) add({ ...await planPage(f), file: f });
-      else skipped.push([".heic", ".heif"].includes(ext) ? `${name} 先转成 JPG 或 PNG` : [".ncm", ".qmc", ".kgm", ".mflac"].includes(ext) ? `${name} 是加密格式，放不了` : `${name} 不是图片、歌或网页`);
-    } catch (e) { skipped.push(e instanceof Stop ? e.message : `${name}：${e.message}`); }
+      if (WEB.test(f)) add(await planLink(f, plans), i);
+      else if (!fs.existsSync(f)) skipped.push(`找不到 ${name}`);
+      else if (fs.statSync(f).isDirectory()) { if (fs.existsSync(path.join(f, "index.html"))) add(await planPage(f), i); else skipped.push(`${name} 里没有 index.html`); }
+      else if (IMAGE.has(ext)) add({ ...await planImage(f), file: f }, i);
+      else if (AUDIO.has(ext)) add(await planSong(f), i);
+      else if ([".html", ".htm"].includes(ext)) add(await planPage(f), i);
+      else if (ext === ".url") add(await planLink(shortcut(f), plans), i);
+      else skipped.push([".heic", ".heif"].includes(ext) ? `${name} 先转成 JPG 或 PNG` : [".ncm", ".qmc", ".kgm", ".mflac"].includes(ext) ? `${name} 是加密格式，放不了` : `${name} 不是图片、歌、网页或网址快捷方式`);
+    } catch (e) { skipped.push(e instanceof Stop ? e.message : `${WEB.test(f) ? f : name}：${e.message}`); }
   }
   if (skipped.length) console.log("跳过：\n" + skipped.join("\n"));
   if (!plans.length) { // 黑窗口是收起来的，出错也要在页面上看得到
@@ -625,7 +720,10 @@ async function main() {
   if (!quiet) {
     ui = await form(plans, skipped.length ? "跳过：" + skipped.join("；") : "");
     if (!ui.picked?.length) { console.log("没有发布。"); await ui.close(); return; }
-    plans = ui.picked.map(({ i, title, artist, cover, chosen }) => Object.assign(plans[i], { title: title || (plans[i].kind === "image" ? "" : plans[i].title), chosen }, plans[i].kind === "song" ? { artist } : {}, plans[i].kind === "page" ? {} : { cover: art.has(cover) ? cover : plans[i].whole ?? "" }));
+    plans = ui.picked.map(({ i, title, artist, cover, chosen, group }) => {
+      const p = plans[i];
+      return Object.assign(p, { title: title || (p.kind === "image" ? "" : p.title), chosen }, p.kind === "song" ? { artist } : {}, p.group ? { group: groups.some(g => g.id === group) ? group : p.group } : { cover: art.has(cover) ? cover : p.whole ?? "" });
+    });
   } else for (const p of plans) if (p.kind === "song" && !p.cover) { // 没人看着的时候，有把握才用
     const r = await lookup(p, p.title, p.artist), top = r.list[0];
     p.title ||= r.title;
@@ -643,8 +741,13 @@ async function main() {
     if (bad) console.log(bad);
     const links = plans.map(p => p.url);
     console.log(links.join("\n"));
-    if (flag("--no-push")) { console.log("已放进仓库，还没提交。"); return; }
-    const sha = (await git("rev-parse", "HEAD")).trim(), [p] = plans, unit = { image: "张图", song: "首歌", page: "个网页" }[p.kind];
+    if (local) {
+      const done = "已放进仓库，还没提交。";
+      console.log(done);
+      if (ui) { ui.tell(bad ? "failed" : "done", bad || done); await rest(600); await ui.close(!!bad); }
+      return;
+    }
+    const sha = (await git("rev-parse", "HEAD")).trim(), [p] = plans, unit = { image: "张图", song: "首歌", page: "个网页", link: "个项目" }[p.kind];
     if (ui) { // 传完就收工：链接放进剪贴板，小页面自己关掉，上线了再弹通知
       if (windows && !trial) { const c = spawn("clip", { windowsHide: true }); c.stdin.end(links.join("\r\n")); await new Promise(r => c.on("close", r)); }
       if (bad) ui.tell("failed", `${changed ? "别的已上传，上线后会弹通知。" : ""}${bad}`); else ui.tell("done", changed ? "已上传，上线后会弹通知" : "和网站上的一样，没有要改的");
