@@ -140,7 +140,7 @@ export class Gallery {
     let x = 0;
     for (const c of this.cards) { c.w0 = SPOT.h * c.ratio; c.x0 = x + c.w0 / 2; x += c.w0 + GAP; }
     this.loop = Math.max(x, SPOT.w + 1.5 * Math.max(0, ...this.cards.map(c => c.w0))); // 图少的时候空出一截，免得还在墙上就绕回去了
-    this.shift = 0;
+    this.shift = this.glide = 0;                             // 传送带走到哪儿了；还要再走多远，才能把最后看的那张送到正中
     this.e = 0;                                              // 0 挂在墙上，1 全部展开
     this.pos = this.aim = 0; this.speed = 0;                 // 转到第几张；aim 是要停的那张，可以超出范围（首尾相接）
     this.on = this.dragging = false;
@@ -171,11 +171,26 @@ export class Gallery {
 
   open(i) {
     this.on = true;
-    this.pos = this.aim = i;
-    this.speed = 0;
+    this.pos = this.aim = this.first = i;
+    this.speed = this.glide = 0;
     this.last = -1;
   }
-  close() { this.on = this.dragging = false; this.hover = -1; }
+  /** 收回墙上。最后看的那张要是不在墙上露着，传送带就转到它在正中 */
+  close() {
+    if (this.dragging) this.aim = Math.round(this.pos);
+    this.on = this.dragging = false;
+    this.hover = -1;
+    if (!this.belt) return;
+    const c = this.cards[this.picked], x = this.along(c), far = mod(x + this.loop / 2, this.loop) - this.loop / 2;
+    if (Math.abs(x) < REACH - FADE - (c.i === this.first ? 0 : c.w0 / 2)) return;
+    if (this.e === 1 || this.calm) this.shift += far; else this.glide = far; // 全部展开时墙上是空的，直接换位置；还没展开完就等收好了再滑过去
+  }
+  /** 这张在墙上的哪儿，正中是 0 */
+  along(c) {
+    if (!this.belt) return c.x0 - this.total / 2;
+    const from = -REACH - c.w0;
+    return mod(c.x0 - SPOT.w / 2 - this.shift - from, this.loop) + from;
+  }
 
   /** 转到第 i 张，走近的那一边 */
   go(i) {
@@ -222,6 +237,7 @@ export class Gallery {
       this.pos = this.aim + (d + v) * k;
     }
     if (this.belt && this.hover < 0 && !this.on && !this.calm) this.shift += dt * BELT;
+    if (this.glide && this.e < .02) { const d = Math.abs(this.glide) < .002 ? this.glide : this.glide * (1 - Math.exp(-dt * 6)); this.shift += d; this.glide -= d; }
 
     // 展开后的排法：当前张最大，两侧按宽度依次挨着排成弧
     const top = view.a < 1 ? .115 : .045, low = this.bar + .035, wide = view.a < 1 ? .88 : .60, reach = LOOP ? Math.min(2.8, N / 2) : 2.8;
@@ -247,8 +263,7 @@ export class Gallery {
     let sum = 0;
     for (const c of this.cards) {
       const far = Math.min(1, Math.abs(c.o)), e = this.calm ? this.e : ease(clamp(this.e * 1.28 - Math.min(.28, Math.abs(c.o) * .09), 0, 1)), inArc = near.includes(c) || this.e === 0;
-      const from = -REACH - c.w0, x = this.belt ? mod(c.x0 - SPOT.w / 2 - this.shift - from, this.loop) + from : c.x0 - this.total / 2;
-      const onWall = !this.belt || Math.abs(x) - c.w0 / 2 < REACH, soon = !onWall && x > 0 && x - c.w0 / 2 < REACH + 1;
+      const x = this.along(c), onWall = !this.belt || Math.abs(x) - c.w0 / 2 < REACH, soon = !onWall && x > 0 && x - c.w0 / 2 < REACH + 1;
       const alpha = lerp(onWall ? 1 : 0, inArc ? smoothstep(reach - Math.abs(c.o), 0, .5) : 0, e) * this.fade;
       c.hot += ((this.hover === c.i ? 1 : 0) - c.hot) * Math.min(1, dt * 10);
       c.glitch = Math.max(0, c.glitch - dt * 3.2);

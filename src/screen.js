@@ -52,7 +52,7 @@ const AIR = {
 };
 
 const COMPOSE = /* glsl */ `
-uniform sampler2D tUi, tReel, tClouds; uniform float uTime, uMode, uReel, uStars; uniform vec3 uP[10];
+uniform sampler2D tUi, tReel, tClouds; uniform float uTime, uMode, uReel, uRoll, uStars; uniform vec3 uP[10];
 vec3 sky(vec2 uv) {
   float t = uTime, y = uv.y;
   vec2 p = vec2(uv.x * 2.37, y);
@@ -75,7 +75,7 @@ void main() {
   vec4 ui = texture(tUi, vUv);
   vec3 c = vec3(.06, .04, .14);
   if (uMode < .5) c = sky(vUv);
-  else if (uMode > 1.5 && uMode < 2.5) c = texture(tReel, vec2((vUv.x * ${W}. + uTime * 30.) / uReel, 1. - vUv.y)).rgb;
+  else if (uMode > 1.5 && uMode < 2.5) c = texture(tReel, vec2((vUv.x * ${W}. + uRoll) / uReel, 1. - vUv.y)).rgb;
   else if (uMode > 2.5) c = idle(vUv);
   o = vec4(mix(c, ui.rgb, ui.a), 1.);
 }`;
@@ -211,12 +211,13 @@ export class Monitor {
     this.sky = new THREE.WebGLRenderTarget(lite ? 384 : 576, lite ? 162 : 243, { depthBuffer: false });
     const uP = { value: [...Array(10)].map(() => new THREE.Vector3()) };
     this.clouds = new Pass(CLOUDS, { uTime: { value: 0 }, uP });
-    this.compose = new Pass(COMPOSE, { tUi: { value: this.uiTex }, tReel: { value: texOf(canvas(8, 8)) }, tClouds: { value: this.sky.texture }, uTime: { value: 0 }, uMode: { value: 0 }, uReel: { value: 1000 }, uP, uStars: { value: 1 } });
+    this.compose = new Pass(COMPOSE, { tUi: { value: this.uiTex }, tReel: { value: texOf(canvas(8, 8)) }, tClouds: { value: this.sky.texture }, uTime: { value: 0 }, uMode: { value: 0 }, uReel: { value: 1000 }, uRoll: { value: 0 }, uP, uStars: { value: 1 } });
     this.tiny = new THREE.WebGLRenderTarget(8, 4, { depthBuffer: false });
     this.shrink = new Pass(SMALL, { tSrc: { value: this.tex } });
     this.pixels = new Uint8Array(8 * 4 * 4);
 
-    this.index = 0;
+    this.index = this.time = this.skip = 0;
+    this.sought = -1;                                    // 胶片要转到第几张，-1 是不用转
     this.glitch = this.power = this.label = 0;
     this.hovered = -1;
     this.air = { night: 1, dusk: 0, dawn: 0, day: 0 };   // 天色，由 stage.js 每帧给
@@ -278,11 +279,34 @@ export class Monitor {
   /** 字体到了以后把配的封面重画一遍 */
   redress() { for (const s of this.player.songs) { const a = this.sleeves.get(s.id); if (a instanceof HTMLCanvasElement) sleeve(s.title, a); } this.dirty = true; }
 
-  /** 图库的胶片：缩略图拼成一整条首尾相接的长图，播放时只是平移，很省 */
+  /** 胶片走到了哪儿（像素） */
+  get roll() { const L = this.compose.u.uReel.value; return (((this.time * 30 + this.skip) % L) + L) % L; }
+
+  /** 图库里最后看的是第 i 张，胶片也从它附近接着放。seen：人已经转回来了，换卷时闪一下 */
+  seek(i, seen) { this.sought = i; this.seen = seen; this.buildReel(); }
+
+  /** 一卷只放得下十几张：要看的那张和它前后不在这卷里，就另做一卷。它已经露在屏幕上就不动，不然转到正中 */
   async buildReel() {
     if (this.reeling) return;
     this.reeling = true;
-    const all = (await Promise.all(pictures.slice(0, 14).map(async p => { const im = image(p.thumb); try { await im.decode(); return [im, p.id]; } catch { return null; } }))).filter(Boolean);
+    const has = i => this.strip?.some(s => s[3] === pictures[i].id);
+    let i;
+    do {
+      i = this.sought;
+      if (i < 0 ? this.strip : [i && i - 1, i, (i + 2) % pictures.length].every(has)) continue;
+      await this.wind(Math.max(0, i));
+      if (this.seen && this.mode === "reel") this.glitch = 1;
+    } while (i !== this.sought);
+    this.reeling = false;
+    this.sought = -1;
+    const s = i >= 0 && this.strip?.find(s => s[3] === pictures[i].id), L = this.compose.u.uReel.value;
+    if (s && (s[1] - this.roll + L) % L + s[2] > W) this.skip += s[1] + s[2] / 2 - W / 2 - this.roll;
+  }
+
+  /** 做一卷胶片，第 i 张前面留几张：缩略图拼成一整条首尾相接的长图，播放时只是平移，很省 */
+  async wind(i) {
+    const n = pictures.length, from = i ? i - 3 + n : 0;
+    const all = (await Promise.all(pictures.slice(0, 14).map((_, k) => pictures[(from + k) % n]).map(async p => { const im = image(p.thumb); try { await im.decode(); return [im, p.id]; } catch { return null; } }))).filter(Boolean);
     if (!all.length) return;
     const k = this.scale, lean = SLANT * H, limit = 8192 / k, items = [];
     let x = 0;
@@ -317,7 +341,7 @@ export class Monitor {
 
   /** 胶片上点到的是哪张图 */
   pictureAt(uv) {
-    const L = this.compose.u.uReel.value, x = (uv.x * W + this.compose.u.uTime.value * 30 - SLANT * (uv.y - .5) * H) % L;
+    const L = this.compose.u.uReel.value, x = (uv.x * W + this.roll - SLANT * (uv.y - .5) * H + L) % L;
     const hit = this.strip?.find(([, a, w]) => x >= a && x < a + w);
     return hit ? pictures.findIndex(p => p.id === hit[3]) : 0;
   }
@@ -596,6 +620,7 @@ export class Monitor {
 
   update(renderer, t, dt, neon) {
     this.renderer = renderer;
+    this.time = t;
     const u = this.mesh.material.uniforms, q = this.compose.u, minute = tokyo().clock;
     this.label -= dt;
     if (this.mode === "home" && (this.hovered !== this.lastHover || minute !== this.minute)) { this.dirty = true; this.lastHover = this.hovered; this.minute = minute; }
@@ -609,6 +634,7 @@ export class Monitor {
     }
     if (t - this.composedAt > (this.mode === "reel" ? 0 : this.rate)) {
       q.uTime.value = t;
+      q.uRoll.value = this.roll;
       q.uMode.value = MODE[this.mode];
       if (this.mode === "home") { this.tint(); this.clouds.u.uTime.value = t; this.clouds.render(renderer, this.sky); }
       this.compose.render(renderer, this.rt);

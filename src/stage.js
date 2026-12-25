@@ -698,6 +698,7 @@ export class Stage {
   }
   hideGallery() {
     this.gallery.close();
+    this.monitor.seek(this.gallery.picked, true);
     this.unzoom();
     this.look.face(this.before.yaw, this.before.pitch);
   }
