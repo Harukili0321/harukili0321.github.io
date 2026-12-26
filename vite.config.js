@@ -3,16 +3,18 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import back from "./tools/back.js";
 import fresh, { stamp } from "./tools/fresh.js";
-import gallery from "./tools/gallery.js";
+import gallery, { imgSrc, mediaCdn } from "./tools/gallery.js";
 import me from "./tools/me.js";
 import music from "./tools/music.js";
 
-// 把项目和图库写进 HTML：列表视图用它，搜索引擎和没有脚本的浏览器也读得到
+// 把项目和图库写进 HTML：列表视图用它，搜索引擎和没有脚本的浏览器也读得到。封面在 /holo/ 下的（图库那一栏），配了 CDN 时打包成 CDN 地址
+let cdn = "";
 const works = {
   name: "works-list",
+  configResolved(cfg) { cdn = cfg.command === "build" ? mediaCdn(cfg.root, cfg.env) : ""; },
   transformIndexHtml(html) {
     const read = f => JSON.parse(fs.readFileSync(`src/${f}.json`, "utf8")), text = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-    const row = ({ href, clip, title }) => `<li><a ${/^https?:/.test(href) ? `href="${text(href)}" target="_blank" rel="noopener"` : `href="/${text(href)}"`}><img src="/${clip}.webp" alt="" loading="lazy" width="640" height="270"><strong>${text(title)}</strong></a></li>`;
+    const row = ({ href, clip, title }) => `<li><a ${/^https?:/.test(href) ? `href="${text(href)}" target="_blank" rel="noopener"` : `href="/${text(href)}"`}><img ${imgSrc(`/${clip}.webp`, cdn)} alt="" loading="lazy" width="640" height="270"><strong>${text(title)}</strong></a></li>`;
     return html.replace("<!--works-->", () => [...read("projects").filter(g => g.items.length).map(g => `<h2>${text(g.title)}</h2><ul>${g.items.map(row).join("")}</ul>`), `<ul>${read("channels").filter(c => c.href).map(row).join("")}</ul>`].join("\n  "));
   },
 };
