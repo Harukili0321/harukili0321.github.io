@@ -38,7 +38,7 @@
 @keyframes board-pop { 40% { transform: scale(1.35) rotate(-8deg); } }
 
 /* 写留言 */
-#board .write { display: grid; gap: 4px; }
+#board .write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; } /* 不写这一列的话，窄屏上会被输入框的默认宽度撑出面板 */
 #board .write .line { display: flex; gap: 4px; }
 #board :is(input, textarea) {
   font: 18px/1.5 "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif; color: var(--pale);
