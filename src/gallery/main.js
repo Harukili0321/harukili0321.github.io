@@ -1,6 +1,7 @@
 import "../fonts.css";
 import "./style.css";
 import items from "virtual:gallery";
+import { media, swap } from "../aws.js";
 
 const ORIGIN = "https://harukili0321.github.io";
 const $ = id => document.getElementById(id);
@@ -22,7 +23,7 @@ const vClose = $("v-close");
 const live = $("live");
 
 const indexById = new Map(items.map((item, i) => [item.id, i]));
-const decodedUrls = new Set();
+const decodedUrls = new Map(); // 路径 → 真正取到它的地址（CDN 或本站）
 const preloadedUrls = new Set();
 const copyTimers = new WeakMap();
 
@@ -123,9 +124,8 @@ function preload(index) {
   const src = viewerSrc(item);
   if (preloadedUrls.has(src)) return;
   preloadedUrls.add(src);
-  const img = new Image();
-  img.src = src;
-  img.decode?.().then(() => { decodedUrls.add(src); }).catch(() => {});
+  const img = media(new Image(), src, false); // 配了 CDN 先从 CDN 取，不行换本站
+  img.ready.then(() => img.decode()).then(() => { decodedUrls.set(src, img.currentSrc || img.src); }).catch(() => {});
 }
 
 function resetCopyButton(btn) {
@@ -169,7 +169,7 @@ function showItem(index) {
   resetCopyButton(vCopyMd);
 
   if (isCut) {
-    vThumb.src = item.full;
+    swap(vThumb, item.full);
     vThumb.alt = alt;
     vFull.hidden = true;
     vFull.removeAttribute("src");
@@ -182,33 +182,28 @@ function showItem(index) {
     if (vThumb.complete) syncCutSize();
     else vThumb.addEventListener("load", syncCutSize, { once: true });
   } else {
-    vThumb.src = item.thumb;
+    swap(vThumb, item.thumb);
     vThumb.alt = alt;
 
     if (decodedUrls.has(item.url)) {
-      vFull.src = item.url;
+      vFull.src = decodedUrls.get(item.url);
       vFull.alt = alt;
       vFull.hidden = false;
       vThumb.alt = "";
     } else {
       vFull.hidden = true;
-      const loader = new Image();
-      loader.src = item.url;
+      const loader = media(new Image(), item.url, false);
       const finish = () => {
         if (token !== loadToken) return;
-        decodedUrls.add(item.url);
-        vFull.src = item.url;
+        decodedUrls.set(item.url, loader.currentSrc || loader.src);
+        vFull.src = decodedUrls.get(item.url);
         vFull.alt = alt;
         vFull.hidden = false;
         vThumb.alt = "";
       };
-      if (loader.decode) {
-        loader.decode().then(finish).catch(() => {
-          if (loader.complete && loader.naturalWidth) finish();
-        });
-      } else {
-        loader.onload = finish;
-      }
+      loader.ready.then(() => loader.decode?.()).then(finish).catch(() => {
+        if (loader.complete && loader.naturalWidth) finish();
+      });
     }
   }
 

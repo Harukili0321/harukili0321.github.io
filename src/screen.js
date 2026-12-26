@@ -2,6 +2,7 @@
 // 合成好的画面同时给屏幕、窗外的广告牌用，它的平均颜色会照亮整间屋子
 import * as THREE from "three";
 import pictures from "virtual:gallery";
+import { media } from "./aws.js";
 import room from "./room.json";
 import { canvas, FONT, Pass, stream, texOf, world } from "./gl.js";
 import { ICON } from "./icons.js";
@@ -150,7 +151,8 @@ function icon(c, d, x, y, size, color, fill) {
   c.restore();
 }
 
-const image = src => { const i = new Image(); i.decoding = "async"; i.fetchPriority = "low"; i.src = src; return i; };
+// 缩略图和封面要画进画布再传给显卡：走 CDN 时 media() 会带上 crossOrigin，CDN 不通就换回本站
+const image = src => { const i = new Image(); i.decoding = "async"; i.fetchPriority = "low"; return media(i, src); };
 const ready = i => i && (i instanceof HTMLCanvasElement || (i.videoWidth ? i.readyState >= 2 : i.naturalWidth > 0));
 const coming = i => !!i && !ready(i) && !i.complete; // 还在下载。下载失败的不等，不然会一直重画
 const clock = s => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
@@ -337,7 +339,7 @@ export class Monitor {
   /** 做一卷胶片，第 i 张前面留几张：缩略图拼成一整条首尾相接的长图，播放时只是平移，很省 */
   async wind(i) {
     const n = pictures.length, from = i ? i - 3 + n : 0;
-    const all = (await Promise.all(pictures.slice(0, 14).map((_, k) => pictures[(from + k) % n]).map(async p => { const im = image(p.thumb); try { await im.decode(); return [im, p.id]; } catch { return null; } }))).filter(Boolean);
+    const all = (await Promise.all(pictures.slice(0, 14).map((_, k) => pictures[(from + k) % n]).map(async p => { const im = image(p.thumb); try { await im.ready; await im.decode(); return [im, p.id]; } catch { return null; } }))).filter(Boolean);
     if (!all.length) return;
     const k = this.scale, lean = SLANT * H, limit = 8192 / k, items = [];
     let x = 0;

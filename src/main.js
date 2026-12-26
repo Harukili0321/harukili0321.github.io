@@ -223,7 +223,7 @@ $("volume").addEventListener("wheel", e => { e.preventDefault(); player.volume -
 /** 进来就随机放一首。浏览器不许网页自己出声的话，等第一次点击或按键 */
 async function greet() {
   if (!player.songs.length || player.touched) return;
-  if (held) { player.audio.src = player.song.url; player.audio.currentTime = held.at; }
+  if (held) { player.cue(); player.audio.currentTime = held.at; }
   if (held?.on === false) { player.changed(); return; }
   if (await player.auto()) return;
   const kinds = ["pointerup", "touchend", "click", "keydown"];

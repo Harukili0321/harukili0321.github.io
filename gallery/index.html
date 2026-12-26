@@ -15,6 +15,16 @@
 <meta property="og:url" content="https://harukili0321.github.io/gallery/">
 <meta property="og:image" content="https://harukili0321.github.io/img/gift-from-gemini.jpg">
 <meta name="twitter:card" content="summary_large_image">
+<script>
+// 缩略图走 CDN 时（tools/gallery.js），CDN 没取到就换回本站的同一张；连着错几张，后面的都直接从本站取（src/aws.js 也认这个）
+window.mediaMissed = 0;
+addEventListener("error", e => {
+  const back = i => { const s = i.dataset.src; delete i.dataset.src; i.src = s; };
+  if (e.target.tagName !== "IMG" || !e.target.dataset?.src) return;
+  back(e.target);
+  if (++window.mediaMissed >= 3 && !window.mediaDown) { window.mediaDown = true; document.querySelectorAll("img[data-src]").forEach(back); }
+}, true);
+</script>
 </head>
 <body>
 <header class="head">

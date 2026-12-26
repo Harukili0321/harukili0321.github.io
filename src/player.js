@@ -1,5 +1,6 @@
 // 播放器：歌单、播放方式、音量、进度、节奏。和 3D 无关，没有 3D 的时候也能放歌
 import songs from "virtual:music";
+import { fallback, fromCdn, mediaUrl } from "./aws.js";
 
 const BANDS = 28;
 export const MODES = { shuffle: "随机播放", list: "列表循环", one: "单曲循环" };
@@ -18,6 +19,14 @@ export class Player {
     this.touched = false;                  // 有人动过播放器了，就不再自动放
     const a = this.audio = new Audio();
     a.preload = "none";
+    a.crossOrigin = "anonymous";         // 歌走 CDN 时要带上：接了频谱分析（createMediaElementSource），跨域又没带的话浏览器会把声音静掉。要在设 src 之前设
+    a.addEventListener("error", () => {   // CDN 上没取到，换回本站，接着刚才的地方放
+      if (!fromCdn(a.src)) return;
+      const at = a.currentTime, go = !a.paused;
+      a.src = fallback(a.src);
+      if (at) a.currentTime = at;
+      if (go) a.play().catch(() => {});
+    });
     a.addEventListener("ended", () => this.skip(1, true));
     for (const e of ["play", "pause", "loadedmetadata", "error"]) a.addEventListener(e, () => this.changed());
     this.setMode(memo("play-mode"));
@@ -27,6 +36,8 @@ export class Player {
   }
 
   get song() { return this.songs[this.i]; }
+  /** 换上这一首（配了 CDN 就从 CDN 取） */
+  cue() { this.audio.src = mediaUrl(this.song.url); }
   get playing() { return !this.audio.paused && !this.audio.ended; }
   get started() { return !!this.audio.src; }
   get progress() { return this.scrub ?? (this.audio.duration ? this.audio.currentTime / this.audio.duration : 0); }
@@ -35,7 +46,7 @@ export class Player {
     if (this.playing) memo("last-song", this.song.id);
     if (navigator.mediaSession && this.started) {
       const { title, artist, cover } = this.song;
-      navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork: cover ? [{ src: cover, type: "image/webp" }] : [] });
+      navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork: cover ? [{ src: mediaUrl(cover), type: "image/webp" }] : [] });
       navigator.mediaSession.playbackState = this.playing ? "playing" : "paused";
     }
     this.onchange?.();
@@ -85,7 +96,7 @@ export class Player {
     this.scrub = undefined;
     if (i !== this.i || !this.started) {
       this.i = i;
-      if (play || this.started) this.audio.src = this.song.url;
+      if (play || this.started) this.cue();
     }
     if (play) this.play(); else this.changed();
   }
@@ -102,7 +113,7 @@ export class Player {
 
   play() {
     this.touched = true;
-    if (!this.started) this.audio.src = this.song.url;
+    if (!this.started) this.cue();
     this.wire();
     this.ctx?.resume();
     this.audio.play().catch(e => { if (e.name !== "AbortError") { console.warn(e); this.changed(); } });
@@ -110,7 +121,7 @@ export class Player {
 
   /** 没人点就自己放起来。浏览器不许的话返回 false */
   async auto() {
-    if (!this.started) { this.audio.src = this.song.url; this.changed(); }
+    if (!this.started) { this.cue(); this.changed(); }
     this.wire();
     if (this.ctx) {
       this.ctx.resume();
