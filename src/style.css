@@ -198,6 +198,9 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 @media (max-width: 900px) { #level { display: none; } }
 @media (max-width: 700px) { #meow { font-size: 21px; } #meow span { padding: 10px 18px 18px; } }
 @media (max-width: 460px) { #tools a, #song span { display: none; } }
+/* 留言板的入口（guestbook.js）：平时写字，窄屏换成图标，免得右上角挤到左边的名字 */
+#board-open svg { display: none; width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: miter; }
+@media (max-width: 420px) { #board-open span { display: none; } #board-open svg { display: block; } }
 
 /* 手机横屏：文字压成一行，别压到显示器 */
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {

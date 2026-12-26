@@ -1,6 +1,7 @@
 import "./fonts.css";
 import "./style.css";
 import pictures from "virtual:gallery";
+import { API_BASE } from "./aws.js";
 import all from "./channels.json";
 import { ICON } from "./icons.js";
 import { me } from "./me.js";
@@ -380,8 +381,41 @@ function folded() {
   if (now === MUSIC) history.replaceState(null, "", address()); // 摊开的时候可能换过歌
 }
 
+// ---- 留言板（guestbook.js）：右上角的“留言”。接口地址没填（src/aws.js）就不出现，也不发请求；网址加 ?demo-guestbook 用假数据预览
+const demo = new URLSearchParams(location.search).has("demo-guestbook") || (import.meta.env.DEV && !API_BASE);
+let board = null, closing = false; // board：摊开着的时候，是把它收走的函数
+const guestbook = () => import("./guestbook.js");
+$("board-open").hidden = !API_BASE && !demo;
+/** 进屋以后：报一次到访，数字和第一页留言先取好，点开时马上就有 */
+const guests = () => { if (!$("board-open").hidden) guestbook().then(m => m.start({ demo })).catch(e => console.warn(e)); };
+function pin() {
+  if (board || !free()) return;
+  guestbook().then(m => {
+    if (board || !free()) return;
+    board = m.open(unpin);
+    history.pushState({ board: true }, "", location.href);
+    root.classList.add("boarding");
+    $("board-open").setAttribute("aria-expanded", "true");
+    shell(true);
+    sound.slide();
+  }).catch(e => console.warn(e));
+}
+function unpin() { if (board && !closing) { closing = true; history.back(); } } // 和按后退键走同一条路，真正收走在 route 里
+function unpinned() {
+  board();
+  board = null;
+  closing = false;
+  root.classList.remove("boarding");
+  $("board-open").setAttribute("aria-expanded", "false");
+  shell(false);
+  sound.click();
+  $("board-open").focus({ preventScroll: true, focusVisible: false });
+}
+$("board-open").addEventListener("click", pin);
+
 function route() { // 前进、后退、手改地址
   if (slip) { folded(); return; }
+  if (board) { unpinned(); return; }
   if (!/^\/(index\.html)?$/.test(location.pathname)) { open(location.pathname + location.search, false); return; }
   if (typeof history.state?.page === "string") { open(history.state.page, false); return; }
   if (game && !reading) { game.fold(); history.replaceState(history.state, "", address()); return; }   // 停电的时候：后退只会收起展开的纸，哪儿也不去
@@ -399,7 +433,7 @@ function route() { // 前进、后退、手改地址
 
 const TURN = { a: ["kx", -1], d: ["kx", 1], w: ["ky", 1], s: ["ky", -1] };
 addEventListener("keydown", e => {
-  if (page || (e.target.matches?.("input") && e.key !== "Escape")) return;
+  if (page || (e.target.matches?.("input, textarea") && e.key !== "Escape")) return; // 打字的时候 WASD、空格、M、方向键都归输入框
   if (root.classList.contains("listing")) { if (e.key === "Escape") list(false); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!game || game.powered) stage?.toys?.key(e.code);
@@ -416,6 +450,10 @@ addEventListener("keydown", e => {
   if (slip) {
     if (e.key === "Escape") fold();
     if (!/^[-_=+m]$/i.test(e.key)) return; // 音量照旧
+  }
+  if (board) {
+    if (e.key === "Escape") unpin();
+    if (!/^[-_=+m]$/i.test(e.key)) return;
   }
   if (reading) {
     if (e.key === "Escape") { if (stage.zoomed) stage.unzoom(); else shut(); }
@@ -627,7 +665,7 @@ function wire(canvas) {
 }
 
 // ---- 摆设点了以后要网页做的事。有的要等动作演完，轮到时要是已经在看别的，就算了
-const free = () => !game && !shown && !reading && !page && !slip && !root.classList.contains("listing");
+const free = () => !game && !shown && !reading && !page && !slip && !board && !root.classList.contains("listing");
 let fading;
 const deeds = {
   /** 点音箱、耳机只会开始放歌，不会把正在放的停掉；平板上画着暂停键，点了才停 */
@@ -751,6 +789,7 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         stage.loadToys(sound, deeds).then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
+        guests();
         const { pic, book } = where();
         if (pic >= 0) show(pic, false);
         greet();
@@ -762,5 +801,6 @@ addEventListener("hashchange", route);
     console.warn(err);
     flat();
     greet();
+    guests();
   }
 })();
