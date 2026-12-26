@@ -195,12 +195,13 @@ export class Neko {
     this.shy = this.flee = this.glad = 0;        // 还要躲多久、往哪边躲；多高兴，尾巴甩得更开
     this.out = false;                            // 出门了，不在屋里（停电的时候，见 blackout.js）
     this.away = this.flip = 0; this.bored = 10;  // 换的那个姿势还要待多久；正换到哪一步；多久以后自己换一次
+    this.dip = .045; this.rock = .003;           // 换的时候蹲多深；身子左右晃多开
   }
 
   /** 下载一张画。没下成（或者一分半还没下完）就过几秒再试，不会一直重来 */
   art(name, priority = "high") {
     const load = async () => {
-      const s = ARTS[name], { ext } = await window.early, file = k => picture(`/neko/${name}${k}.${ext}`, priority);
+      const s = ARTS[name], { ext } = await window.early, file = k => picture(`/neko/${k && s.of || name}${k}.${ext}`, priority);
       const [map, face, front, tail, hands] = await Promise.all([file(""), ...["face", "front", "tail", "hands"].map(k => (s[k] ? file("-" + k) : null))]), ratio = map.userData.ratio, bare = outline(map.image);
       const [x, y, w, h] = s.tail?.box ?? [], fur = tail && outline(tail.image), solid = !tail ? bare : (u, v) => { const a = (u * ratio - x) / w, b = (v - y) / h; return Math.max(bare(u, v), a > 0 && a < 1 && b > 0 && b < 1 ? fur(a, b) : 0); };   // 点尾巴也算点到她
       const rest = this.bind(s, ratio, bare);
@@ -328,10 +329,10 @@ export class Neko {
     this.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(s.at[0], s.at[1] + s.h * (this.spot.foot - .5), s.at[2]), s.h * Math.hypot(1, a.ratio) + .4);
     this.mesh.material.depthTest = !s.open;
     this.joy = this.rub = this.wait = this.grin = this.away = this.flip = 0;
-    this.smile = 5; this.waving = 3.4; this.bored = s.alt?.first ?? 10;
+    this.smile = 5; this.waving = s.idle ? 5 : 3.4; this.bored = s.alt?.first ?? 10;
     this.lips = -1;
     this.fresh = true; this.leaving = false;
-    for (const k in SPOTS) if ((SPOTS[k].like ?? k) === this.by) this.art(SPOTS[k].art, "low");   // 同一处还有另一个站位的，画也先下好：手机上是走到哪儿才下哪儿的，转过去要能马上看见她
+    for (const k in SPOTS) if ((SPOTS[k].like ?? k) === this.by) for (const a of [SPOTS[k].art, SPOTS[k].idle]) if (a) this.art(a, "low");   // 同一处还有另一个站位、另一种手势的，画也先下好：手机上是走到哪儿才下哪儿的，转过去要能马上看见她
   }
 
   /** 看不见她了：咕噜声停下，心情也放下 */
@@ -350,11 +351,15 @@ export class Neko {
     }
     if (!b) return;
     this.away = Math.max(0, this.away - dt);
-    if (!this.calm && (this.bored -= dt) < 0) { this.bored = 9 + Math.random() * 9; this.notice("bored"); }        // 没人理也会自己换换
-    const to = (this.joy > 0 || this.shy > 0 ? b.pet : this.away > 0) ? b.art : s.art;
+    if (s.idle) {
+      if (this.away > 0) this.waving = 0; else if (this.joy > 0) this.waving = Math.max(this.waving, 1.6);           // 摸完再举一会儿，不会手一拿开就放下
+      if (this.away > 0 || this.waving > 0) this.bored = Math.max(this.bored, 7);                                   // 换回 idle 至少待够七秒，才会自己再换
+    }
+    if (!this.calm && (this.bored -= dt) < 0) { this.bored = 9 + Math.random() * 9; if (s.idle && Math.random() < .5) this.waving = 4; else this.notice("bored"); }        // 没人理也会自己换换
+    const to = (this.joy > 0 || this.shy > 0 ? b.pet : this.away > 0) ? b.art : s.idle && this.waving <= 0 ? s.idle : s.art;
     if (to === this.a.name) return;
     if (!this.ready[to]) { this.art(to); return; }
-    if (this.calm) this.wear(this.ready[to]); else { this.next = this.ready[to]; this.flip = 1; }
+    if (this.calm) this.wear(this.ready[to]); else { this.next = this.ready[to]; this.flip = 1; this.dip = (ARTS[to].of ?? to) === (ARTS[this.a.name].of ?? this.a.name) ? .016 : .045; }   // 只换手的，轻轻一沉就够
   }
 
   /** 空闲时把别的立绘也下好，转过去、换姿势都不用等 */
@@ -508,9 +513,9 @@ export class Neko {
 
   /** 动作：全在网格上现算 */
   pose(t, dt, env) {
-    const s = this.spot, R = this.a.ratio, H = s.head, duck = Math.sin(this.flip * Math.PI) * .045, live = this.calm ? 0 : 1, awake = s.asleep ? 0 : live, joy = this.grin, [ba, bw] = s.breath ?? [.0036, 1.75];
+    const s = this.spot, R = this.a.ratio, H = s.head, duck = Math.sin(this.flip * Math.PI) * this.dip, live = this.calm ? 0 : 1, awake = s.asleep ? 0 : live, joy = this.grin, [ba, bw] = s.breath ?? [.0036, 1.75];
     // 只有趴着的时候跟着歌点头（nod）
-    const air = t => Math.sin(t * bw) * ba * 1.6 * live, breath = air(t), sway = Math.sin(t * .9) * .003 * awake, nod = s.front ? env.beat * .007 * live : 0, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
+    const air = t => Math.sin(t * bw) * ba * 1.6 * live, breath = air(t), sway = Math.sin(t * .9) * (this.rock += ((s.rock ?? .003) - this.rock) * (1 - Math.exp(-dt * 1.5))) * awake, nod = s.front ? env.beat * .007 * live : 0, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
     const nod1 = s.nod ?? 1, tilt = this.hx * .055 * nod1 + (Math.sin(t * .62) * .020 + joy * Math.sin(t * 5) * .010) * awake, ct = Math.cos(tilt), st = Math.sin(tilt), ears = (Math.sin(this.ears * 19) * .010 * this.ears * live) + joy * .010 + Math.min(1, this.shy * 4) * .016 * live, hand = Math.min(1, this.waving * 1.5);
     const pos = this.geo.attributes.position, back = s.behind ?? 1, rest = this.a.rest;
     let X = 0, Y = 0;

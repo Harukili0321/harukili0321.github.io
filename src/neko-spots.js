@@ -9,9 +9,9 @@
 //         amp 幅度，w 快慢，lag 梢比根慢多少，ph 错开多少，pow 越大越集中在梢上；wave 只在招手时动，ear 是耳朵（绕着根部转），thin 是呆毛那样细的，arm 是举着不动的小臂（从手肘到袖口）：只随呼吸起落，比胸口慢 arm 秒，头歪了也不跟着翘
 //   tail、hands 单独一层的尾巴和手（<图>-tail、<图>-hands），box 是这层盖在图上哪儿，照 tools/neko.py 打印的填。挨着头发、衣服又要动的东西要这样拆开，不然它一动，旁边的会被一起扯歪
 //         tail 有自己那层的，写法和 bones 里的尾巴一样，bones 里就不写尾巴了；hands 的 each 是每只手的框、手臂伸出袖口的地方 root，手整块跟着那儿走，手腕不转
-//   breath 呼吸的幅度和快慢，不写用默认的
+//   breath 呼吸的幅度和快慢，不写用默认的；of 是哪一张的差分：身子一样、只有手不一样，脸和尾巴用那一张的；rock 身子左右晃多开
 // SPOTS 是她待的地方
-//   art   平时的姿势；alt 偶尔换的姿势：on 什么时候换（screen 换台、card 鼠标指着墙上的画、near 鼠标靠近她的脸、poke 点她、bored 没人理），stay 待几秒，pet 被摸头时用这个姿势，first 刚到这儿几秒后先换一次
+//   art   平时的姿势；idle 打完招呼以后待着的姿势，点她、摸她时换回 art，没人理也会偶尔换回来；alt 偶尔换的姿势：on 什么时候换（screen 换台、card 鼠标指着墙上的画、near 鼠标靠近她的脸、poke 点她、bored 没人理），stay 待几秒，pet 被摸头时用这个姿势，first 刚到这儿几秒后先换一次
 //   turn  脸朝哪边时她在这儿：从哪到哪，弧度，正对显示器是 0，往右为正；narrow 只在窄的窗口（true，宽不到高的一倍半）或宽的窗口（false）用；like 和哪一处算同一处
 //   at    脚落在屋里哪儿，米；h 整张图在屋里多高；behind 趴着时身子推远几倍；shade 脚下的影子：y 多高，w 宽，d 深，k 多浓，dz 往前挪多少
 //   open  她前面没有家具：整个人画在最前面，头发和尾巴再宽也不会插进柜子里。at 要放在空地上（书桌前沿在 z=0.60，右边矮柜从 x=1.38 起，左边书架到 x=-1.28）
@@ -103,6 +103,9 @@ export const ARTS = {
   },
 };
 
+// 猫爪的差分：两只手背到身后，别的和 paw 一模一样。背着手，身子左右晃得开一点
+ARTS.behind = { ...ARTS.paw, of: "paw", rock: .006, hands: null, bones: ARTS.paw.bones.filter(b => !b.arm) };
+
 export const SPOTS = {
   pc: { // 主画面：站在书桌后面，趴在机箱上看你
     turn: [-.50, .62], narrow: false,
@@ -167,7 +170,7 @@ export const SPOTS = {
   },
 };
 // 图库靠门的那半边：她站在画的右边，别挡着画，看画时朝左转。左边那处刚招过手，这里换个姿势。书架正前方不站人，会挡住书
-SPOTS.backr = { ...SPOTS.corner, like: "corner", turn: [1.75, 2.75], art: "paw", at: [.85, 0, 2.50], alt: { ...SPOTS.corner.alt, art: "admirel" }, sun: .3 };
+SPOTS.backr = { ...SPOTS.corner, like: "corner", turn: [1.75, 2.75], art: "paw", idle: "behind", at: [.85, 0, 2.50], alt: { ...SPOTS.corner.alt, art: "admirel" }, sun: .3 };
 
 // 窗外的光，每处都有：天光从窗口漫进来，离窗越远越弱；傍晚的太阳是平行光，照得到的地方才有（写 sun: 0 就没有）。BOUNCE 是屋里反弹回来的天光，照亮整个人
 export const BOUNCE = .55, WINDOW = [
