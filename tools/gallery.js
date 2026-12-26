@@ -109,7 +109,20 @@ function hexToRgbTriplet(hex) {
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
 }
 
-// 打包时图库页的缩略图直接写成 CDN 地址，原路径留在 data-src，gallery/index.html 开头的脚本在 CDN 没取到时换回来
+// ---- 图片和歌走 CDN（地址在 src/aws.js）：写进 HTML 的图片打包时直接写成 CDN 地址，原路径留在 data-src，
+// CDN 没取到就由 FALLBACK 换回本站的同一张；连着错三张，剩下的都直接从本站取（src/aws.js 也认 window.mediaDown）
+const FALLBACK = `window.mediaMissed=0;addEventListener("error",e=>{const back=i=>{const s=i.dataset.src;delete i.dataset.src;i.src=s},t=e.target;if(t.tagName!=="IMG"||!t.dataset||!t.dataset.src)return;back(t);if(++window.mediaMissed>=3&&!window.mediaDown){window.mediaDown=true;document.querySelectorAll("img[data-src]").forEach(back)}},true);`;
+
+/** CDN 地址：环境变量 VITE_MEDIA_CDN，没有就读 src/aws.js 里 const CDN 那一行。只在打包时用，本地开发照旧从本站取 */
+export function mediaCdn(root, env) {
+  let cdn = env.VITE_MEDIA_CDN || "";
+  if (!cdn) try { cdn = fs.readFileSync(path.join(root, "src", "aws.js"), "utf8").match(/^const CDN = "([^"]*)"/m)?.[1] || ""; } catch { /* 没有这个文件 */ }
+  return cdn.replace(/\/+$/, "");
+}
+
+/** <img> 的 src：配了 CDN 而且是 /img/、/holo/、/music/ 下的图，就写 CDN 地址，再把原路径留给 FALLBACK */
+export const imgSrc = (src, cdn) => (cdn && /^\/(img|holo|music)\//.test(src) ? `src="${escapeHtml(cdn + src)}" data-src="${escapeHtml(src)}"` : `src="${escapeHtml(src)}"`);
+
 function renderStaticList(items, cdn = "") {
   return items.map((item, idx) => {
     const ratio = Number((item.w / item.h).toFixed(6));
@@ -117,7 +130,7 @@ function renderStaticList(items, cdn = "") {
     const alt = escapeHtml(item.title || "图片");
     const lazy = idx >= 3 ? ` loading="lazy"` : "";
     const isCut = Boolean(item.cut);
-    const imgSrc = item.cut || item.thumb, srcAttr = cdn ? `src="${escapeHtml(cdn + imgSrc)}" data-src="${escapeHtml(imgSrc)}"` : `src="${escapeHtml(imgSrc)}"`;
+    const srcAttr = imgSrc(item.cut || item.thumb, cdn);
     const bgStyle = isCut ? "" : `;background:rgb(${glow} / .18)`;
     const titleHtml = item.title ? `<span class="name">${escapeHtml(item.title)}</span>` : "";
     const idAttr = escapeHtml(item.id);
@@ -141,13 +154,6 @@ function renderStaticList(items, cdn = "") {
       `</li>`
     );
   }).join("");
-}
-
-/** CDN 地址：环境变量 VITE_MEDIA_CDN，没有就读 src/aws.js 里 const CDN 那一行。只在打包时用，本地开发照旧从本站取 */
-function mediaCdn(root, env) {
-  let cdn = env.VITE_MEDIA_CDN || "";
-  if (!cdn) try { cdn = fs.readFileSync(path.join(root, "src", "aws.js"), "utf8").match(/^const CDN = "([^"]*)"/m)?.[1] || ""; } catch { /* 没有这个文件 */ }
-  return cdn.replace(/\/+$/, "");
 }
 
 export default function gallery() {
@@ -274,9 +280,8 @@ export default function gallery() {
       return `export default ${JSON.stringify(items)};`;
     },
     async transformIndexHtml(html) {
-      if (!html.includes("<!--gallery-->")) return html;
-      const { items } = await getManifest();
-      return html.replace("<!--gallery-->", renderStaticList(items, cdn));
+      if (html.includes("<!--gallery-->")) html = html.replace("<!--gallery-->", renderStaticList((await getManifest()).items, cdn));
+      return { html, tags: cdn ? [{ tag: "script", injectTo: "head", children: FALLBACK }] : [] }; // 没配 CDN 时什么也不加
     },
     configureServer(server) {
       const imgDir = path.resolve(root, "public", "img");
