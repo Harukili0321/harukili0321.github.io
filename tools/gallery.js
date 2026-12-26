@@ -109,14 +109,15 @@ function hexToRgbTriplet(hex) {
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
 }
 
-function renderStaticList(items) {
+// 打包时图库页的缩略图直接写成 CDN 地址，原路径留在 data-src，gallery/index.html 开头的脚本在 CDN 没取到时换回来
+function renderStaticList(items, cdn = "") {
   return items.map((item, idx) => {
     const ratio = Number((item.w / item.h).toFixed(6));
     const glow = hexToRgbTriplet(item.color);
     const alt = escapeHtml(item.title || "图片");
     const lazy = idx >= 3 ? ` loading="lazy"` : "";
     const isCut = Boolean(item.cut);
-    const imgSrc = item.cut || item.thumb;
+    const imgSrc = item.cut || item.thumb, srcAttr = cdn ? `src="${escapeHtml(cdn + imgSrc)}" data-src="${escapeHtml(imgSrc)}"` : `src="${escapeHtml(imgSrc)}"`;
     const bgStyle = isCut ? "" : `;background:rgb(${glow} / .18)`;
     const titleHtml = item.title ? `<span class="name">${escapeHtml(item.title)}</span>` : "";
     const idAttr = escapeHtml(item.id);
@@ -126,7 +127,7 @@ function renderStaticList(items) {
         `<a class="frame" href="${escapeHtml(item.url)}" data-open="${idAttr}">` +
           `<span class="curtain" aria-hidden="true"></span>` +
           `<span class="proj">` +
-            `<img src="${escapeHtml(imgSrc)}" alt="${alt}" width="${item.w}" height="${item.h}"${lazy} decoding="async" style="aspect-ratio:${item.w}/${item.h}${bgStyle}">` +
+            `<img ${srcAttr} alt="${alt}" width="${item.w}" height="${item.h}"${lazy} decoding="async" style="aspect-ratio:${item.w}/${item.h}${bgStyle}">` +
           `</span>` +
         `</a>` +
         `<span class="rail" aria-hidden="true"></span>` +
@@ -142,8 +143,15 @@ function renderStaticList(items) {
   }).join("");
 }
 
+/** CDN 地址：环境变量 VITE_MEDIA_CDN，没有就读 src/aws.js 里 const CDN 那一行。只在打包时用，本地开发照旧从本站取 */
+function mediaCdn(root, env) {
+  let cdn = env.VITE_MEDIA_CDN || "";
+  if (!cdn) try { cdn = fs.readFileSync(path.join(root, "src", "aws.js"), "utf8").match(/^const CDN = "([^"]*)"/m)?.[1] || ""; } catch { /* 没有这个文件 */ }
+  return cdn.replace(/\/+$/, "");
+}
+
 export default function gallery() {
-  let root = process.cwd();
+  let root = process.cwd(), cdn = "";
   // 按内容哈希缓存转码结果，进程生命周期内每张图只编码一次
   const encodedByDigest = new Map(), smallByDigest = new Map();
   let cachePromise = null;
@@ -255,6 +263,7 @@ export default function gallery() {
     name: "gallery",
     configResolved(cfg) {
       root = cfg.root;
+      cdn = cfg.command === "build" ? mediaCdn(root, cfg.env) : "";
     },
     resolveId(id) {
       if (id === VIRTUAL_ID) return RESOLVED_ID;
@@ -267,7 +276,7 @@ export default function gallery() {
     async transformIndexHtml(html) {
       if (!html.includes("<!--gallery-->")) return html;
       const { items } = await getManifest();
-      return html.replace("<!--gallery-->", renderStaticList(items));
+      return html.replace("<!--gallery-->", renderStaticList(items, cdn));
     },
     configureServer(server) {
       const imgDir = path.resolve(root, "public", "img");

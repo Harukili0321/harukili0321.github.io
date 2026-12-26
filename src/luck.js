@@ -1,5 +1,6 @@
 // 礼物盒里的今日运势：一天一签，跟着屋里的钟，东京零点换。抽到哪张记在浏览器里，当天再拆还是这张
 import "./luck.css";
+import { media } from "./aws.js";
 import { tokyo } from "./tokyo.js";
 
 // odds 多容易抽到；rp 人品从几到几；tone 底色，ink 底色上的字；who 配哪几张图：图库里的文件名，写开头几个字就行，图删掉了就换别的；say 里挑一句。
@@ -44,8 +45,8 @@ export function draw(pictures) {
 async function prepare(slip, pictures) {
   const { tone, ink = "#120b2e", who } = SLIPS[slip.name], { date } = tokyo();
   const pic = [slip.who, ...who].map(k => pictures.find(p => p.cut && p.id.startsWith(k))).find(Boolean), img = new Image();
-  if (pic) Object.assign(img, { fetchPriority: "low", alt: pic.title, src: pic.full, onerror: () => { img.remove(); ready = null; } }); // 没下到的，下回再拆时重新取
-  const waits = [document.fonts.load('30px "HK Display"', "今日运势人品宜忌收下" + slip.name + slip.say + slip.yes.join("") + slip.no.join("") + date), pic && img.decode()];
+  if (pic) { Object.assign(img, { fetchPriority: "low", alt: pic.title }); media(img, pic.full, false).ready.catch(() => { img.remove(); ready = null; }); } // 配了 CDN 先从 CDN 取，不行换本站；都没下到的，下回再拆时重新取
+  const waits = [document.fonts.load('30px "HK Display"', "今日运势人品宜忌收下" + slip.name + slip.say + slip.yes.join("") + slip.no.join("") + date), pic && img.ready.then(() => img.decode())];
   await Promise.race([Promise.allSettled(waits), new Promise(r => setTimeout(r, 4000))]);
 
   return { bad: slip.name === "凶", open(at, done) {
