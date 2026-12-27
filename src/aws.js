@@ -3,11 +3,13 @@
 // 也可以用环境变量 VITE_MEDIA_CDN、VITE_API_BASE 覆盖（比如 .env.local）。
 // 这两行的写法别改：tools/gallery.js 打包时会照着读 CDN 那一行，把图库页的缩略图直接写成 CDN 地址
 const CDN = "";   // 例如 "https://dxxxxxxxxxxxxx.cloudfront.net"
-const API = "";   // 例如 "https://xxxxxxxxxx.lambda-url.ap-southeast-2.on.aws"
+const API = "https://3jy5j74ddzn4ujzb7qiq2zpoqi0etgwb.lambda-url.ap-southeast-2.on.aws";
 
 const env = import.meta.env;
 export const MEDIA_CDN = (env.VITE_MEDIA_CDN || CDN).replace(/\/+$/, "");
-export const API_BASE = (env.VITE_API_BASE || API).replace(/\/+$/, "");
+/** 在本机看（开发版、打包后的预览）时不连真的后端，不然自己每开一次网页都会算进访客数；要连就设 VITE_API_BASE */
+const HERE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+export const API_BASE = (env.VITE_API_BASE || (HERE ? "" : API)).replace(/\/+$/, "");
 
 /** 本地开发时照旧从本站取，免得改了图还要等 CDN；VITE_MEDIA_CDN_DEV=1 时开发版也走 CDN */
 const ON = !!MEDIA_CDN && (!env.DEV || env.VITE_MEDIA_CDN_DEV === "1");
