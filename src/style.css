@@ -127,6 +127,9 @@ header, #tools, main, #scrim { transition: opacity .3s; }
 .tuning #now { opacity: 0; transform: translateY(6px); }
 main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 / .8); text-wrap: balance; }
 
+#show-mine { width: .78em; height: .78em; vertical-align: -.06em; fill: none; stroke: var(--pink); stroke-width: 2.4; stroke-linecap: square; }
+#show-title:not(:empty) + #show-mine { margin-left: .28em; }
+
 #deck, .row { display: flex; gap: 4px; flex: none; width: 344px; pointer-events: auto; }
 .away:not(.wall) .row, :is(#show, #read) .row { width: auto; }
 #say { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }

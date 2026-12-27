@@ -3,21 +3,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
+import { card, escapeHtml } from "../src/gallery/item.js";
 import { cutout } from "./cutout.js";
 
 const VIRTUAL_ID = "virtual:gallery";
 const RESOLVED_ID = "\0" + VIRTUAL_ID;
 const IMG_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]);
 const ANIM_EXT = new Set([".gif", ".webp"]);
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function toSlug(name) {
   return name
@@ -65,7 +57,8 @@ function readCaptions(captionsPath) {
   }
 }
 
-async function analyzeAndEncode(buf, ext) {
+/** 尺寸、平均色、缩略图。仅自己可见的图上锁之前也用它（tools/add.mjs） */
+export async function analyzeAndEncode(buf, ext) {
   const hash8 = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 8);
   const maybeAnim = ANIM_EXT.has(ext);
   const meta = await sharp(buf, maybeAnim ? { animated: true } : undefined).metadata();
@@ -104,10 +97,8 @@ async function analyzeAndEncode(buf, ext) {
   return { hash8, w, h, bytes: buf.length, color, white, thumbBuf };
 }
 
-function hexToRgbTriplet(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
-}
+/** 抠好的图缩小一份，挂在墙上用 */
+export const shrink = cut => sharp(cut).resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer();
 
 // ---- 图片和歌走 CDN（地址在 src/aws.js）：写进 HTML 的图片打包时直接写成 CDN 地址，原路径留在 data-src，
 // CDN 没取到就由 FALLBACK 换回本站的同一张；连着错三张，剩下的都直接从本站取（src/aws.js 也认 window.mediaDown）
@@ -123,44 +114,15 @@ export function mediaCdn(root, env) {
 /** <img> 的 src：配了 CDN 而且是 /img/、/holo/、/music/ 下的图，就写 CDN 地址，再把原路径留给 FALLBACK */
 export const imgSrc = (src, cdn) => (cdn && /^\/(img|holo|music)\//.test(src) ? `src="${escapeHtml(cdn + src)}" data-src="${escapeHtml(src)}"` : `src="${escapeHtml(src)}"`);
 
-function renderStaticList(items, cdn = "") {
-  return items.map((item, idx) => {
-    const ratio = Number((item.w / item.h).toFixed(6));
-    const glow = hexToRgbTriplet(item.color);
-    const alt = escapeHtml(item.title || "图片");
-    const lazy = idx >= 3 ? ` loading="lazy"` : "";
-    const isCut = Boolean(item.cut);
-    const srcAttr = imgSrc(item.cut || item.thumb, cdn);
-    const bgStyle = isCut ? "" : `;background:rgb(${glow} / .18)`;
-    const titleHtml = item.title ? `<span class="name">${escapeHtml(item.title)}</span>` : "";
-    const idAttr = escapeHtml(item.id);
-    const cls = isCut ? "item is-cut" : "item";
-    return (
-      `<li class="${cls}" style="--r:${ratio};--glow:${glow};--i:${idx}" data-id="${idAttr}">` +
-        `<a class="frame" href="${escapeHtml(item.url)}" data-open="${idAttr}">` +
-          `<span class="curtain" aria-hidden="true"></span>` +
-          `<span class="proj">` +
-            `<img ${srcAttr} alt="${alt}" width="${item.w}" height="${item.h}"${lazy} decoding="async" style="aspect-ratio:${item.w}/${item.h}${bgStyle}">` +
-          `</span>` +
-        `</a>` +
-        `<span class="rail" aria-hidden="true"></span>` +
-        `<div class="meta">` +
-          titleHtml +
-          `<button class="copy" type="button" data-copy="${idAttr}">` +
-            `<span class="lbl">复制链接</span>` +
-            `<span class="ok" aria-hidden="true">已复制</span>` +
-          `</button>` +
-        `</div>` +
-      `</li>`
-    );
-  }).join("");
-}
+const renderStaticList = (items, cdn = "") => items.map((item, idx) => card(item, idx, imgSrc(item.cut || item.thumb, cdn))).join("");
 
 export default function gallery() {
   let root = process.cwd(), cdn = "";
   // 按内容哈希缓存转码结果，进程生命周期内每张图只编码一次
   const encodedByDigest = new Map(), smallByDigest = new Map();
   let cachePromise = null;
+
+  const lockedList = () => path.resolve(root, "public", "mine", "list.bin"); // 仅自己可见的图（tools/mine.js）
 
   function dropCache() {
     cachePromise = null;
@@ -234,6 +196,7 @@ export default function gallery() {
         bytes: info.bytes,
         color: info.color,
         white: info.white,
+        at: gitTimes.get(file) ?? 1e11, // 什么时候加的。仅自己可见的图要按它插进来
       };
 
       // 投影用的透明底：发布时抠好的在 public/holo；没经过发布工具的（比如直接在 GitHub 上传）现在按颜色抠
@@ -248,7 +211,7 @@ export default function gallery() {
         if (cut) { // 墙上挂小图，点开才换大的
           const sum = crypto.createHash("sha256").update(cut).digest("hex").slice(0, 8);
           if (!item.full) thumbs.set(item.full = `/img/t/${slug}-${sum}-full.webp`, cut);
-          if (!smallByDigest.has(sum)) smallByDigest.set(sum, await sharp(cut).resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true }).webp({ quality: 84 }).toBuffer());
+          if (!smallByDigest.has(sum)) smallByDigest.set(sum, await shrink(cut));
           item.cut = `/img/t/${slug}-${sum}-cut.webp`;
           thumbs.set(item.cut, smallByDigest.get(sum));
         }
@@ -277,7 +240,9 @@ export default function gallery() {
     async load(id) {
       if (id !== RESOLVED_ID) return;
       const { items } = await getManifest();
-      return `export default ${JSON.stringify(items)};`;
+      // mine 是锁着的那份名单的指纹，没有就是空的。名单换过，主人的浏览器才去重新取
+      const mine = fs.existsSync(lockedList()) ? crypto.createHash("sha256").update(fs.readFileSync(lockedList())).digest("hex").slice(0, 8) : "";
+      return `export default ${JSON.stringify(items)};\nexport const mine = ${JSON.stringify(mine)};`;
     },
     async transformIndexHtml(html) {
       if (html.includes("<!--gallery-->")) html = html.replace("<!--gallery-->", renderStaticList((await getManifest()).items, cdn));
@@ -289,13 +254,13 @@ export default function gallery() {
       const captionsPath = path.resolve(root, "src", "captions.json");
 
       const plainPath = path.resolve(root, "src", "plain.json");
-      server.watcher.add([imgDir, holoDir, captionsPath, plainPath]);
+      server.watcher.add([imgDir, holoDir, captionsPath, plainPath, lockedList()]);
 
       const onWatchChange = changed => {
         const resolved = path.resolve(changed);
         const inImg = resolved === imgDir || resolved.startsWith(imgDir + path.sep);
         const inHolo = resolved === holoDir || resolved.startsWith(holoDir + path.sep);
-        if (!inImg && !inHolo && resolved !== captionsPath && resolved !== plainPath) return;
+        if (!inImg && !inHolo && ![captionsPath, plainPath, lockedList()].includes(resolved)) return;
         dropCache();
         const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
         if (mod) server.moduleGraph.invalidateModule(mod);

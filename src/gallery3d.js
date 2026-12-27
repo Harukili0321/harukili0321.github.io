@@ -1,9 +1,9 @@
 // 图库：平时是右墙前的一排全息投影；打开后屋里的灯压暗，画面飞出来围着镜头转
 import * as THREE from "three";
-import pictures from "virtual:gallery";
 import room from "./room.json";
 import { ADD, OVER, picture, SWAY, world } from "./gl.js";
 import { standee } from "./hologram.js";
+import { pictures } from "./pictures.js";
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils, ease = t => t * t * (3 - 2 * t);
 const SPOT = room.gallery, WALL = new THREE.Matrix4().fromArray(SPOT.m), BACK = WALL.clone().invert(), EYE = new THREE.Vector3(...room.eye);
@@ -12,7 +12,7 @@ const AHEAD = new THREE.Vector3(Math.sin(YAW), 0, -Math.cos(YAW)), RIGHT = new T
 const GAP = .06, GLOW = .03, BELT = .035;                           // 墙上的间隔；画面外一圈辉光的宽度；传送带速度（米/秒）
 const REACH = SPOT.w / 2, FADE = .32;                               // 传送带和台面上那条发光缝一样宽，刚好占满木格栅；两头这么长的一段（米）慢慢淡入淡出
 const NEAR = 1.25, FAR = 1.42;                                      // 打开后当前张和两侧离镜头多远
-const N = pictures.length, LOOP = N > 3;
+let N = 0, LOOP = false;                                            // 有几张；够不够首尾相接。要等仅自己可见的也补进来（pictures.js 的 ready）才数得准
 const mod = (a, n) => ((a % n) + n) % n;
 
 // 摆设晃到投影和光幕前面时，挡住的地方不画
@@ -130,6 +130,8 @@ class Card {
 
 export class Gallery {
   constructor(calm) {
+    N = pictures.length;
+    LOOP = N > 3;
     this.calm = calm;
     this.group = new THREE.Group();
     this.cards = pictures.map((p, i) => new Card(p, i));

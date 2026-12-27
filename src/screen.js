@@ -1,11 +1,11 @@
 // 显示器：主页的云由着色器现场生成，其余节目画在画布上。
 // 合成好的画面同时给屏幕、窗外的广告牌用，它的平均颜色会照亮整间屋子
 import * as THREE from "three";
-import pictures from "virtual:gallery";
 import { media } from "./aws.js";
 import room from "./room.json";
 import { canvas, FONT, Pass, stream, texOf, world } from "./gl.js";
 import { ICON } from "./icons.js";
+import { pictures } from "./pictures.js";
 import { groups, projects } from "./projects.js";
 import { glsl, MID } from "./sign.js";
 import { tokyo } from "./tokyo.js";

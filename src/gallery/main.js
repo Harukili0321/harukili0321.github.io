@@ -1,9 +1,11 @@
 import "../fonts.css";
 import "./style.css";
-import items from "virtual:gallery";
 import { media, swap } from "../aws.js";
+import { pictures as items, ready, save } from "../pictures.js";
+import { card, hexToRgbTriplet } from "./item.js";
 
 const ORIGIN = "https://harukili0321.github.io";
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="; // 图还没开锁时先占着位置
 const $ = id => document.getElementById(id);
 
 const grid = $("grid");
@@ -14,6 +16,8 @@ const vProj = $("v-proj");
 const vThumb = $("v-thumb");
 const vFull = $("v-full");
 const vTitle = $("v-title");
+const vMine = $("v-mine");
+const vName = $("v-name");
 const vCopyUrl = $("v-copy-url");
 const vCopyMd = $("v-copy-md");
 const vDown = $("v-down");
@@ -22,7 +26,7 @@ const vNext = $("v-next");
 const vClose = $("v-close");
 const live = $("live");
 
-const indexById = new Map(items.map((item, i) => [item.id, i]));
+let indexById = new Map(items.map((item, i) => [item.id, i]));
 const decodedUrls = new Map(); // 路径 → 真正取到它的地址（CDN 或本站）
 const preloadedUrls = new Set();
 const copyTimers = new WeakMap();
@@ -42,11 +46,6 @@ if (!calm && !location.hash) {
     document.documentElement.classList.add("boot");
     setTimeout(() => { document.documentElement.classList.remove("boot"); }, 950);
   }
-}
-
-function hexToRgbTriplet(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
 }
 
 function directUrl(item) {
@@ -155,7 +154,7 @@ function showItem(index) {
   let maxH = item.h;
   if (isCut) {
     const gridImg = grid.querySelector(`[data-open="${CSS.escape(item.id)}"] img`);
-    if (gridImg && gridImg.naturalWidth && gridImg.naturalHeight) {
+    if (gridImg && gridImg.naturalWidth > 1 && gridImg.naturalHeight) { // 1 像素的是 BLANK，还没开锁
       maxW = gridImg.naturalWidth;
       maxH = gridImg.naturalHeight;
     }
@@ -163,13 +162,17 @@ function showItem(index) {
   setViewerBounds(maxW, maxH);
 
   vTitle.textContent = item.title;
-  vDown.href = item.url;
-  vDown.download = item.file;
+  vMine.toggleAttribute("hidden", !item.mine);
+  vName.hidden = !item.title && !item.mine;
+  vCopyUrl.hidden = vCopyMd.hidden = Boolean(item.mine); // 仅自己可见的没有直链
+  vDown.href = item.mine ? hashFor(item) : item.url;
+  if (item.mine) vDown.removeAttribute("download");
+  else vDown.download = item.file;
   resetCopyButton(vCopyUrl);
   resetCopyButton(vCopyMd);
 
   if (isCut) {
-    swap(vThumb, item.full);
+    const swapped = swap(vThumb, item.full);
     vThumb.alt = alt;
     vFull.hidden = true;
     vFull.removeAttribute("src");
@@ -179,8 +182,10 @@ function showItem(index) {
         setViewerBounds(vThumb.naturalWidth, vThumb.naturalHeight);
       }
     };
-    if (vThumb.complete) syncCutSize();
-    else vThumb.addEventListener("load", syncCutSize, { once: true });
+    swapped.then(() => { // 锁着的要等开了锁才换上，早了量到的是上一张
+      if (vThumb.complete) syncCutSize();
+      else vThumb.addEventListener("load", syncCutSize, { once: true });
+    });
   } else {
     swap(vThumb, item.thumb);
     vThumb.alt = alt;
@@ -306,6 +311,13 @@ vCopyMd.addEventListener("click", () => {
   if (item) handleCopy(vCopyMd, markdownText(item), `已复制${item.title ? `“${item.title}”的` : ""} Markdown`);
 });
 
+vDown.addEventListener("click", e => {
+  const item = items[current];
+  if (!item?.mine || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  save(item).catch(err => console.warn(err));
+});
+
 vPrev.addEventListener("click", () => stepViewer(-1));
 vNext.addEventListener("click", () => stepViewer(1));
 vClose.addEventListener("click", () => closeViewer());
@@ -377,3 +389,26 @@ back.addEventListener("click", e => {
 });
 
 syncFromHash();
+
+// ---- 仅自己可见的图：认出主人以后，照着顺序补进网格
+ready.then(() => {
+  if (!items.some(item => item.mine)) return;
+  const shown = viewer.open && [...indexById].find(([, i]) => i === current)?.[0];
+  indexById = new Map(items.map((item, i) => [item.id, i]));
+  if (shown) current = indexById.get(shown);
+  const near = new IntersectionObserver(list => { // 快滚到了才去取
+    for (const { isIntersecting, target } of list) {
+      if (!isIntersecting) continue;
+      near.unobserve(target);
+      media(target, target.dataset.mine, false);
+    }
+  }, { rootMargin: "900px" });
+  items.forEach((item, i) => {
+    if (!item.mine) return;
+    grid.insertBefore(document.createRange().createContextualFragment(card(item, i, `src="${BLANK}"`)), grid.children[i] ?? null);
+    const img = grid.children[i].querySelector("img");
+    img.dataset.mine = item.cut || item.thumb;
+    near.observe(img);
+  });
+  if (!viewer.open) syncFromHash(); // 地址里写的是其中一张
+});

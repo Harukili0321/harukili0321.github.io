@@ -1,10 +1,10 @@
 import "./fonts.css";
 import "./style.css";
-import pictures from "virtual:gallery";
 import { API_BASE } from "./aws.js";
 import all from "./channels.json";
 import { ICON } from "./icons.js";
 import { me } from "./me.js";
+import { pictures, ready, save } from "./pictures.js";
 import { MODES, Player } from "./player.js";
 import { projects } from "./projects.js";
 import { Sound } from "./sound.js";
@@ -247,8 +247,10 @@ const spot = i => "#gallery/" + encodeURIComponent(pictures[i].id), link = p => 
 function label(i) {
   const p = pictures[shot = i];
   $("show-title").textContent = p.title; // 没起名就留空
-  $("show-down").href = p.url;
-  $("show-down").download = p.file;
+  $("show-mine").toggleAttribute("hidden", !p.mine);
+  $("copy-link").hidden = $("copy-md").hidden = !!p.mine; // 仅自己可见的没有直链
+  $("show-down").href = p.mine ? spot(i) : p.url;
+  if (p.mine) $("show-down").removeAttribute("download"); else $("show-down").download = p.file;
   for (const b of document.querySelectorAll(".copied")) b.classList.remove("copied");
   if (shown) history.replaceState(history.state, "", spot(i));
   clearTimeout(winding);
@@ -306,6 +308,7 @@ async function copy(text, button) {
   clearTimeout(button.timer);
   button.timer = setTimeout(() => { button.classList.remove("copied"); $("say").textContent = ""; }, 1600);
 }
+$("show-down").addEventListener("click", e => { const p = pictures[shot]; if (p.mine && plain(e)) { e.preventDefault(); save(p).catch(e => console.warn(e)); } });
 $("copy-link").addEventListener("click", e => copy(link(pictures[shot]), e.currentTarget));
 $("copy-md").addEventListener("click", e => copy(`![${pictures[shot].title}](${link(pictures[shot])})`, e.currentTarget));
 
@@ -749,7 +752,7 @@ addEventListener("popstate", route);
 addEventListener("hashchange", route);
 (async () => {
   try {
-    const { Stage } = await import("./stage.js");
+    const [{ Stage }] = await Promise.all([import("./stage.js"), ready]); // 墙上挂几张，进屋前就要定下来
     stage = new Stage($("stage"), channels, { calm, lite, player, tag: matchMedia("(hover: hover)").matches ? $("tag") : null });
     if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __player: player }); // 本地截封面图用，正式构建里没有
     await stage.load(p => { $("load").textContent = `正在开机 ${Math.round(p * 100)}%`; });

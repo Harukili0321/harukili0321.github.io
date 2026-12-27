@@ -95,7 +95,7 @@ document.getElementById("poster").innerHTML = `<source media="(max-aspect-ratio:
   </div>
   <div id="show" inert>
     <section aria-live="polite">
-      <h2 id="show-title"></h2>
+      <h2><span id="show-title"></span><svg id="show-mine" viewBox="0 0 24 24" role="img" aria-label="仅自己可见" hidden><path d="M5.5 11h13v9h-13zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/></svg></h2>
     </section>
     <div class="row">
       <button id="show-prev" class="step" type="button" aria-label="上一张"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>

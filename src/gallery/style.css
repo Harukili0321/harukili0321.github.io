@@ -667,7 +667,10 @@ html.boot .frame {
     calc(clamp(16px, 3vw, 48px) + env(safe-area-inset-left));
 }
 
-#v-title {
+#v-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-family: var(--display);
   font-size: 18px;
   line-height: 1.4;
@@ -677,6 +680,21 @@ html.boot .frame {
 
 #v-title:empty {
   display: none;
+}
+
+/* 仅自己可见的图：一把锁 */
+.mine {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--pink);
+  stroke-width: 2.2;
+  stroke-linecap: square;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .actions {
