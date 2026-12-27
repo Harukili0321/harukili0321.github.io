@@ -55,6 +55,7 @@
 - `holo` 是显示器上方的全息图：写封面路径就投封面，也可以在 `src/hologram.js` 里做专属的。
 - “回到房间”默认一直显示，会自己避开网页的按钮。只想在某个状态下显示，就写 `"back": "CSS 选择器"`，选得到元素时才出现。
 - 每个项目有自己的链接：`https://harukili0321.github.io/#projects/egress`，打开就选中它。
+- “面包夹”是一个网页，`public/works/bread/index.html`：谁能夹、谁不能夹写在脚本开头的 `WHO`，越来越快的节奏在 `HARD`。图是 `python tools/bread.py` 从图库抠好的图里裁出来另存的，图库删了原图也不影响；加人先改那个脚本里的 `WHO`。改了字跑一次 `python tools/font.py`。
 
 ## 放歌
 

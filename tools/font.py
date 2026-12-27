@@ -77,7 +77,7 @@ def css(family, out, r):
 
 
 DARK, LUCK = sorted((ROOT / "src").glob("blackout*.js")), [ROOT / "src/luck.js"]
-pages = [ROOT / "index.html", ROOT / "gallery/index.html", *(p for p in (ROOT / "src").rglob("*.js") if p not in DARK + LUCK), *(ROOT / f"src/{n}.json" for n in ("channels", "projects", "captions", "songs"))]
+pages = [ROOT / "index.html", ROOT / "gallery/index.html", ROOT / "public/works/bread/index.html", *(p for p in (ROOT / "src").rglob("*.js") if p not in DARK + LUCK), *(ROOT / f"src/{n}.json" for n in ("channels", "projects", "captions", "songs"))]
 read = lambda pages: "".join(re.sub(r"/\*.*?\*/|(?<![:\"'])//[^\n]*|<!--.*?-->", "", p.read_text(encoding="utf-8"), flags=re.S) for p in pages if p.exists())  # 注释里的字不算
 shown = lambda c: c.isprintable() or c == "\u3000"  # noqa: E731  全角空格也得算：isprintable 不认它，漏掉的话浏览器会为了一个空格去下全字库
 used = {ord(c) for c in read(pages) if shown(c)} | set(range(0x20, 0x7F))
