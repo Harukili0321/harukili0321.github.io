@@ -69,8 +69,13 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
     for (let i = 0; i < CORNERS.length; i++) { put(i); if (!busy()) return; }
     put(was);
   };
-  let timer;
-  const later = () => { clearTimeout(timer); timer = setTimeout(settle, 160); };
+  let timer = 0, since = 0;
+  const later = () => { // 等网页停下来再量；小游戏每一帧都在动，等不到停，最多拖 320 毫秒
+    const now = performance.now();
+    if (!timer) since = now;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = 0; settle(); }, Math.max(0, Math.min(160, since + 320 - now)));
+  };
   const start = () => {
     document.body.append(host);
     put(0);
