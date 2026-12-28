@@ -374,6 +374,7 @@ export class Toys {
     this.forget();
     this.nudge(k);
     TAPS[ALIAS[name] ?? name]?.call(this, { k, n: +k.match(/\d+$/)?.[0], point, uv, b, top: b && V3(b[0], b[1] + b[4], b[2]) });
+    this.stage.neko.tell("toy", { k: name, point, on: name !== "vacuum" || this.robot.on });
   }
   /** 门锁连着按五下，它当成有人在撬：封锁，停电（blackout.js）。第三下就先把那边的代码取来，到时候不用等 */
   pry(k) {
@@ -438,7 +439,7 @@ export class Toys {
     this.bulbs.update(t, dt, px);
     this.targets.vacuum.position.copy(this.robot.update(t, dt) ?? V3(boxes.vacuum[0], 0, boxes.vacuum[2])).y = .055;
     this.targets.vacuum.updateMatrixWorld();
-    if (seen("pad")) { const said = this.pad.update(dt); if (said === "star") this.sound.coin(); else if (said === "over") this.sound.buzz(); }
+    if (seen("pad")) { const said = this.pad.update(dt); if (said === "star") this.sound.coin(); else if (said === "over") { this.sound.buzz(); this.stage.neko.tell(this.pad.record ? "record" : "gameover"); } }
     if (this.tablet && seen("tablet")) this.tablet.update(dt);
     this.busy = Math.max(0, this.busy - dt * .4);
     this.rack.material.uniforms.uTime.value = t;

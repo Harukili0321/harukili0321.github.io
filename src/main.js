@@ -111,7 +111,7 @@ const arrive = (frame, old) => new Promise(done => {
   const t = setInterval(() => { const d = frame.contentDocument; if (!frame.isConnected) clearInterval(t); else if (d && d !== old && d.URL !== "about:blank" && d.readyState !== "loading") { clearInterval(t); done(); } }, 40);
   frame.addEventListener("load", () => { clearInterval(t); done(); }, { once: true });
 });
-const shell = on => { for (const e of document.querySelectorAll("header, #tools, main")) e.inert = on; };
+const shell = on => { for (const e of document.querySelectorAll("header, #tools, main")) e.inert = on; if (stage) stage.neko.mind.hold = on; };   // 上面盖着东西的时候，猫娘先别开口
 function open(href, push = true) {
   if (page) return;
   const frame = Object.assign(document.createElement("iframe"), { id: "page", src: href, allow: "autoplay; fullscreen; clipboard-read; clipboard-write; gamepad; screen-wake-lock" }), me = page = { frame, title: document.title };
@@ -161,6 +161,7 @@ function leave(sync = true) {
   document.title = title;
   shell(false);
   setTimeout(() => frame.remove(), 400);
+  stage?.neko.tell("pageback");
   if (sync) { if (history.length === depth) history.back(); else history.replaceState(null, "", address()); }
   $("go").focus({ preventScroll: true, focusVisible: false });
 }
@@ -242,10 +243,12 @@ async function greet() {
 
 // ---- 投影图库：在房间里直接看，不跳页面
 let shown = false, pushed = false, shot = -1, winding;
+const seen = new Set();                // 这一趟看了哪几张
 const spot = i => "#gallery/" + encodeURIComponent(pictures[i].id), link = p => ORIGIN + p.url;
 
 function label(i) {
   const p = pictures[shot = i];
+  seen.add(i);
   $("show-title").textContent = p.title; // 没起名就留空
   $("show-mine").toggleAttribute("hidden", !p.mine);
   $("copy-link").hidden = $("copy-md").hidden = !!p.mine; // 仅自己可见的没有直链
@@ -263,6 +266,7 @@ function show(i, push = true) {
   if (shown) { stage.unzoom(); stage.gallery.go(i); return; }
   shown = true;
   pushed = push;
+  seen.clear();
   if (push) history.pushState({ show: true }, "", spot(i));
   sound.enter();
   root.classList.add("showing");
@@ -282,6 +286,7 @@ function hide(sync = true) {
   $("show").inert = true;
   zone(stage.zone);
   stage.hideGallery();
+  if (seen.size > 1) stage.neko.tell("gclose", { n: seen.size });
   if (!sync) return;
   if (pushed) history.back(); else history.replaceState(null, "", address());
 }
@@ -350,6 +355,7 @@ function shut(sync = true) {
   $("read").inert = true;
   zone(stage.zone);
   stage.putBook();
+  if (!game) stage.neko.tell("bookback");
   if (!sync) return;
   if (pulled) history.back(); else history.replaceState(null, "", address());
 }
@@ -363,8 +369,9 @@ $("read-flip").addEventListener("click", flip);
 $("read-close").addEventListener("click", () => shut());
 
 // ---- 今日运势：礼物盒里拆出来的一张签（luck.js）。点哪儿都能收起，后退键也行
-let slip = null, folding = false; // slip：摊开着的时候，是把它收走的函数
-function unfold({ bad, open }, at) {
+let slip = null, folding = false, luck; // slip：摊开着的时候，是把它收走的函数；luck：签好不好
+function unfold({ bad, mood, open }, at) {
+  luck = mood;
   slip = open(at, fold);
   history.pushState({ luck: true }, "", location.href);
   root.classList.add("lucky");
@@ -382,6 +389,7 @@ function folded() {
   shell(false);
   sound.click();
   if (now === MUSIC) history.replaceState(null, "", address()); // 摊开的时候可能换过歌
+  stage?.neko.tell("luck." + luck);
 }
 
 // ---- 留言板（guestbook.js）：右上角的“留言”。接口地址没填（src/aws.js）就不出现，也不发请求；网址加 ?demo-guestbook 用假数据预览
@@ -401,6 +409,7 @@ function pin() {
     $("board-open").setAttribute("aria-expanded", "true");
     shell(true);
     sound.slide();
+    stage?.neko.tell("board");
   }).catch(e => console.warn(e));
 }
 function unpin() { if (board && !closing) { closing = true; history.back(); } } // 和按后退键走同一条路，真正收走在 route 里
@@ -415,6 +424,7 @@ function unpinned() {
   $("board-open").focus({ preventScroll: true, focusVisible: false });
 }
 $("board-open").addEventListener("click", pin);
+addEventListener("neko", e => stage?.neko.tell(e.detail)); // 点了赞、留了言（guestbook.js），猫娘会来道谢
 
 function route() { // 前进、后退、手改地址
   if (slip) { folded(); return; }
@@ -488,6 +498,7 @@ addEventListener("blur", () => { if (stage) stage.look.kx = stage.look.ky = 0; }
 let back;
 function list(on) {
   root.classList.toggle("listing", on);
+  if (stage) stage.neko.mind.hold = on;
   $("list-open").setAttribute("aria-expanded", on);
   for (const e of document.querySelectorAll("header, #tools, main")) e.inert = on;
   if (on) { back = document.activeElement; $("list-close").focus(); } else back?.focus();
@@ -509,6 +520,7 @@ $("sound").addEventListener("click", () => {
   $("sound").setAttribute("aria-pressed", sound.on);
   $("sound").textContent = sound.on ? "关雨声" : "开雨声";
   player.onchange();
+  if (sound.on) stage?.neko.tell("rainsound");
 });
 
 // ---- 直接操作画面：拖动转身，滚轮和双指缩放，点屏幕、玻璃屏、墙上的投影、书架上的书，拧旋钮；图库打开时拖动改成换图，放大后拖动是挪着看；拿着书时拖动是转书
@@ -772,16 +784,40 @@ addEventListener("hashchange", route);
     // 猫娘说话：气泡跟着她的头走
     const meow = $("meow"), { neko } = stage;
     let quiet = 0;
-    neko.onsay = (text, sec) => { meow.firstElementChild.textContent = text; meow.classList.add("on"); quiet = performance.now() + sec * 1000; };
+    /** 断成两行时第二行从哪儿起：靠中间的标点后面。没有标点就从正中间 */
+    const half = list => {
+      const wide = list.map(c => (c.length > 1 ? 3 : 1)), all = wide.reduce((a, b) => a + b); let run = 0, best = Math.ceil(list.length / 2), far = Infinity;
+      for (let i = 1; i < list.length; i++) { run += wide[i - 1]; const d = Math.abs(run - all / 2); if (/[，！？…～♪☆♥]/.test(list[i - 1]) && !/[，！？…～♪☆♥]/.test(list[i][0]) && d < far && d < all * .3) { far = d; best = i; } }
+      const word = i => /^[A-Za-z]$/.test(list[i - 1] ?? "") && /^[A-Za-z]$/.test(list[i] ?? ""); let end = best;   // 别把英文名字从中间断开
+      while (word(end)) end++;
+      if (end < list.length) return end;
+      while (word(best)) best--;
+      return best;
+    };
+    neko.onsay = (text, sec) => { // 一个字一个字冒出来，和嘴对得上；颜文字整个一起冒。窄的屏幕一行放不下，就断成两行
+      const list = text.match(/Σ?\([^()\u4e00-\u9fff]{2,}\)(?:zzZ|[ノ♪☆])?|[^]/gu), put = cut => {
+        meow.classList.toggle("two", !!cut);
+        meow.firstElementChild.replaceChildren(...list.flatMap((c, i) => { const b = document.createElement("b"); b.textContent = c; b.style.animationDelay = `${i * 55}ms`; return i && i === cut ? [document.createElement("br"), b] : [b]; }));
+      };
+      put(); if (meow.offsetWidth > innerWidth - 20) put(half(list));
+      meow.classList.add("on");
+      quiet = performance.now() + sec * 1000;
+    };
     neko.onpurr = on => sound.rumble(on);
-    me.then(who => neko.temper.know(who, { pics: pictures.length, songs: player.songs.length }, () => player.playing));
+    me.then(async who => {
+      if (!who.owner) import("./neko-lines.js").then(m => { neko.temper.book = m.LINES; }, e => console.warn(e)); // 对来客说的话。主人的在他自己的盒子里
+      neko.temper.know(who, { pics: pictures.length, songs: player.songs.length }, () => player.playing);
+    });
+    document.documentElement.addEventListener("mouseleave", e => { if (e.clientY < 4 && performance.now() > 45000) neko.tell("leave"); }); // 鼠标往标签页那边去了，像是要走
     const follow = () => {
       requestAnimationFrame(follow);
       if (!quiet) return;
       const p = neko.mesh.visible && !shown && neko.above(stage.camera);
       if (!p || performance.now() > quiet) { quiet = 0; meow.classList.remove("on"); return; }
       const w = meow.offsetWidth / 2 + 10, top = $("tools").getBoundingClientRect().bottom + meow.firstElementChild.offsetHeight + 6; // 别盖住右上角的歌名和按钮
-      meow.style.transform = `translate(${Math.round(Math.min(innerWidth - w, Math.max(w, p[0])))}px, ${Math.round(Math.max(top, p[1]))}px)`;
+      const x = Math.min(innerWidth - w, Math.max(w, p[0])), end = Math.max(0, w - 36);
+      meow.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.max(top, p[1]))}px)`;
+      meow.style.setProperty("--tip", `${Math.round(Math.min(end, Math.max(-end, p[0] - x)))}px`); // 贴着屏幕边、气泡挪不过去的时候，尖角还指着她
     };
     follow();
     stage.run();

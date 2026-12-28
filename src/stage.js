@@ -523,7 +523,8 @@ export class Stage {
     this.dial.hot = hit?.name === "dial";
     this.gallery.hover = hit?.name === "card" ? hit.i : -1;
     this.neko.hot = hit?.name === "neko";
-    if (hit?.name === "card") this.neko.notice("card");
+    if (hit?.name === "card") this.neko.tell("look");
+    if (hit?.name === "book") this.neko.tell("book");
     const toy = this.toys?.hover(hit?.name === "toy" ? hit : null);
     if (hit?.name === "toy") return toy;
     if (!hit) return false;
@@ -536,7 +537,6 @@ export class Stage {
     this.guide.draw();
     this.dial.show(i, step);
     this.holo.show(this.monitor.holo);
-    this.neko.notice("screen");
     this.wantFocus = i === 0 ? 0 : 1;
     this.unzoom();
     if (!quick) this.look.face(0);
@@ -584,7 +584,9 @@ export class Stage {
     for (const key of SKINS) { const u = this.skin(key); if (u) lit(u); }
     this.neko.update(t, dt, {
       on: on && !this.neko.out, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
-      tv: monitor.light, neon: sign.MID.map(v => v * this.neon), pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value, ...this.glim,   // glim：停电时照着她的几盏灯
+      tv: monitor.light, neon: sign.MID.map(v => v * this.neon), pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value,
+      renderer, sky: this.sky, zoom: this.zoom, rain: !!this.city.wantRain, dark: !!this.toys?.wantDark, neonOn: this.neonOn, scheme: this.scheme, channel: monitor.channel.id, playing: this.player.playing, song: this.player.song?.file, volume: this.player.volume,   // 屋里变了什么，她自己会看（neko-mind.js）
+      ...this.glim,   // glim：停电时照着她的几盏灯
     });
     s.uTime.value = t;
     s.uTv.value.copy(monitor.light).multiplyScalar(1.5 + this.dive * 2);

@@ -1,11 +1,15 @@
-// 住在屋里的猫娘。平面的画（tools/neko.py），铺在一张网格上：头发、尾巴、耳朵会晃，表情整块换，颜色跟着屋里的灯变；
-// 会呼吸、眨眼、甩尾巴、跟着鼠标歪头。你往哪儿看她就在哪儿，待的地方和说的话在 neko-spots.js
+// 住在屋里的猫娘。平面的画（tools/neko.py），铺在一张网格上：头发、尾巴、耳朵会晃，颜色跟着屋里的灯变；会呼吸、甩尾巴、跟着鼠标歪头。
+// 你往哪儿看她就在哪儿：待的地方、有哪些姿势在 neko-spots.js，脸在 neko-face.js，小动作在 neko-moves.js，什么时候做什么在 neko-mind.js，来的是谁、说什么在 neko-temper.js
 import * as THREE from "three";
 import room from "./room.json";
 import { COMMON, picture } from "./gl.js";
-import { ARTS, SPOTS } from "./neko-spots.js";
+import { ARTS, BOUNCE, SPOTS, WINDOW } from "./neko-spots.js";
+import { Doll, Poise } from "./neko-doll.js";
+import { Face } from "./neko-face.js";
+import { Mind } from "./neko-mind.js";
+import { MOVES } from "./neko-moves.js";
+import { Pops } from "./neko-pops.js";
 import { Temper } from "./neko-temper.js";
-import { BOUNCE, WINDOW } from "./neko-spots.js";
 import { Sparks } from "./sparks.js";
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils, EYE = new THREE.Vector3(...room.eye), LAMPS = 7, TAU = Math.PI * 2, any = a => a[Math.floor(Math.random() * a.length)];
@@ -18,31 +22,43 @@ out vec3 vW; out vec2 vUv;
 void main() { vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vUv = uv; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
 const BODY = /* glsl */ `
-uniform sampler2D tMap, tFace, tFront, tPart;
-uniform vec3 uX, uY, uZ, uAmb, uLc[${LAMPS}]; uniform vec4 uLp[${LAMPS}], uBox, uPart;
-uniform vec2 uLook; uniform float uBack[${LAMPS}], uShow, uKey, uSat, uTime, uFloor, uFoot, uGround, uFront, uRatio, uEdge, uFace, uEyes, uLips, uOwn;
-// 脸上会变的东西都单独画好，一列五格：0 闭眼、1 眯眼笑、2 小猫嘴、3 眼珠、4 眼眶。盖上去就行，哪儿都不拉伸
-vec4 tile(vec2 uv, float row) {
-  vec2 q = (uv - uBox.xy) / uBox.zw, i = step(vec2(0.), q) * step(q, vec2(1.));
-  return crisp(tFace, vec2(clamp(q.x, 0., 1.), (clamp(q.y, .002, .998) + row) / 5.)) * i.x * i.y;
+uniform sampler2D tMap, tPatch, tFace, tFront, tPart;
+uniform vec3 uX, uY, uZ, uAmb, uLc[${LAMPS}]; uniform vec4 uLp[${LAMPS}], uBox, uPart, uRect;
+uniform vec2 uSpan; uniform float uBack[${LAMPS}], uShow, uKey, uSat, uTime, uFloor, uFoot, uGround, uDoll, uFront, uRatio, uEdge, uFace, uOwn;
+/** 和 crisp 一样，斜率由外面给：在 if 里面取样，边上才不会出一条线 */
+vec4 fineAt(sampler2D t, vec2 uv, vec2 a, vec2 b) {
+  vec2 A = a * .5, B = b * .5;
+  return .25 * (textureGrad(t, uv + a * .125 + b * .375, A, B) + textureGrad(t, uv - a * .125 - b * .375, A, B) + textureGrad(t, uv + a * .375 - b * .125, A, B) + textureGrad(t, uv - a * .375 + b * .125, A, B));
 }
-vec4 over(vec4 m, vec4 f) { return f + m * (1. - f.a); }
-vec4 face(vec4 m, vec2 uv) {
-  m = over(m, tile(uv - uLook, 3.) * tile(uv, 4.).a);   // 眼珠在眼眶里平移。闭眼和眯眼是整块盖在它上面，这个姿势没画的话就还睁着，不会露出白眼
-  if (uEyes > -.5) m = over(m, tile(uv, uEyes));
-  return uLips < 0. ? m : over(m, tile(uv, uLips));
+bool within(vec2 q) { return min(q.x, q.y) > 0. && max(q.x, q.y) < 1.; }
+/** 身上的一点什么颜色。差分只换掉一块（uRect），那一块从 tPatch 取；脸上的表情已经拼好了，整张盖上去 */
+vec4 her(vec2 uv) {
+  vec2 a = dFdx(uv), b = dFdy(uv), p = (uv - uRect.xy) / max(uRect.zw, 1e-5), q = (uv - uBox.xy) / uBox.zw;
+  vec4 m = uRect.z > 0. && within(p) ? fineAt(tPatch, p, a / uRect.zw, b / uRect.zw) : fineAt(tMap, uv, a, b);
+  if (uFace > .5 && within(q)) { vec4 f = fineAt(tFace, q, a / uBox.zw, b / uBox.zw) * m.a; m = f + m * (1. - f.a); }
+  return m;
 }
-float body(vec2 uv) { float a = textureLod(tMap, uv, 2.).a; return uOwn > .5 ? max(a, textureLod(tPart, (uv - uPart.xy) / uPart.zw, 2.).a) : a; }
+float body(vec2 uv) {
+  float a;
+  if (uDoll > .5) a = uFront > .5 ? textureLod(tPatch, uv, 2.).a : textureLod(tMap, uv, 2.).a;      // 描边光看整个人的轮廓，手臂和身子之间不亮
+  else {
+    vec2 p = (uv - uRect.xy) / max(uRect.zw, 1e-5);
+    a = uRect.z > 0. && within(p) ? textureLod(tPatch, p, 2.).a : textureLod(tMap, uv, 2.).a;
+    if (uOwn > .5) a = max(a, textureLod(tPart, (uv - uPart.xy) / uPart.zw, 2.).a);
+  }
+  return a;
+}
 void main() {
   vec2 uv = vec2(vUv.x, 1. - vUv.y);
-  vec4 m = uOwn > .5 ? crisp(tPart, (uv - uPart.xy) / uPart.zw) : uFloor > .5 ? textureLod(tMap, uv, 2.6) : crisp(tMap, uv);
-  if (uFace > .5) m = face(m, uv);
+  float low = uSpan.x + uv.y * uSpan.y;       // 在立绘上多高（拆开来的画，画布比立绘大一圈）
+  vec4 m = uOwn > .5 ? crisp(tPart, (uv - uPart.xy) / uPart.zw) : uFloor > .5 ? textureLod(tMap, uv, 2.6) : her(uv);
   // 出现和离开：从下往上化成光点
   float edge = uShow * 1.24 - .12, y = vUv.y + (vnoise(vUv * vec2(34., 46.) + uTime) - .5) * .16;
   float a = m.a * (1. - smoothstep(edge - .02, edge + .02, y));
-  if (uFloor > .5) a *= .30 * sq(smoothstep(uFoot - .20, uFoot, uv.y));   // 地板上的倒影：越往下越淡
+  if (uFloor > .5) a *= .30 * sq(smoothstep(uFoot - .20, uFoot, low));   // 地板上的倒影：越往下越淡
   float dark = 0.;
-  if (uFront > .5) { a *= texture(tFront, uv).r; dark = textureLod(tFront, uv - vec2(0., .012), 3.).r * .6 * smoothstep(.9, 1., uShow); }   // 手臂和袖子，下面压一道影子
+  if (uFront > .5 && uDoll > .5) dark = textureLod(tMap, uv - vec2(0., .012), 3.).a * .6 * smoothstep(.9, 1., uShow);
+  else if (uFront > .5) { a *= texture(tFront, uv).r; dark = textureLod(tFront, uv - vec2(0., .012), 3.).r * .6 * smoothstep(.9, 1., uShow); }   // 手臂和袖子，下面压一道影子
   if (max(a, dark) < .004) discard;
   // 平涂的画不算明暗起伏：屋里的灯只给整张画染色，朝着灯的那一侧描一道亮边
   vec3 c = toLinear(m.rgb / max(m.a, .004)), L = uAmb, rim = vec3(0.);
@@ -57,7 +73,7 @@ void main() {
   }
   float top = max(L.r, max(L.g, L.b));
   if (top > .78) L *= (1. - .22 * exp(-(top - .78) / .22)) / top;       // 屋里再亮也不超过原画的亮度，不然脸会白成一片
-  L *= 1. - uGround * .30 * smoothstep(uFoot - .60, uFoot, uv.y);      // 站着的时候，越靠近地板越暗
+  L *= 1. - uGround * .30 * smoothstep(uFoot - .60, uFoot, low);      // 站着的时候，越靠近地板越暗
   float glow = smoothstep(edge - .16, edge, y) * step(uShow, .999);
   o = vec4((unfilm(c * L * uKey) + rim * uKey + vec3(.75, .55, 1.4) * glow * 1.6) * a, a + dark * (1. - a));
 }`;
@@ -148,8 +164,8 @@ class Sheet {
 }
 
 /** 把轮廓读回来，好知道点没点到她。way：看哪个通道，立绘看透明度，手臂那张看红色 */
-function outline(image, way = 3) {
-  const W = 96, H = 144, x = Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d", { willReadFrequently: true });
+function outline(image, way = 3, W = 96, H = 144) {
+  const x = Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d", { willReadFrequently: true });
   x.imageSmoothingQuality = "high";
   x.drawImage(image, 0, 0, W, H);
   const d = x.getImageData(0, 0, W, H).data;
@@ -160,62 +176,122 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3
 
 export class Neko {
   constructor(calm, lite) {
-    this.calm = calm;
-    const V3 = () => ({ value: new THREE.Vector3() }), many = f => ({ value: Array.from({ length: LAMPS }, f) });
+    this.calm = calm; this.lite = lite;
+    const V3 = () => ({ value: new THREE.Vector3() }), V4 = (...v) => ({ value: new THREE.Vector4(...v) }), many = f => ({ value: Array.from({ length: LAMPS }, f) });
     this.u = {
-      tMap: { value: null }, tFace: { value: null }, tFront: { value: null }, tPart: { value: null }, uPart: { value: new THREE.Vector4(0, 0, 1, 1) }, uBox: { value: new THREE.Vector4(9, 9, 1, 1) }, uLook: { value: new THREE.Vector2() }, uX: V3(), uY: V3(), uZ: V3(), uAmb: V3(),
+      tMap: { value: null }, tPatch: { value: null }, tFace: { value: null }, tFront: { value: null }, tPart: { value: null }, uPart: V4(0, 0, 1, 1), uBox: V4(9, 9, 1, 1), uRect: V4(0, 0, 0, 0), uSpan: { value: new THREE.Vector2(0, 1) }, uX: V3(), uY: V3(), uZ: V3(), uAmb: V3(),
       uLp: many(() => new THREE.Vector4(0, 0, 0, 1)), uLc: many(() => new THREE.Vector3()), uBack: many(() => 0),
-      ...Object.fromEntries(Object.entries({ uShow: 0, uKey: 1, uSat: .6, uTime: 0, uFloor: 0, uFoot: 1, uGround: 0, uFront: 0, uRatio: 1, uEdge: .0065, uFace: 0, uEyes: -1, uLips: -1, uOwn: 0 }).map(([k, value]) => [k, { value }])),
+      ...Object.fromEntries(Object.entries({ uShow: 0, uKey: 1, uSat: .6, uTime: 0, uFloor: 0, uFoot: 1, uGround: 0, uDoll: 0, uFront: 0, uRatio: 1, uEdge: .0065, uFace: 0, uOwn: 0 }).map(([k, value]) => [k, { value }])),
     };
     this.geo = new THREE.PlaneGeometry(1, 1, lite ? 36 : 64, lite ? 54 : 96);
+    this.card = new THREE.PlaneGeometry(1, 1, 10, 16);           // 拆开来的画：叠好以后就是一块平板
+    this.rt = this.rf = null;                    // 零件叠在这张图上；搭在前面的手臂单独一张
+    this.poise = new Poise();                    // 身子怎么跟着头走
     this.mesh = Object.assign(new THREE.Mesh(this.geo, shader(BODY, this.u)), { name: "neko", frustumCulled: false, renderOrder: 34 }); // 在墙上的投影（21 到 30）前面
     this.shade = Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shader(SHADE, { uK: { value: 0 } })), { renderOrder: 33 });
     this.glass = Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 8, 4), shader(BODY, { ...this.u, uFloor: { value: 1 }, uFace: { value: 0 } })), { frustumCulled: false, renderOrder: 33 });   // 脚下的倒影
     this.glass.material.depthTest = false;
-    this.arms = Object.assign(new THREE.Mesh(this.geo, shader(BODY, { ...this.u, uFront: { value: 1 } })), { frustumCulled: false, renderOrder: 35 });   // 趴着的时候，手臂和袖子搭在东西上面
+    this.arms = Object.assign(new THREE.Mesh(this.geo, shader(BODY, { ...this.u, tMap: { value: null }, uFront: { value: 1 } })), { frustumCulled: false, renderOrder: 35 });   // 趴着的时候，手臂和袖子搭在东西上面
     this.arms.material.depthTest = false;
     // 单独一层的东西：手在身前整块跟着袖口走，尾巴在身后自己甩。和身子画在同一张网上的话，头一歪手会被拉弯，尾巴一甩挨着的头发会被扯歪
-    const part = renderOrder => { const m = Object.assign(new THREE.Mesh(new THREE.BufferGeometry(), shader(BODY, { ...this.u, tPart: { value: null }, uPart: { value: new THREE.Vector4(0, 0, 1, 1) }, uOwn: { value: 1 }, uFace: { value: 0 } })), { frustumCulled: false, renderOrder }); m.material.depthTest = false; return m; };
+    const part = renderOrder => { const m = Object.assign(new THREE.Mesh(new THREE.BufferGeometry(), shader(BODY, { ...this.u, tPart: { value: null }, uPart: V4(0, 0, 1, 1), uOwn: { value: 1 }, uFace: { value: 0 } })), { frustumCulled: false, renderOrder }); m.material.depthTest = false; return m; };
     this.parts = { tail: part(33.5), hands: part(35) };
     this.sparks = new Sparks();
     this.sparks.off = calm;
-    this.group = new THREE.Group().add(this.shade, this.glass, this.mesh, this.arms, ...Object.values(this.parts), this.sparks.points);
+    this.pops = new Pops();                      // 问号、爱心这些小符号
+    this.group = new THREE.Group().add(this.shade, this.glass, this.mesh, this.arms, ...Object.values(this.parts), this.sparks.points, this.pops.mesh);
     this.mesh.visible = this.shade.visible = this.glass.visible = this.arms.visible = this.parts.tail.visible = this.parts.hands.visible = false;
-    this.arts = {}; this.ready = {};             // 下载中的、下好了的画
+    this.arts = {}; this.ready = {}; this.files = {};      // 下载中的、下好了的画；每个文件只下一次
     this.o = Object.fromEntries(["c", "a", "n", "r", "u", "f"].map(k => [k, new THREE.Vector3()]));   // 怎么落到画面上，见 stand
     this.k = 0;                                  // 0 不在，1 站好了
     this.hx = this.hy = this.gx = this.gy = 0;   // 头歪向哪边、眼睛看向哪边，-1 到 1
     this.idle = 9; this.glance = 3; this.side = .8;
-    this.joy = this.rub = this.grin = 0;         // 还要开心多久；刚蹭了多少；眯眼换到哪一步
-    this.hop = this.ears = this.smile = this.waving = this.wait = 0;
-    this.blinkAt = 2; this.shut = -9; this.heart = 0; this.zz = 1;
+    this.joy = this.rub = this.grin = 0;         // 还要开心多久；刚蹭了多少；开心到几成
+    this.hop = this.ears = this.waving = this.wait = this.smile = 0;
+    this.heart = 0; this.zz = 1;
     this.hot = false;                            // 鼠标停在她身上
+    this.face = new Face(calm);
     this.temper = new Temper(this);              // 对来客和对主人不一样
+    this.mind = new Mind(this);                  // 屋里有事她有反应，没事自己找点事做
     this.fond = false;                           // 来的是主人
     this.shy = this.flee = this.glad = 0;        // 还要躲多久、往哪边躲；多高兴，尾巴甩得更开
     this.out = false;                            // 出门了，不在屋里（停电的时候，见 blackout.js）
-    this.away = this.flip = 0; this.bored = 10;  // 换的那个姿势还要待多久；正换到哪一步；多久以后自己换一次
+    this.flip = 0; this.doing = null; this.doingT = 0;     // 换姿势换到哪一步；这会儿在做什么、还做多久
     this.dip = .045; this.rock = .003;           // 换的时候蹲多深；身子左右晃多开
+    this.move = null; this.wagT = 0;             // 正做着的小动作；尾巴自己的钟，高兴了走得快
+    this.sink = this.low = 0;                    // 睡着了，头沉下去
+    this.eyeOn = null; this.close = 0; this.away = 0; this.peekWait = 0; this.peekHold = 0;           // 正看着屋里的哪一点；鼠标凑在脸前多久了；偏开眼时往哪边躲；害羞时偶尔偷看
+  }
+
+  /** 一个文件只下一次、只占一份显存：几张差分共用一张底。way 是看哪个通道认轮廓，不写就不认 */
+  file(name, priority, way) {
+    return (this.files[name] ??= { used: 0, got: window.early.then(({ ext }) => picture(`/neko/${name}.${ext}`, priority)).then(t => {
+      if (way !== undefined) t.userData.shape = outline(t.image, way);
+      if (name.endsWith("-face")) Object.assign(t, { generateMipmaps: false, minFilter: THREE.LinearFilter, anisotropy: 1 });   // 零件照原大小拼，用不着缩小的几级
+      if (name.endsWith("-front")) t.format = THREE.RedFormat;
+      return t;
+    }).catch(e => { delete this.files[name]; throw e; }) }).got;
   }
 
   /** 下载一张画。没下成（或者一分半还没下完）就过几秒再试，不会一直重来 */
   art(name, priority = "high") {
     const load = async () => {
-      const s = ARTS[name], { ext } = await window.early, file = k => picture(`/neko/${k && s.of || name}${k}.${ext}`, priority);
-      const [map, face, front, tail, hands] = await Promise.all([file(""), ...["face", "front", "tail", "hands"].map(k => (s[k] ? file("-" + k) : null))]), ratio = map.userData.ratio, bare = outline(map.image);
-      const [x, y, w, h] = s.tail?.box ?? [], fur = tail && outline(tail.image), solid = !tail ? bare : (u, v) => { const a = (u * ratio - x) / w, b = (v - y) / h; return Math.max(bare(u, v), a > 0 && a < 1 && b > 0 && b < 1 ? fur(a, b) : 0); };   // 点尾巴也算点到她
-      const rest = this.bind(s, ratio, bare);
-      this.ready[name] = { name, map, face, front, ratio, solid, rest, arms: front && outline(front.image, 0), own: this.own(s, ratio, rest, { tail, hands }) };
+      if (ARTS[name].data) return this.piece(name, priority);
+      const s = ARTS[name], { map: m = name, patch: p, face: f, front: r, tail: a, hands: h } = s.files ?? {}, names = [m, p, f, r, a, h];
+      const [map, patch, face, front, tail, hands] = await Promise.all(names.map((k, i) => (k ? this.file(k, priority, [3, 3, undefined, 0, 3, 3][i]) : null)));
+      const ratio = map.userData.ratio, shape = t => t.userData.shape, part = (t, [x, y, w, h], none) => (u, v) => { const a = (u * ratio - x) / w, b = (v - y) / h; return a > 0 && a < 1 && b > 0 && b < 1 ? shape(t)(a, b) : none(u, v); };
+      const bare = patch ? part(patch, s.patch, shape(map)) : shape(map), more = [tail && part(tail, s.tail.box, () => 0), hands && part(hands, s.hands.box, () => 0)].filter(Boolean), solid = !more.length ? bare : (u, v) => Math.max(bare(u, v), ...more.map(f => f(u, v)));   // 点尾巴、点手也算点到她
+      const twin = s.of && ARTS[s.of].bones === s.bones && this.ready[s.of]?.rest && this.ready[s.of], rest = twin ? twin.rest : this.bind(s, ratio, bare);      // 骨头一样的差分，不用再算一遍
+      for (const k of names) if (k) this.files[k].used++;
+      this.ready[name] = { name, names, map, patch, face, front, ratio, solid, rest, arms: front && shape(front), own: this.own(s, ratio, rest, { tail, hands }) };
     };
     return this.arts[name] ??= Promise.race([load(), new Promise((_, no) => setTimeout(no, 9e4, new Error(`${name} 下得太慢`)))])
       .catch(e => { console.warn(e); setTimeout(() => delete this.arts[name], 4000); });
   }
 
+  /** 拆成一层层的画 */
+  async piece(name, priority) {
+    const s = ARTS[name];
+    if (s.set) {                                 // 同一个身子换手臂：和底用的是同一份
+      await this.art(s.of, priority);
+      const base = this.ready[s.of];
+      if (!base) throw new Error(`${s.of} 还没下好`);
+      for (const k of base.names) this.files[k].used++;
+      this.ready[name] = { ...base, name, set: s.set };
+      return;
+    }
+    const twin = Object.values(this.ready).find(q => q.set && ARTS[q.name]?.of === name);
+    if (twin) {
+      for (const k of twin.names) this.files[k].used++;
+      this.ready[name] = { ...twin, name, set: undefined };
+      return;
+    }
+    const names = [s.files.doll, s.files.face], [sheet, face] = await Promise.all(names.map(k => this.file(k, priority))), doll = new Doll(s.data, sheet, s.doll, s.face), ratio = s.data.size[0] / s.data.size[1];
+    for (const k of names) this.files[k].used++;
+    this.ready[name] = { name, names, doll, face, ratio, own: {}, solid: (u, v) => (doll.hit(u * ratio, v, true) ? 1 : 0) };
+  }
+
   /** 用不着了：从显存里放掉。下次要用会重新取 */
-  drop(name) { const a = this.ready[name]; delete this.ready[name]; delete this.arts[name]; for (const t of [a?.map, a?.face, a?.front, ...Object.values(a?.own ?? {}).flatMap(o => [o.map, o.geo])]) t?.dispose(); }
+  drop(name) {
+    const a = this.ready[name];
+    if (!a) return;
+    if (!a.set) for (const q of Object.values(this.ready)) if (q.set && ARTS[q.name]?.of === name && q !== this.a) this.drop(q.name);
+    delete this.ready[name]; delete this.arts[name];
+    for (const k of a.names ?? []) { const f = this.files[k]; if (f && --f.used <= 0) { delete this.files[k]; f.got.then(t => t.dispose()); } }
+    for (const o of Object.values(a.own ?? {})) o.geo.dispose();
+    if (a.doll && !Object.values(this.ready).some(q => q.doll === a.doll)) a.doll.dispose();
+  }
+
+  /** 手机显存小：走远了的那几处，最早用过的先放掉 */
+  trim() {
+    const here = Object.keys(SPOTS).filter(k => (SPOTS[k].like ?? k) === this.by).flatMap(k => [SPOTS[k].art, SPOTS[k].idle]).flatMap(k => k ? [k, ARTS[k]?.of] : []);
+    const keep = new Set([this.a?.name, ARTS[this.a?.name]?.of, ...here].filter(Boolean));
+    const far = Object.values(this.ready).filter(a => !keep.has(a.name)).sort((a, b) => (a.seen ?? 0) - (b.seen ?? 0));
+    while (Object.keys(this.ready).length > 7 && far.length) this.drop(far.shift().name);
+  }
 
   /** 还没进屋就先下第一眼要用的那张 */
-  prepare(slim) { this.art(SPOTS[this.want(0, slim)].art); }
+  prepare(slim) { this.art(SPOTS[this.want(0, slim)].art); this.pops.load(); }
 
   /** 每个顶点跟着什么动：头带动多少，哪几条骨头各带动多少。头是一整块（从头中间出发、脖子以上走得到的地方），往下在肩颈那一段慢慢减到 0，
       所以头歪过去，脸和发髻不会被拉长，也扯不到旁边举着的手。每张图只算一次 */
@@ -223,7 +299,7 @@ export class Neko {
     const { widthSegments, heightSegments } = this.geo.parameters, g = new Sheet(widthSegments, heightSegments, R, solid), { c, r, neck, drop = .22, fall } = s.head, tall = Math.hypot(c[0] - neck[0], c[1] - neck[1]);
     const above = i => ((g.x[i] - neck[0]) * (c[0] - neck[0]) + (g.y[i] - neck[1]) * (c[1] - neck[1])) / tall;                       // 顺着脖子往头顶的方向，高出脖子多少
     const side = i => Math.abs((g.x[i] - c[0]) * (c[1] - neck[1]) - (g.y[i] - c[1]) * (c[0] - neck[0])) / tall / r[0];                      // 往两边偏出去多少，头的半宽是 1
-    const list = s.bones.map((b, i) => { const f = chain(b.ear ? [b.pts[0].map((v, k) => v + (v - b.pts[1][k]) * .5), b.pts[1]] : b.pts), at = Array.from({ length: g.N }, (_, i) => f(g.x[i], g.y[i])); const tail = !i && !s.tail; return { b: { ...b, tail }, at, limb: tail || b.wave ? at.map(([d], i) => g.on[i] && d < (b.core ?? b.r * .8)) : null }; });
+    const list = s.bones.map((b, i) => { const f = chain(b.ear ? [b.pts[0].map((v, k) => v + (v - b.pts[1][k]) * .5), b.pts[1]] : b.pts), at = Array.from({ length: g.N }, (_, i) => f(g.x[i], g.y[i])); const tail = !i && !s.tail && !b.still; return { b: { ...b, tail }, at, limb: tail || b.wave ? at.map(([d], i) => g.on[i] && d < (b.core ?? b.r * .8)) : null }; });
     const limb = i => list.some(o => o.limb?.[i]), skull = g.reach(...c, i => above(i) > .006 && side(i) < 1.1 && !limb(i)).map((v, i) => (v || g.on[i] && above(i) > .006 && Math.hypot((g.x[i] - c[0]) / r[0], (g.y[i] - c[1]) / r[1]) < .95 && !limb(i) ? 1 : 0));
     // 手和尾巴都拆成单独一层的画（写了 fall），身子上没有互不相干的东西了，直接按位置平滑地减：按连不连着来算，细发丝断开的地方会跳一下，头歪到底就掐出个豁口。两边减得早，头歪了，举着的手不跟着一高一低
     const slope = (_, i) => { const k = smoothstep(side(i), .3, .8), [from, long] = [0, 1].map(q => lerp(fall[0][q], fall[1][q], k)); return 1 - smoothstep(from - above(i), 0, long); };
@@ -309,15 +385,40 @@ export class Neko {
     return out.set(c.x + x * t, c.y + y * t, c.z + z * t);
   }
 
+  /** 这个姿势没事时的默认脸 */
+  baseFace(s = this.spot) { return s?.asleep && !this.mind.up || this.mind.nap > 1 ? "sleep" : s?.rest ?? "calm"; }
+
   /** 摆成这张画的样子 */
   wear(a) {
-    const s = this.spot = { ...SPOTS[this.name], ...ARTS[a.name] }, u = this.u, R = a.ratio;
+    const s = this.spot = { ...SPOTS[this.name], ...ARTS[a.name] }, u = this.u, R = a.ratio, rect = (v, b) => v.set(b[0] / R, b[1], b[2] / R, b[3]);
     s.h *= s.tall ?? 1; this.mid = s.mid ?? R / 2;
-    this.a = a;
-    u.tMap.value = a.map; u.tFace.value = a.face; u.tFront.value = a.front;
-    if (a.face) u.uBox.value.set(s.face[0] / R, s.face[1], s.face[2] / R, s.face[3]);
+    this.a = a; a.seen = performance.now();
+    u.tMap.value = a.map; u.tPatch.value = a.patch; u.tFront.value = a.front;
+    if (a.patch) rect(u.uRect.value, s.patch); else u.uRect.value.set(0, 0, 0, 0);
+    this.face.wear(a.face && s.face, a.face);
+    if (a.face) { rect(u.uBox.value, s.face.box); u.tFace.value = this.face.rt.texture; }
+    const prevRest = this.face.rest, nextRest = this.baseFace(s);
+    this.face.alias = s.rest ?? null;
+    this.face.fang = !!s.fang;
+    this.face.rest = nextRest;
+    if (prevRest !== nextRest) {
+      if (this.face.name === prevRest || this.face.want === prevRest) {
+        this.face.name = nextRest; this.face.want = null; this.face.left = 0;
+      }
+      if (this.flip > 0 || this.face.still || this.calm || this.k < 1) {
+        this.face.snap();
+        const L = this.face.f.look;
+        if (L && this.face.f.fixed) { this.gx = L[0]; this.gy = L[1]; }
+        else if (!L) { this.gx = 0; this.gy = 0; }
+      }
+      this.peekWait = this.peekHold = 0;
+    }
     u.uFace.value = a.face ? 1 : 0; u.uRatio.value = R; u.uFoot.value = s.foot;
-    for (const k in a.own) { const m = this.parts[k], [x, y, w, h] = s[k].box; m.geometry = a.own[k].geo; m.material.uniforms.tPart.value = a.own[k].map; m.material.uniforms.uPart.value.set(x / R, y, w / R, h); }
+    const [vx, vy, vw, vh] = a.doll?.view ?? [0, 0, R, 1];
+    u.uSpan.value.set(vy, vh); u.uEdge.value = .0065 / vh; this.mesh.geometry = a.doll ? this.card : this.geo; this.mesh.geometry.boundingSphere = this.geo.boundingSphere;
+    this.arms.geometry = this.mesh.geometry; u.uDoll.value = a.doll ? 1 : 0;
+    if (a.doll) { u.uRatio.value = vw / vh; u.uFace.value = 0; u.tFront.value = null; a.doll.dress(a.set ?? null, this.k < 1 || this.calm); } else this.arms.material.uniforms.tMap.value = a.map;
+    for (const k in a.own) { const m = this.parts[k]; m.geometry = a.own[k].geo; m.material.uniforms.tPart.value = a.own[k].map; rect(m.material.uniforms.uPart.value, s[k].box); }
   }
 
   /** 换个地方待。画要先下好 */
@@ -327,60 +428,94 @@ export class Neko {
     this.wear(a);
     this.u.uGround.value = s.open ? 1 : 0;
     this.geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(s.at[0], s.at[1] + s.h * (this.spot.foot - .5), s.at[2]), s.h * Math.hypot(1, a.ratio) + .4);
+    this.mesh.geometry.boundingSphere = this.geo.boundingSphere;
     this.mesh.material.depthTest = !s.open;
-    this.joy = this.rub = this.wait = this.grin = this.away = this.flip = 0;
-    this.smile = 5; this.waving = s.idle ? 5 : 3.4; this.bored = s.alt?.first ?? 10;
-    this.lips = -1;
+    this.joy = this.rub = this.wait = this.grin = this.flip = 0;
+    this.face.still = false; this.doing = this.move = this.eyeOn = null;
+    this.waving = s.idle ? 4 : 3.4;
     this.fresh = true; this.leaving = false;
-    for (const k in SPOTS) if ((SPOTS[k].like ?? k) === this.by) for (const a of [SPOTS[k].art, SPOTS[k].idle]) if (a) this.art(a, "low");   // 同一处还有另一个站位、另一种手势的，画也先下好：手机上是走到哪儿才下哪儿的，转过去要能马上看见她
+    this.pops.clear();
+    for (const k in SPOTS) if ((SPOTS[k].like ?? k) === this.by) for (const a of [SPOTS[k].art, SPOTS[k].idle, ...(this.lite ? [] : Object.values(SPOTS[k].alt ?? {}))]) if (a) this.art(a, "low");   // 同一处还有另一个站位、别的姿势的，画也先下好：手机上是走到哪儿才下哪儿的，转过去要能马上看见她
+    if (this.lite) this.trim();
   }
 
   /** 看不见她了：咕噜声停下，心情也放下 */
-  quiet() { this.joy = this.rub = 0; if (this.purring) { this.purring = 0; this.onpurr?.(false); } }
+  quiet() { this.joy = this.rub = 0; this.pops.clear(); if (this.purring) { this.purring = 0; this.onpurr?.(false); } }
 
-  /** 有事情发生：换台 screen、鼠标指着墙上的画 card、靠近她的脸 near、点她 poke。这个地方在意的话，就换个姿势待一会儿 */
-  notice(what) { const b = this.spot?.alt; if (b?.on.includes(what)) this.away = Math.max(this.away, b.stay); }
+  /** 屋里出了件事（换台、点了摆设……），看她要不要理。d 见 neko-mind.js */
+  tell(what, d) { this.mind.tell(what, d); }
+
+  /** 换个姿势做一会儿：pose 是这一处 alt 里的名字，null 是别做了 */
+  act(pose, secs = 3) { this.doing = pose; this.doingT = secs; }
+
+  /** 做一个小动作 */
+  play(name) { if (!this.calm && MOVES[name]) this.move = { secs: MOVES[name][0], f: MOVES[name][1], t: 0, side: Math.random() < .5 ? -1 : 1 }; }
+
+  /** 旁边冒一个小符号 */
+  pop(kind) {
+    if (this.calm || !this.spot) return;
+    const s = this.spot, tail = s.tail ?? (s.bones[0].still ? null : s.bones[0]), free = tail && tail.pts.at(-1)[0] > s.head.c[0] ? -1 : 1;      // 哼气的云很宽，冒在没有尾巴的那边
+    this.pops.add(kind, kind === "puff" ? free : Math.random() < .7 ? 1 : -1);
+  }
+
+  /** 往屋里的哪一点看一眼 */
+  attend(point, secs) { this.eyeOn = { p: point.clone(), t: secs }; }
 
   /** 该摆哪个姿势。换的时候蹲一下、闭着眼，最低的那一刻换图，再弹起来 */
   turn(dt) {
-    const s = SPOTS[this.name], b = s.alt;
+    const s = SPOTS[this.name];
     if (this.flip) {
       this.flip = Math.max(0, this.flip - dt / .24);
-      if (this.flip < .5 && this.next) { this.wear(this.next); this.next = null; this.ears = .7; }
+      this.face.still = this.flip > 0;
+      if (this.flip < .5 && this.next) { this.wear(this.next); this.next = null; this.ears = Math.max(this.ears, .7); }
       return;
     }
-    if (!b) return;
-    this.away = Math.max(0, this.away - dt);
-    if (s.idle) {
-      if (this.away > 0) this.waving = 0; else if (this.joy > 0) this.waving = Math.max(this.waving, 1.6);           // 摸完再举一会儿，不会手一拿开就放下
-      if (this.away > 0 || this.waving > 0) this.bored = Math.max(this.bored, 7);                                   // 换回 idle 至少待够七秒，才会自己再换
-    }
-    if (!this.calm && (this.bored -= dt) < 0) { this.bored = 9 + Math.random() * 9; if (s.idle && Math.random() < .5) this.waving = 4; else this.notice("bored"); }        // 没人理也会自己换换
-    const to = (this.joy > 0 || this.shy > 0 ? b.pet : this.away > 0) ? b.art : s.idle && this.waving <= 0 ? s.idle : s.art;
-    if (to === this.a.name) return;
+    if (!s.alt) return;                          // 剧情里的站位，姿势由剧情定
+    if ((this.doingT -= dt) < 0) this.doing = null;
+    const to = s.alt[this.doing] ?? (this.waving > 0 ? s.art : s.idle ?? s.art), from = this.a.name;
+    if (to === from) return;
     if (!this.ready[to]) { this.art(to); return; }
-    if (this.calm) this.wear(this.ready[to]); else { this.next = this.ready[to]; this.flip = 1; this.dip = (ARTS[to].of ?? to) === (ARTS[this.a.name].of ?? this.a.name) ? .016 : .045; }   // 只换手的，轻轻一沉就够
+    if (this.calm || ARTS[to].swift || ARTS[from].swift || this.ready[to].doll && this.ready[to].doll === this.a.doll) { this.wear(this.ready[to]); return; }      // 只换手臂的，手自己抬上来，身子不用蹲
+    this.next = this.ready[to]; this.flip = 1; this.face.still = true;
+    this.dip = (ARTS[to].of ?? to) === (ARTS[from].of ?? from) ? .016 : .045;      // 只换手的，轻轻一沉就够
   }
 
   /** 空闲时把别的立绘也下好，转过去、换姿势都不用等 */
-  async warm() { for (const name of Object.keys(ARTS)) { await this.art(name, "low"); await new Promise(r => setTimeout(r, 200)); } }
+  async warm() { this.pops.load(); for (const name of Object.keys(ARTS)) { await this.art(name, "low"); await new Promise(r => setTimeout(r, 200)); } }
 
-  /** 点到的是不是她：头、身子，或者没点到 */
+  /** 点到的是不是她：头、身子，或者没点到。顺便记下是不是尾巴、耳朵 */
   touch(uv) {
+    if (this.a.doll) {
+      if (this.k < .9) return null;
+      const [x, y, w, h] = this.a.doll.view, k = this.a.doll.hit(x + uv.x * w, y + (1 - uv.y) * h)?.name;
+      if (!k) return null;
+      this.part = /^ear/.test(k) ? "ear" : k === "tail" ? "tail" : /^(head|face|bang|side|top|bun|pin|pend|ahoge|eye|mouth)/.test(k) ? "head" : "body";
+      return this.part === "ear" ? "head" : this.part === "tail" ? "body" : this.part;
+    }
     if (this.k < .9 || this.a.solid(uv.x, 1 - uv.y) < .5) return null;
-    const { c, r } = this.spot.head, x = uv.x * this.a.ratio, y = 1 - uv.y;
-    return y < c[1] + r[1] * .25 && Math.hypot((x - c[0]) / r[0], (y - c[1]) / r[1]) < 1.15 ? "head" : "body";
+    const s = this.spot, { c, r } = s.head, x = uv.x * this.a.ratio, y = 1 - uv.y, on = (b, d) => chain(b.pts)(x, y)[0] < d, head = y < c[1] + r[1] * .25 && Math.hypot((x - c[0]) / r[0], (y - c[1]) / r[1]) < 1.15, tail = s.tail ?? (s.bones[0].still || s.asleep ? null : s.bones[0]);
+    this.part = s.bones.some(b => b.ear && on(b, r[1] * .20)) ? "ear" : !head && tail && on(tail, .040) ? "tail" : head ? "head" : "body";
+    return head || this.part === "ear" ? "head" : "body";
   }
 
   /** 点在搭在外面的手臂和袖子上：它们画在最前面，再近的东西也该让给她 */
-  onArm(uv) { return this.k >= .9 && !!this.spot.front && this.a.arms(uv.x, 1 - uv.y) > .5; }
+  onArm(uv) {
+    if (this.k < .9 || !this.spot.front) return false;
+    if (!this.a.doll) return this.a.arms(uv.x, 1 - uv.y) > .5;
+    const [x, y, w, h] = this.a.doll.view;
+    return !!this.a.doll.hit(x + uv.x * w, y + (1 - uv.y) * h)?.front;
+  }
 
-  poke() { this.hop = this.ears = 1; this.smile = 3.2; this.waving = 2.4; this.notice("poke"); this.temper.poke(); }
+  poke() { this.hop = this.ears = 1; this.mind.poke(this.part); }
 
   /** 在头上蹭：d 是移动了多少像素 */
   stroke(d) { this.rub = Math.min(260, this.rub + d); this.temper.stroke(); }
 
-  say(text) { if (!this.mute) this.onsay?.(text, clamp(1.3 + text.length * .16, 1.8, 3.4)); }
+  say(text) {
+    if (this.mute || !text) return;
+    if (this.mesh.visible && !this.spot.mute) this.face.speak(text);
+    this.onsay?.(text, clamp(1.5 + text.length * .17, 2, 4));
+  }
 
   /** 立绘上的一点（图高为 1）在屋里的位置 */
   spotAt(x, y, z = 0) { const s = this.spot; return this.put(v2, (x - this.mid) * s.h, (s.foot - y) * s.h, z * s.h); }
@@ -417,6 +552,7 @@ export class Neko {
     this.shade.visible = m.visible && !!s.shade;
     this.glass.visible = m.visible && !!s.open;
     this.arms.visible = m.visible && !!s.front;
+    this.mind.update(t, dt, env, m.visible);
     if (!m.visible) { for (const k in this.parts) this.parts[k].visible = false; this.quiet(); return; }
     this.turn(dt);
     for (const k in this.parts) this.parts[k].visible = !!this.a.own[k];   // 换了姿势，上一张单独的手和尾巴当场收起来
@@ -444,6 +580,9 @@ export class Neko {
       if (l) u.uLp.value[i].set(...l.p, l.r);
     }
     this.pose(t, dt, env);
+    if (this.a.face) { const { size, box } = s.face, k = size[1] / box[3] * (s.look ?? 0); this.face.paint(env.renderer, this.gx * k, -this.gy * k * .6); }
+    if (this.a.doll) this.stack(env);
+    this.pops.update(dt, s.head, (v, x, y) => this.put(v, (x - this.mid) * s.h, (s.foot - y) * s.h, .1 * s.h), env.dim * show);
   }
 
   /** 该在哪儿。镜头转过去之前就先到；两处同时看得见时才化成光点挪过去 */
@@ -461,62 +600,124 @@ export class Neko {
     }
     this.wait = 0;
     if (this.k === 1) return;
-    if (!this.k) this.pop = !this.calm && this.seen(cam);  // 就在眼前出现才要特效
-    this.k = this.pop ? Math.min(1, this.k + dt / .46) : 1;
+    if (!this.k) this.shown = !this.calm && this.seen(cam);  // 就在眼前出现才要特效
+    this.k = this.shown ? Math.min(1, this.k + dt / .46) : 1;
     if (this.k < 1 || !this.fresh) return;
     this.fresh = false;
-    if (this.pop) this.burst(22);
+    if (this.shown) this.burst(22);
+    if (this.stay) return;
+    const first = !this.met && this.seen(cam);
+    if (!this.news) this.mind.arrive(first);
     if (this.news) { this.met = true; this.temper.told.add(this.temper.at = this.by); this.say(this.news); this.news = null; }
-    else if (!this.met && this.seen(cam)) { this.met = true; this.temper.greet(); }
+    else if (first) { this.met = true; this.temper.greet(); }
   }
 
   /** 从外面回来了。text 是进门说的话，不写就当没出去过 */
   back(text = null) { this.out = false; this.k = 0; this.fresh = !!text || !this.met; this.news = text; this.temper.tick = Date.now(); if (text) this.hop = this.ears = 1; }
 
-  /** 心情和表情。像动画那样一格一格换：睁眼、半闭、闭上，中间不渐变 */
+  /** 心情：被摸得舒服、打呼噜、睡着了冒 z、耳朵抖一抖 */
   feel(t, dt, { flash }) {
-    const u = this.u, less = (k, v) => { this[k] = Math.max(0, this[k] - v * dt); };
-    less("rub", 130); less("joy", 1); less("shy", 1); less("smile", 1); less("waving", 1); less("hop", 2.6); less("ears", 2.2);
+    const less = (k, v) => { this[k] = Math.max(0, this[k] - v * dt); };
+    less("rub", 130); less("joy", 1); less("shy", 1); less("waving", 1); less("hop", 2.6); less("ears", 2.2);
     const happy = this.joy > 0 ? 1 : 0;
-    if (happy !== (this.purring ?? 0)) { this.purring = happy; this.onpurr?.(!!happy && this.fond); }
+    if (happy !== (this.purring ?? 0)) { this.purring = happy; this.onpurr?.(!!happy && this.fond); if (happy && this.name === "backr") this.waving = Math.max(this.waving, 2); }
+    if (happy && this.mind.free) this.mind.pet(dt, this.fond);
     if (happy && this.fond && !this.calm && (this.heart -= dt) < 0) { this.heart = .34; this.float("heart", { size: .062, life: 1.5, colors: ["#ff9fd0"] }); }
-    if (this.spot.asleep && !this.calm && (this.zz -= dt) < 0) { this.zz = 2.3; this.float("z", { size: .052, life: 3, colors: ["#d6caff"] }); }
-    if (t > this.blinkAt) { this.shut = t; this.blinkAt = t + (Math.random() < .18 ? .34 : 2.2 + Math.random() * 3.8); } // 隔几秒一次，偶尔连着两次
-    if (flash > .55 && !this.scared) { this.scared = true; this.ears = 1; this.shut = t; } else if (flash < .1) this.scared = false;       // 打雷
+    if ((this.spot.asleep && !this.mind.up || this.mind.nap > 1) && !this.calm && (this.zz -= dt) < 0) { this.zz = 2.3; this.float("z", { size: .052, life: 3, colors: ["#d6caff"] }); }
+    if (flash > .55 && !this.scared) { this.scared = true; this.ears = 1; this.face.blink(t); } else if (flash < .1) this.scared = false;       // 打雷
     if (Math.random() < dt * .10) this.ears = Math.max(this.ears, .6);
     this.grin = clamp(this.grin + (happy ? dt : -dt) * 12, 0, 1);
     this.glad += ((this.fond ? .35 + happy * .65 : 0) - this.glad) * (1 - Math.exp(-dt * 3));
-    if (!this.a.face) return;
-    const q = this.calm ? 9 : t - this.shut, shut = q < .11 || this.flip > 0;
-    u.uEyes.value = this.grin > .5 ? 1 : shut ? 0 : -1;
-    // 没事的时候抿成小猫嘴，趁眨眼闭上的那一下换；要笑就马上笑
-    if (this.shy <= 0 && (this.smile > 0 || this.hot || happy)) this.lips = -1;
-    else if (this.lips < 0) { if (this.calm || shut) this.lips = 2; else if (q > .6) this.shut = t; }
-    u.uLips.value = this.lips;
+    this.low += (this.sink - this.low) * (1 - Math.exp(-dt * 1.6));
+    this.face.update(t, dt, this.mind.nap > 1 ? 0 : this.mind.tired ?? 0);
   }
 
-  /** 看哪儿：鼠标在动就看鼠标，停一会儿就回来看你，偶尔往旁边瞟一眼 */
+  /** 看哪儿：屋里有事就看那边，鼠标在动就看鼠标，停一会儿就回来看你，偶尔往旁边瞟一眼 */
   gaze(dt, { cam, mx, my }) {
-    const s = this.spot, { c } = s.head, p = this.spotAt(c[0], c[1] + s.head.r[1] * .4).project(cam), go = (k, to, v) => { this[k] += (to - this[k]) * (1 - Math.exp(-dt * v)); };
-    if (mx !== this.px || my !== this.py) { this.px = mx; this.py = my; this.idle = 0; if (Math.hypot((mx - p.x) * innerWidth / innerHeight, my - p.y) < .42) this.notice("near"); }
+    const s = this.spot, { c } = s.head, wide = innerWidth / innerHeight, p = this.spotAt(c[0], c[1] + s.head.r[1] * .4).project(cam), go = (k, to, v) => { this[k] += (to - this[k]) * (1 - Math.exp(-dt * v)); }, { look, head, fixed, peek } = this.face.f, off = s.asleep && !this.mind.up || this.mind.nap > 1;
+    if (mx !== this.px || my !== this.py) { this.px = mx; this.py = my; this.idle = 0; }
     this.idle += dt;
+    const near = this.idle < 2 && Math.hypot((mx - p.x) * wide, my - p.y) < .34;
+    if ((this.close = near ? this.close + dt : 0) > 1.2) { this.close = -6; this.tell("near"); }
     let x = 0, y = 0;
-    if (this.idle < 3 && !s.asleep) { x = clamp((mx - p.x) * 1.5, -1, 1); y = clamp((my - p.y) * 1.5, -1, 1); }
+    const attending = !!(this.eyeOn && !off);
+    if (attending) {
+      const q = v3.copy(this.eyeOn.p).project(cam), back = q.z > 1 ? -1 : 1;
+      x = clamp((q.x - p.x) * 1.6 * back, -1, 1); y = clamp((q.y - p.y) * 1.6 * back, -1, 1);
+      if ((this.eyeOn.t -= dt) < 0) this.eyeOn = null;
+    } else if (this.idle < 3 && !off) { x = clamp((mx - p.x) * 1.5, -1, 1); y = clamp((my - p.y) * 1.5, -1, 1); }
     else if ((this.glance -= dt) < 0) { if (this.glance < -.7) this.glance = 2.5 + Math.random() * 4; else { x = this.side; y = .1; } }
     else if (this.glance > 2) this.side = Math.random() < .5 ? -.8 : .8;
-    if (this.calm || s.asleep) x = y = 0;
-    let [hx, hy] = [x, y];
+    const mx0 = x, my0 = y;
+    if (peek && !off && !this.calm && !attending) {
+      if (this.peekHold > 0) { if ((this.peekHold -= dt) <= 0) this.peekWait = 2.8 + Math.random() * 6.2; }
+      else if (this.peekWait > 0) { if ((this.peekWait -= dt) <= 0) this.peekHold = .85 + Math.random() * .35; }
+      else this.peekWait = 2.8 + Math.random() * 4.8;
+    } else this.peekWait = this.peekHold = 0;
+    if (look && !off && !(peek && attending)) {                                               // fixed 固定方向（pout/hmph 固定往左，hugshy 固定往右）；peek 时有动静照看动静，平时偶尔快速偷看；其余偏开眼往鼠标反方向躲，中线留迟滞带，往右最多 1.2
+      if (peek && this.peekHold > 0) { this.away = 0; x = 0; y = 0; }
+      else {
+        if (fixed) { this.away = 0; x = look[0]; }
+        else {
+          const d = (mx - p.x) * wide;
+          if (this.idle < 3 && Math.abs(d) > .10) this.away = d > 0 ? -1 : 1;
+          else this.away ||= this.idle < 3 && Math.abs(d) > .01 ? (d > 0 ? -1 : 1) : Math.sign(look[0]) || 1;
+          x = Math.min(1.2, Math.abs(look[0]) * this.away);
+        }
+        y = look[1];
+      }
+    } else this.away = 0;
+    if (this.calm || off) x = y = 0;
+    const freeHead = head === "free", follow = look && head !== undefined && !freeHead ? head : 1;
+    let hx = clamp(freeHead ? (this.calm || off ? 0 : mx0) : x, -1, 1) * follow, hy = clamp(freeHead ? (this.calm || off ? 0 : my0) : y, -1, 1) * follow;        // 眼睛能瞟得更远，头只跟到这儿；freeHead 时头照旧跟鼠标
     if (this.shy > 0 && !this.calm) { this.flee ||= mx < p.x ? 1 : -1; hx = this.flee * 1.5; hy = -.9; x = -this.flee; } else this.flee = 0;  // 怕生：头往旁边躲，眼睛还盯着那只手
-    go("gx", x, 16); go("gy", y, 16); go("hx", hx, this.shy > 0 ? 14 : 5); go("hy", hy, 5);
-    this.u.uLook.value.set(this.gx * (s.look ?? 0) / this.a.ratio, -this.gy * (s.look ?? 0) * .6);
+    const ev = peek ? 38 : 16;
+    go("gx", x, ev); go("gy", y, ev); go("hx", hx, this.shy > 0 ? 14 : 5); go("hy", hy, 5);
+  }
+
+  /** 拆开来的画：把这一刻的动作交给骨架，再把平板立到屋里 */
+  play2d(t, dt, { g, jump, duck, ears, wagging, live, wave }) {
+    const s = this.spot, { doll } = this.a, [vx, vy, vw, vh] = doll.view, P = this.card.attributes.position, { widthSegments: C, heightSegments: L } = this.card.parameters, [amp, w] = s.breath ?? [.0024, 1.5];
+    const m = this.poise.step(t, dt, { hx: this.hx, hy: this.hy, g, amp, w, give: s.nod ?? 1, joy: this.grin, low: this.low, shy: this.shy, live: s.asleep ? 0 : live, breathe: live });
+    if (s.front) { m.lean *= .4; m.late *= .5; }            // 趴着的时候胳膊压在东西上，上身只轻轻动
+    doll.pose(t, dt, { ...m, x: g.x, y: jump, dip: duck * .42, ears: ears / .062, live, wag: wagging, fast: this.wagT, wave });
+    const big = 1 + g.big;
+    for (let j = 0, i = 0; j <= L; j++) for (let k = 0; k <= C; k++, i++) { this.put(v3, (vx + vw * k / C - this.mid) * s.h * big, (s.foot - vy - vh * j / L) * s.h * big, 0, s.behind ?? 1); P.setXYZ(i, v3.x, v3.y, v3.z); }
+    P.needsUpdate = true;
+    if (this.glass.visible) this.mirror(([x, y]) => [(x - vx) / vw, 1 - (y - vy) / vh]);
+  }
+
+  /** 正做着的小动作这一刻挪多少 */
+  gesture(dt) {
+    const m = this.move, zero = { tilt: 0, nod: 0, turn: 0, x: 0, y: 0, ear: 0, big: 0 };
+    if (!m) return zero;
+    const q = (m.t += dt) / m.secs;
+    if (q >= 1) { this.move = null; return zero; }
+    return { ...zero, ...m.f(q, m.side) };
+  }
+
+  /** 零件叠成一张图。图开多大看她在屏幕上有多高 */
+  stack({ cam, renderer }) {
+    const { doll } = this.a, o = this.o, tall = Math.hypot(o.ux, o.uy) * this.spot.h * cam.projectionMatrix.elements[5] / 2 * renderer.domElement.height * doll.view[3], most = doll.data.size[1] * doll.view[3];
+    let H = this.rt?.height ?? 0;
+    if (tall > H * 1.05 || tall < H * .55 || !H) H = Math.round(clamp(tall * 1.25, 480, most) / 32) * 32;
+    const W = Math.round(H * doll.view[2] / doll.view[3]);
+    this.rt ??= new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+    if (this.rt.width !== W || this.rt.height !== H) this.rt.setSize(W, H);
+    if (this.spot.front) { this.rf ??= this.rt.clone(); if (this.rf.width !== W || this.rf.height !== H) this.rf.setSize(W, H); this.arms.material.uniforms.tMap.value = this.rf.texture; }
+    doll.paint(renderer, this.rt, this.face.rt.texture, this.spot.front && this.rf);
+    this.u.tMap.value = this.u.tPatch.value = this.rt.texture;
   }
 
   /** 动作：全在网格上现算 */
   pose(t, dt, env) {
-    const s = this.spot, R = this.a.ratio, H = s.head, duck = Math.sin(this.flip * Math.PI) * this.dip, live = this.calm ? 0 : 1, awake = s.asleep ? 0 : live, joy = this.grin, [ba, bw] = s.breath ?? [.0036, 1.75];
+    const s = this.spot, R = this.a.ratio, H = s.head, duck = Math.sin(this.flip * Math.PI) * this.dip, live = this.calm ? 0 : 1, awake = s.asleep ? 0 : live, joy = this.grin, [ba, bw] = s.breath ?? [.0036, 1.75], g = this.gesture(dt), { ear: mood, wag, beat } = this.face;
+    this.wagT += dt * beat;
     // 只有趴着的时候跟着歌点头（nod）
-    const air = t => Math.sin(t * bw) * ba * 1.6 * live, breath = air(t), sway = Math.sin(t * .9) * (this.rock += ((s.rock ?? .003) - this.rock) * (1 - Math.exp(-dt * 1.5))) * awake, nod = s.front ? env.beat * .007 * live : 0, jump = this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0;
-    const nod1 = s.nod ?? 1, tilt = this.hx * .055 * nod1 + (Math.sin(t * .62) * .020 + joy * Math.sin(t * 5) * .010) * awake, ct = Math.cos(tilt), st = Math.sin(tilt), ears = (Math.sin(this.ears * 19) * .010 * this.ears * live) + joy * .010 + Math.min(1, this.shy * 4) * .016 * live, hand = Math.min(1, this.waving * 1.5);
+    const air = t => Math.sin(t * bw) * ba * 1.6 * live, breath = air(t), sway = Math.sin(t * .9) * (this.rock += ((s.rock ?? .003) - this.rock) * (1 - Math.exp(-dt * 1.5))) * awake, nod = (s.front && !this.mind.nap ? env.beat * .007 * live : 0) + this.low * .012, jump = (this.hop > 0 ? Math.sin((1 - this.hop) * Math.PI) * .012 * live : 0) + g.y;
+    const nod1 = s.nod ?? 1, tilt = this.hx * .055 * nod1 + (Math.sin(t * .62) * .020 + joy * Math.sin(t * 5) * .010) * awake + (g.tilt + this.low * .05) * lerp(nod1, 1, .3), ct = Math.cos(tilt), st = Math.sin(tilt), ears = (Math.sin(this.ears * 19) * .010 * this.ears * live) + joy * .010 + Math.min(1, this.shy * 4) * .016 * live + mood * .015 * live + g.ear, hand = Math.min(1, this.waving * 1.5);
+    const headX = this.hx * .010 * nod1 + g.turn, headY = nod + joy * .006 + g.nod - this.hy * .005, wagging = (1 + this.glad) * wag;
+    if (this.a.doll) { this.play2d(t, dt, { g, jump, duck, ears, wagging, live, wave: hand * .10 * Math.sin(t * 8.5) * live }); return; }
     const pos = this.geo.attributes.position, back = s.behind ?? 1, rest = this.a.rest;
     let X = 0, Y = 0;
     const move = v => { // 身子上的一点现在在哪儿
@@ -524,17 +725,17 @@ export class Neko {
       for (const [b, w, p] of v.b) {
         if (b.ear) { const q = ears * b.turn * w, X = x - b.pts[0][0], Y = y - b.pts[0][1]; x += X * (Math.cos(q) - 1) - Y * Math.sin(q); y += X * Math.sin(q) + Y * (Math.cos(q) - 1); continue; }
         if (b.arm) { y += v.up * (breath - air(t - b.arm)) * p * w; continue; }
-        const a = (b.amp * Math.sin(t * b.w - p * b.lag + (b.ph ?? 0)) * live * (b.wave ? hand : b.tail ? 1 + this.glad : 1)) * p ** (b.pow ?? 1.4) * w;
+        const a = (b.amp * Math.sin((b.tail ? this.wagT : t) * b.w - p * b.lag + (b.ph ?? 0)) * live * (b.wave ? hand : b.tail ? wagging : 1)) * p ** (b.pow ?? 1.4) * w;
         x += b.dir[0] * a; y += b.dir[1] * a;
       }
       if (v.hw > 0) { // 头整块跟着鼠标偏一点、歪一点，脸上哪儿都不拉扯
         const dx = x - H.neck[0], dy = y - H.neck[1];
-        x += (dx * ct - dy * st - dx + this.hx * .010 * nod1) * v.hw;
-        y += (dx * st + dy * ct - dy - this.hy * .005 + nod + joy * .006) * v.hw;
+        x += (dx * ct - dy * st - dx + headX) * v.hw;
+        y += (dx * st + dy * ct - dy + headY) * v.hw;
       }
       y -= v.up * breath + jump * Math.min(1, v.up * 4);
-      x += v.up * v.up * sway + (x - this.mid) * duck * .35;
-      y += Math.max(0, s.foot - y) * duck;
+      x += v.up * v.up * sway + g.x * Math.min(1, v.up * 3) + (x - this.mid) * (duck * .35 + g.big);
+      y += Math.max(0, s.foot - y) * (duck - g.big);
       X = x; Y = y;
     };
     for (let i = 0; i < rest.length; i++) { move(rest[i]); this.put(v3, (X - this.mid) * s.h, (s.foot - Y) * s.h, 0, back); pos.setXYZ(i, v3.x, v3.y, v3.z); }
@@ -548,20 +749,24 @@ export class Neko {
         const dx = X - from.x, dy = Y - from.y;
         for (const [x, y, much] of dots) {
           let a = x, b = y;
-          if (much) { const q = T.amp * Math.sin(t * T.w - much * T.lag) * live * (1 + this.glad) * much ** T.pow; a += T.dir[0] * q; b += T.dir[1] * q; }
+          if (much) { const q = T.amp * Math.sin(this.wagT * T.w - much * T.lag) * live * wagging * much ** T.pow; a += T.dir[0] * q; b += T.dir[1] * q; }
           this.put(v3, (a + dx - this.mid) * s.h, (s.foot - b - dy) * s.h, 0, back);
           P.setXYZ(i++, v3.x, v3.y, v3.z);
         }
       }
       P.needsUpdate = true;
     }
-    if (!this.glass.visible) return;
-    const { position: P, uv: U } = this.glass.geometry.attributes;
+    if (this.glass.visible) this.mirror(([x, y]) => [x / R, 1 - y]);
+  }
+
+  /** 地板上的倒影。uv 把立绘上的一点换成贴图上的位置 */
+  mirror(uv) {
+    const s = this.spot, R = this.a.ratio, { position: P, uv: U } = this.glass.geometry.attributes;
     for (let i = 0; i < P.count; i++) {
       const x = i % 9 / 8, y = Math.floor(i / 9) / 4 * .20;    // 从鞋底往下铺，照着鞋底往上那一截取色；起点藏在鞋底后面，中间不留缝
       this.put(v3, (x * R - this.mid) * s.h, (.007 - y) * s.h);
       P.setXYZ(i, v3.x, v3.y, v3.z);
-      U.setXY(i, x, 1.007 - s.foot + y);
+      U.setXY(i, ...uv([x * R, s.foot - .007 - y]));
     }
     P.needsUpdate = U.needsUpdate = true;
   }

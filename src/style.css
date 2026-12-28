@@ -67,9 +67,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #meow { position: fixed; left: 0; top: 0; pointer-events: none; font: 26px/1 var(--display); color: var(--ink); }
 #meow span {
   display: block; padding: 13px 24px 21px; background: var(--pale); white-space: nowrap; transform: translate(-50%, calc(-100% + 2px)) scale(.86); transform-origin: 50% 100%; opacity: 0; transition: opacity .16s, transform .22s cubic-bezier(.3, 1.5, .5, 1);
-  clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) calc(100% - 9px), calc(50% + 9px) calc(100% - 9px), 50% 100%, calc(50% - 5px) calc(100% - 9px), 0 calc(100% - 9px));
+  clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) calc(100% - 9px), calc(50% + var(--tip, 0px) + 9px) calc(100% - 9px), calc(50% + var(--tip, 0px)) 100%, calc(50% + var(--tip, 0px) - 5px) calc(100% - 9px), 0 calc(100% - 9px));
 }
 #meow.on span { opacity: 1; transform: translate(-50%, calc(-100% - 2px)); }
+#meow.two span { line-height: 1.28; text-align: center; }
+#meow b { font-weight: inherit; opacity: 0; animation: meow .09s linear forwards; }
+@keyframes meow { to { opacity: 1; } }
 .diving #meow, .showing #meow { opacity: 0; }
 
 header { position: fixed; top: calc(var(--edge) + env(safe-area-inset-top)); left: calc(var(--edge) + env(safe-area-inset-left)); pointer-events: none; }
