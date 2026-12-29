@@ -13,7 +13,8 @@ import { tokyo } from "./tokyo.js";
 export const W = 1280, H = 540;                 // 按这个尺寸排版，弱设备整体缩小画
 const SLANT = .21;                              // 斜格子的倾斜度，和得意黑的字一个角度
 const MODE = { home: 0, projects: 1, reel: 2, idle: 3, music: 1, guest: 1 };
-const LIST = 975, ROW = 66;                     // 歌单那一列从哪儿开始，每行多高
+const LIST = 975, ROW = 66, SHOW = 7, PAD = (H - SHOW * ROW) / 2; // 歌单那一列从哪儿开始，每行多高，一屏放几行，上下各空多少
+const NAME = W - LIST - 48 - SLANT * (H / 2 - PAD - ROW / 2); // 歌单里最上面那行放得下多宽的歌名。斜着排，越往上越窄
 const SIDE = 340, STEP = Math.min(136, 500 / groups.length), HEAD = (H - STEP * groups.length) / 2, INSET = 14 + SLANT * (H / 2 - HEAD - STEP / 2); // 项目：栏名那一列多宽，每行多高，第一行从哪儿开始；字缩进多少，最下面一行才不会顶到屏幕边
 const LILAC = "#b9a8ff", PINK = "#ff9fd0", INK = "#120b2e", PALE = "#fbf4ff";
 
@@ -205,6 +206,7 @@ export class Monitor {
     this.channels = channels;
     this.player = player;
     this.sleeves = new Map();
+    this.names = new Map();                              // 歌单里每个歌名写多大、能怎么截，量一次就记住
     this.point = null;
     this.scale = lite ? 1 : 1.5;
     this.rate = 1 / (lite ? 24 : 40);
@@ -231,6 +233,7 @@ export class Monitor {
     this.items = projects.map(p => ({ ...p, w: 1, zoom: 0, live: 0 })); // live：预告盖过封面的程度
     this.chosen = 0;                                     // 项目频道里选中了第几个
     this.since = -9;                                     // 这一栏是什么时候翻开的
+    this.list = { at: 0, to: 0, k: 14, way: 0, used: -9, held: false }; // 歌单滚到了哪儿、要滚到哪儿、滚得多快、往哪边滚、上次有人动它是什么时候、是不是正按着
     const art = { reel: () => pictures.slice(0, 6).map(p => image(p.thumb)), music: () => player.songs.slice(0, 6).map(s => this.art(s)), projects: () => this.items.filter(p => groups[p.group].id !== "picks").slice(0, 6).map(p => this.poster(p)) }; // 主页上只轮播自己做的
     this.tiles = channels.map((ch, i) => ({ ch, i })).filter(t => art[t.ch.screen]).map(t => ({ ...t, w: 1, zoom: 0, art: art[t.ch.screen]() }));
     this.videos = new Map();
@@ -275,7 +278,8 @@ export class Monitor {
   tune(i, quick) {
     this.videos.get(this.project.id)?.pause();
     this.index = i;
-    this.point = null;
+    this.point = this.under = null;
+    this.list.at = this.list.to = this.middle(this.heard = this.player.i);
     this.since = this.time;
     this.glitch = quick ? 0 : 1;
     this.label = i ? 3 : 0;
@@ -309,8 +313,8 @@ export class Monitor {
     return a;
   }
 
-  /** 字体到了以后把配的封面重画一遍 */
-  redress() { for (const s of this.player.songs) { const a = this.sleeves.get(s.id); if (a instanceof HTMLCanvasElement) sleeve(s.title, a); } this.dirty = true; }
+  /** 字体到了以后把配的封面重画一遍，歌名重新量 */
+  redress() { this.names.clear(); for (const s of this.player.songs) { const a = this.sleeves.get(s.id); if (a instanceof HTMLCanvasElement) sleeve(s.title, a); } this.dirty = true; }
 
   /** 胶片走到了哪儿（像素） */
   get roll() { const L = this.compose.u.uReel.value; return (((this.time * 30 + this.skip) % L) + L) % L; }
@@ -433,6 +437,8 @@ export class Monitor {
     if (this.guest) return this.guest.hover(uv);
     const i = uv ? this.at(uv) : -1;
     this.hovered = i;
+    this.under = uv;
+    if (uv && this.onList(uv)) this.list.used = this.time;
     if (this.mode === "music" || this.mode === "projects") { const p = uv && (this.mode === "music" ? this.musicAt(uv) : this.projectAt(uv)); if (JSON.stringify(p) !== JSON.stringify(this.point)) { this.point = p; this.dirty = true; } }
     if (this.mode === "projects" && this.point?.item >= 0) this.choose(this.point.item);
     return i >= 0;
@@ -545,10 +551,35 @@ export class Monitor {
   }
 
   // ---- 音乐：左边封面，中间歌名、频谱和进度，右边歌单
-  get rows() { // 歌多的时候只显示正在放的这首附近几行
-    const n = this.player.songs.length, show = Math.min(7, n), from = Math.max(0, Math.min(this.player.i - 3, n - show));
-    return { from, show, top: (H - show * ROW) / 2 };
+  /** 歌单：一共几首，第一首的上沿在哪儿，能滚多远。一屏放得下就居中 */
+  get rows() {
+    const n = this.player.songs.length;
+    return { n, top: (H - Math.min(SHOW, n) * ROW) / 2 - this.list.at, far: Math.max(0, n - SHOW) * ROW };
   }
+  /** 滚到哪儿，第 i 首就在正中 */
+  middle(i) { return Math.max(0, Math.min(this.rows.far, (i - (SHOW - 1) / 2) * ROW)); }
+  /** 指着的是不是歌单，而且长得要滚 */
+  onList(uv) { return this.mode === "music" && this.rows.far > 0 && uv.x * W - SLANT * (H / 2 - (1 - uv.y) * H) > LIST - 12; }
+  /** 滚动歌单。d 是画面里的像素，k 越大跟得越紧 */
+  scroll(d, k = 14) {
+    const L = this.list;
+    L.to = Math.max(0, Math.min(this.rows.far, L.to + d));
+    L.k = k;
+    L.way = Math.sign(d);
+    L.used = this.time;
+    this.dirty = true;
+  }
+  /** 对齐到整行，往刚才滚的那边凑 */
+  settle() { const L = this.list; L.to = Math.round(L.to / ROW + L.way * .45) * ROW; }
+  /** 按住歌单，正滑着的话就停在这儿。返回刚才是不是还要滑很远 */
+  grab() {
+    const L = this.list, left = Math.abs(L.to - L.at);
+    L.to = L.at;
+    L.held = true;
+    return left > ROW / 2;
+  }
+  /** 松手，照刚才的速度 v 顺着滑一段 */
+  drop(v = 0) { this.list.held = false; this.scroll(v / 6, 6); this.settle(); }
   get edge() { return this.player.songs.length > 1 ? 905 : 1232; }
   /** 时间那一排中间：播放方式、喇叭、音量条 */
   get dock() {
@@ -558,9 +589,9 @@ export class Monitor {
 
   /** 点到的是哪儿：封面、进度条还是歌单里的某一首 */
   musicAt(uv) {
-    const y = (1 - uv.y) * H, x = uv.x * W - SLANT * (H / 2 - y), { from, show, top } = this.rows;
+    const y = (1 - uv.y) * H, x = uv.x * W - SLANT * (H / 2 - y), { n, top } = this.rows;
     if (x < 392) return { toggle: true };
-    if (this.player.songs.length > 1 && x > LIST - 12) { const k = Math.floor((y - top) / ROW); return k >= 0 && k < show ? { song: from + k } : null; }
+    if (n > 1 && x > LIST - 12) { const i = Math.floor((y - top) / ROW); return i >= 0 && i < n ? { song: i } : null; }
     if (y > 412 && y < 462 && x < this.edge + 8) return { seek: this.slide("seek", uv) };
     const d = this.dock;
     if (y < 462 || y > 520) return null;
@@ -640,18 +671,47 @@ export class Monitor {
       slab(c, k.a + (k.b - k.a) * v - 6, k.a + (k.b - k.a) * v + 6, mid - 14, mid + 14);
       c.fill();
     }
+  }
 
-    if (P.songs.length > 1) {
-      const { from, show, top } = this.rows;
-      c.textBaseline = "middle";
-      for (let k = 0; k < show; k++) {
-        const i = from + k, y0 = top + k * ROW, mid = y0 + ROW / 2, on = i === P.i, hot = this.point?.song === i;
-        if (on || hot) { c.fillStyle = on ? LILAC : "rgb(120 98 220 / .42)"; slab(c, LIST, W + 80, y0 + 3, y0 + ROW - 3); c.fill(); }
-        c.fillStyle = on ? INK : PALE;
-        fit(c, P.songs[i].title, LIST + lean(mid) + 26, mid + 3, 40, W - LIST - lean(mid) - 48, 26);
-      }
-      c.textBaseline = "alphabetic";
+  /** 歌单里的一个歌名写多大。照最上面、最窄的那行来定，滚的时候才不会忽大忽小；还放不下的，记下从写全到只剩一个字各有多宽 */
+  measured(c, title) {
+    c.font = `40px ${FONT}`;
+    c.font = `${Math.max(26, Math.min(40, 40 * NAME / c.measureText(title).width))}px ${FONT}`;
+    const all = [...title], cuts = c.measureText(title).width <= NAME + .5 ? [title] : all.map((_, i) => (i ? all.slice(0, -i).join("").trimEnd() + "…" : title));
+    return { font: c.font, cuts: cuts.map(s => [s, c.measureText(s).width]) };
+  }
+
+  /** 右边的歌单。返回还在不在滚 */
+  songs(c, t, dt) {
+    const P = this.player, L = this.list, lean = y => SLANT * (H / 2 - y), idle = L.held ? 0 : t - L.used;
+    if (P.i !== this.heard) { this.heard = P.i; this.lost = true; }
+    if (idle > .12) this.settle();
+    if (this.lost && idle > 3) { // 换了歌，它又不在这一屏里，就滚过去。刚有人翻过歌单就先等等，别让手底下的行自己跑掉
+      this.lost = false;
+      if (Math.abs(P.i * ROW - L.to - (SHOW - 1) / 2 * ROW) > SHOW / 2 * ROW) { L.to = this.middle(P.i); L.k = 6; }
     }
+    const gap = L.to - L.at, moving = Math.abs(gap) > .3;
+    L.at = moving ? L.at + gap * (1 - Math.exp(-dt * L.k)) : L.to;
+    if (moving && this.under) this.point = this.musicAt(this.under); // 鼠标没动，它底下已经是另一首了
+
+    const { n, top } = this.rows, fade = (color, a = "ff") => { // 上下两头化开
+      const g = c.createLinearGradient(0, 0, 0, H);
+      for (const [y, o] of [[0, "00"], [PAD, a], [H - PAD, a], [H, "00"]]) g.addColorStop(y / H, color + o);
+      return g;
+    };
+    const pale = fade(PALE), ink = fade(INK), lilac = fade(LILAC), dim = fade("#7862dc", "6b");
+    c.textBaseline = "middle";
+    for (let i = Math.max(0, Math.floor(-top / ROW)); i < n && top + i * ROW < H; i++) {
+      const y0 = top + i * ROW, mid = y0 + ROW / 2, on = i === P.i, { title } = P.songs[i];
+      if (on || this.point?.song === i) { c.fillStyle = on ? lilac : dim; slab(c, LIST, W + 80, y0 + 3, y0 + ROW - 3); c.fill(); }
+      if (!this.names.has(title)) this.names.set(title, this.measured(c, title));
+      const { font, cuts } = this.names.get(title), x = LIST + lean(mid) + 26, room = Math.max(NAME, W - 22 - x) + .5;
+      c.font = font;
+      c.fillStyle = on ? ink : pale;
+      c.fillText((cuts.find(s => s[1] <= room) ?? cuts.at(-1))[0], x, mid + 3);
+    }
+    c.textBaseline = "alphabetic";
+    return moving || this.lost || L.to % ROW !== 0;
   }
 
   // ---- 空频道：几个等着被填上的空格子
@@ -699,7 +759,7 @@ export class Monitor {
     else if (m === "projects") again = this.projects(c, t, dt);
     else if (m === "guest") again = this.guest.draw(c, t, dt);
     else if (m === "idle") { this.idle(c, t); again = true; }
-    else if (m === "music") { this.music(c); again = this.player.playing || !ready(this.art(this.player.song)) || this.player.bands.some(v => v > .01); }
+    else if (m === "music") { this.music(c); again = this.player.songs.length > 1 && this.songs(c, t, dt) || this.player.playing || !ready(this.art(this.player.song)) || this.player.bands.some(v => v > .01); }
     if (this.label > 0 && m === "reel") { this.tag(c); again = true; }
     this.uiTex.needsUpdate = true;
     return again;
@@ -729,8 +789,8 @@ export class Monitor {
     const u = this.mesh.material.uniforms, q = this.compose.u, minute = tokyo().clock;
     this.label -= dt;
     if (this.mode === "home" && (this.hovered !== this.lastHover || minute !== this.minute)) { this.dirty = true; this.lastHover = this.hovered; this.minute = minute; }
-    // 图库磁贴轮播时每隔几秒才需要重画
-    if (t - this.drawnAt > this.rate && (this.dirty || this.again || this.guest || (this.mode === "home" && t - this.drawnAt > .25))) {
+    // 图库磁贴轮播时每隔几秒才需要重画；歌单滚着的时候每帧都画，才跟手
+    if (t - this.drawnAt > (this.list.at === this.list.to ? this.rate : 0) && (this.dirty || this.again || this.guest || (this.mode === "home" && t - this.drawnAt > .25))) {
       const step = Math.min(.1, t - this.drawnAt);
       this.dirty = false;
       this.again = this.draw(t, step);

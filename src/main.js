@@ -523,7 +523,7 @@ $("sound").addEventListener("click", () => {
   if (sound.on) stage?.neko.tell("rainsound");
 });
 
-// ---- 直接操作画面：拖动转身，滚轮和双指缩放，点屏幕、玻璃屏、墙上的投影、书架上的书，拧旋钮；图库打开时拖动改成换图，放大后拖动是挪着看；拿着书时拖动是转书
+// ---- 直接操作画面：拖动转身，滚轮和双指缩放（指着显示器上的歌单时，滚轮和上下拖都是翻歌单），点屏幕、玻璃屏、墙上的投影、书架上的书，拧旋钮；图库打开时拖动改成换图，放大后拖动是挪着看；拿着书时拖动是转书
 function wire(canvas) {
   const NOTCH = 46;                     // 拧旋钮时每拖这么多像素换一个台
   let hold = null, pinch = null, settle;
@@ -572,6 +572,8 @@ function wire(canvas) {
     if (what === "volume") player.volume = v; else player.scrub = v;
     stage.monitor.dirty = true;
   };
+  /** 指着显示器上的歌单，而且歌多得要滚 */
+  const songs = hit => !shown && !reading && !game && hit?.name === "screen" && stage.monitor.onList(hit.uv);
 
   const scene = () => (reading ? "book" : shown ? "show" : "room"); // 拖到一半打开了图库或书，这一下拖动就作废
   const spread = () => { const [[a, b], [c, d]] = [...fingers.values()]; return { d: Math.max(20, Math.hypot(a - c, b - d)), x: (a + c) / 2, y: (b + d) / 2 }; };
@@ -591,6 +593,7 @@ function wire(canvas) {
       const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
       if (!hold.moved && Math.hypot(dx, dy) > (game?.close ? 12 : 5)) {   // 凑近按键的时候，手滑一点不算拖
         hold.moved = true;
+        if (hold.songs && Math.abs(dy) > Math.abs(dx)) hold.mode = "songs"; // 按住歌单上下拖是翻歌单，左右拖还是换台、转身
         if (hold.mode === "look") { stage.look.hold(); game?.drag(); }
         stage.hover(null);
         canvas.style.cursor = "grabbing";
@@ -614,6 +617,11 @@ function wire(canvas) {
         stage.gallery.drag(d);
         hold.speed = hold.speed * .6 + d / Math.max(4, t - hold.at) * 1000 * .4;
         hold.at = t;
+      } else if (hold.moved && hold.mode === "songs") {
+        const d = (hold.py - e.clientY) * stage.grain, t = performance.now();
+        stage.monitor.scroll(d, 200);
+        hold.speed = hold.speed * .6 + d / Math.max(4, t - hold.at) * 1000 * .4;
+        hold.at = t;
       } else if (hold.moved && hold.mode === "look") stage.look.drag(e.clientX - hold.px, e.clientY - hold.py, stage.angle * (e.pointerType === "touch" ? 1.2 : 1), performance.now());
       else if (hold.moved && hold.mode === "dial") {
         const d = (dx - dy) / NOTCH, n = Math.round(d);
@@ -631,6 +639,7 @@ function wire(canvas) {
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (fingers.size === 2) { // 第二根手指放下来：改成双指缩放
         if (reading) stage.shelf.release(); else if (!shown) stage.look.hold();
+        if (hold?.songs) stage.monitor.drop();
         hold = null;
         pinch = spread();
         canvas.setPointerCapture(e.pointerId);
@@ -644,6 +653,8 @@ function wire(canvas) {
     canvas.setPointerCapture(e.pointerId);
     hold.bar = bar(hit);
     if (hold.bar) slide(hold.bar, hit);
+    hold.songs = songs(hit);
+    if (hold.songs) hold.caught = stage.monitor.grab() && touch; // 歌单还在滑的时候点一下，只是让它停住
   });
   const end = (e, click) => {
     fingers.delete(e.pointerId);
@@ -651,6 +662,7 @@ function wire(canvas) {
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold, dx = e.clientX - h.x, dy = e.clientY - h.y;
     hold = null;
+    if (h.songs) stage.monitor.drop(h.mode === "songs" && performance.now() - h.at < 90 ? h.speed : 0);
     if (h.bar) { if (h.bar === "seek") { if (click) player.seek(player.scrub ?? 0); player.scrub = undefined; } return; }
     stage.twist = 0;
     const hit = pick(e.clientX, e.clientY);
@@ -660,18 +672,22 @@ function wire(canvas) {
       if (h.moved) { if (h.mode === "show" && stage.gallery.dragging) stage.gallery.release(performance.now() - h.at < 90 ? h.speed : 0); }
       else if (click && !hit) hide();
       else if (click && hit.name === "card" && hit.i !== stage.gallery.picked) { stage.gallery.go(hit.i); sound.click(); }
-    } else if (!h.moved) { if (click) act(hit); }
+    } else if (!h.moved) { if (click && !h.caught) act(hit); }
     else if (h.mode === "look") stage.look.release(performance.now());
     else if (h.mode === "swipe" && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) tune(now + (dx < 0 ? 1 : -1));
     if (e.pointerType !== "touch") point(e);
   };
   canvas.addEventListener("pointerup", e => end(e, true));
   canvas.addEventListener("pointercancel", e => end(e, false));
+  let wheeled = -999, rolling = false;  // 滚轮上次什么时候转的，这一下滚的是不是歌单。一口气滚下来中途指到了别处，也接着滚原来的
   canvas.addEventListener("wheel", e => {
     e.preventDefault();                 // 触控板捏合时别把整个网页放大
     if (game?.close && !reading) { if (Math.abs(e.deltaY) * (e.deltaMode ? 33 : 1) > 24) game.away(); return; }
     const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1;
-    if (!shown && !reading && !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { // 触控板左右划：转身
+    if (e.timeStamp - wheeled > 250) rolling = Math.abs(e.deltaY) >= Math.abs(e.deltaX) && songs(stage.pick(e.clientX, e.clientY));
+    wheeled = e.timeStamp;
+    if (rolling && !e.ctrlKey) stage.monitor.scroll(e.deltaY * k * 1.32); // 滚轮转一格，歌单走两行
+    else if (!shown && !reading && !e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { // 触控板左右划：转身
       stage.look.push(e.deltaX * k * .0018 / stage.zoom);
       clearTimeout(settle);
       settle = setTimeout(() => stage.look.settle(), 180);

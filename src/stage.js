@@ -8,7 +8,7 @@ import { Hologram } from "./hologram.js";
 import { Look } from "./look.js";
 import { Post } from "./post.js";
 import { Dial, Guide, Props } from "./props.js";
-import { Monitor } from "./screen.js";
+import { H, Monitor } from "./screen.js";
 import { Neko } from "./neko.js";
 import { groups, projects } from "./projects.js";
 import * as sign from "./sign.js";
@@ -489,6 +489,11 @@ export class Stage {
   get zoomed() { return this.wantZoom > 1.02; }
   /** 放大以后拖着看别处 */
   panBy(dx, dy) { this.panX -= dx * this.angle; this.panY += dy * this.angle; }
+  /** 窗口里竖着走一个像素，合显示器画面里歌单那儿的多少 */
+  get grain() {
+    const { c, h } = room.screen, y = s => new THREE.Vector3(c[0] + .42, c[1] + s * h / 2, c[2] + .06).project(this.camera).y;
+    return H * 2 / ((y(1) - y(-1)) * innerHeight);
+  }
 
   pick(px, py) {
     this.ray.setFromCamera(new THREE.Vector2(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2), this.camera);
