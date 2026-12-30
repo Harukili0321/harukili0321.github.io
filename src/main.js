@@ -422,6 +422,7 @@ async function missed(id, again) {
   const live = window.build && !again ? await fetch("/build.txt?" + Date.now(), { cache: "no-store" }).then(r => (r.ok ? r.text() : ""), () => "") : "";
   if (!live || live === window.build) { sound.buzz(); $("go").animate([0, -7, 7, -4, 4, 0].map(x => ({ transform: `translateX(${x}px)` })), 320); return; }
   try { sessionStorage.setItem("play", id); } catch { /* 不让存，就得自己再点一次 */ }
+  history.replaceState(history.state, "", address()); // 刚选中就点的，这时还没记进地址栏，刷新完会选错
   location.reload();
 }
 /** then：退干净以后再做的事 */
@@ -933,7 +934,7 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         toysIn(stage.loadToys(sound, deeds));
-        if (redo && now === PROJECTS && projects[chosen].play === redo) play(chosen, true);
+        if (now === PROJECTS && projects[chosen].play) { if (redo === projects[chosen].play) play(chosen, true); else code(chosen).catch(() => {}); } // 刚为它刷新过的接着开；从链接直接进来的，代码先取来
         toys.then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
         guests();
         const { pic, book } = where();
