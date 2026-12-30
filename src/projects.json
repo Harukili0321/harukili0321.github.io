@@ -10,6 +10,14 @@
         "clip": "clips/puzzle",
         "holo": "jigsaw",
         "back": "body[data-view=menu]"
+      },
+      {
+        "id": "bread",
+        "title": "面包夹",
+        "href": "works/bread/",
+        "clip": "clips/bread",
+        "holo": "works/bread/fish",
+        "back": "body:not([data-view=play])"
       }
     ]
   },
