@@ -175,6 +175,8 @@ const TAPS = {
   window({ uv }) { this.stage.city.wipe(uv); if (!this.calm) this.stage.city.strike(); this.sound.thunder(); },
 };
 
+const GAMES = import.meta.glob("./games/*.js"); // 在屋里玩的小游戏，点开才下。从这里引，道理和下面的 blackout.js 一样
+
 export class Toys {
   /** deeds：点了以后要网页去做的事（放歌、换台、摊开运势……），由 main.js 给 */
   constructor(stage, sound, deeds) {
@@ -389,6 +391,7 @@ export class Toys {
     this.deeds.blackout(load, true);
     return true;
   }
+  game(name) { return GAMES[`./games/${name}.js`](); }
   later(ms, f) { setTimeout(f, ms); }
   /** 动作演完再打开图库、频道、运势。还没打开就点了别的，那就不打开了 */
   open(ms, f) { this.opening = setTimeout(f, ms); }

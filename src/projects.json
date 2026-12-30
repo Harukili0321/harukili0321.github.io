@@ -25,6 +25,13 @@
         "href": "works/neon/",
         "clip": "clips/neon",
         "holo": "works/neon/holo"
+      },
+      {
+        "id": "shelve",
+        "title": "插书",
+        "play": "shelve",
+        "clip": "clips/shelve",
+        "holo": "clips/shelve-holo"
       }
     ]
   },
