@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0922">
+<title>接霓虹</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+@font-face { font-family: "HK Display"; src: url("/fonts/display-neon.woff2") format("woff2"); font-display: swap; }
+:root {
+  --ink: #120b2e; --pale: #f6f1ff; --lilac: #b9a8ff; --gold: #ffe07a;
+  --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px);
+  --c: min((100vw - 20px) / 5, (100dvh - 192px - var(--t) - var(--b)) / 6.85, 128px);   /* 一格多大 */
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; background: #0b0922; color: var(--pale); font: 22px/1 "HK Display", "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+[hidden] { display: none !important; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+#house { position: fixed; inset: 0; padding: var(--t) var(--r) var(--b) var(--l); display: grid; grid-template: "name" 66px "tabs" 48px "board" 1fr "tally" 78px / 1fr; justify-items: center; align-items: center; }
+h1 { grid-area: name; position: relative; display: flex; font-weight: 400; font-size: 37px; }
+h1 span { padding: 0 .02em; color: transparent; -webkit-text-stroke: .03em #7466b8; transition: color .1s, text-shadow .1s; }
+h1 .on { color: #fff6fd; -webkit-text-stroke: 0; text-shadow: 0 0 .05em #fff, 0 0 .10em var(--h), 0 0 .22em var(--h), 0 0 .5em var(--h), 0 0 1em var(--h); }
+h1.win span { animation: spark .56s steps(1); }
+@keyframes spark { 0%, 22%, 44% { opacity: .25; } 11%, 33%, 66% { opacity: 1; } 55% { opacity: .5; } }
+#tabs { grid-area: tabs; display: flex; gap: 6px; }
+#tabs button, .go { height: 44px; padding: 0 28px; font-size: 23px; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); background: rgb(66 51 142 / .72); transition: background .15s, color .15s; }
+#tabs [aria-pressed=true], .go { background: var(--lilac); color: var(--ink); }
+#tabs button:focus-visible, .go:focus-visible, .go:hover { background: #fff; color: var(--ink); outline: 0; }
+@media (hover: hover) { #tabs [aria-pressed=false]:hover { background: #6a55cc; } }
+#board { grid-area: board; display: grid; grid-template-columns: repeat(5, var(--c)); grid-auto-rows: var(--c); touch-action: none; margin-bottom: calc(var(--c) * .5); }
+#board button { position: relative; touch-action: none; }
+#board button::after { content: ""; position: absolute; inset: 4%; border-radius: 50%; border: 2px solid transparent; transition: border-color .15s; }
+#board button:focus-visible { outline: 0; }
+#board button:focus-visible::after { border: 3px solid #fff; }
+@media (hover: hover) { #board:not(.done) button:hover::after { border-color: rgb(185 168 255 / .7); } }
+#board.done button { cursor: default; }
+#tally { grid-area: tally; display: flex; align-items: center; justify-content: center; gap: 20px; font-variant-numeric: tabular-nums; }
+#count { font-size: 26px; }
+#count b { font-weight: 400; font-size: 46px; padding-right: 6px; }
+#count.best b { color: var(--gold); }
+#more { display: grid; gap: 9px; color: var(--lilac); }
+#more:empty { display: none; }
+#mute { position: fixed; z-index: 5; top: calc(12px + var(--t)); right: calc(8px + var(--r)); width: 44px; height: 44px; display: grid; place-items: center; }
+#mute svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
+#mute:hover { color: var(--lilac); }
+:focus-visible { outline: 3px solid var(--lilac); outline-offset: 2px; }
+
+/* 横着的屏幕：字号竖排在左边，按钮在右边 */
+@media (min-aspect-ratio: 1/1) {
+  :root { --c: min((100dvh - max(20px, 5dvh) - var(--t) - var(--b)) / 6.6, (100vw - 322px - var(--l) - var(--r)) / 5, 132px); }
+  #house { grid-template: ". board tabs" 1fr "name board tabs" auto "name board tally" auto ". board tally" 1fr / minmax(200px, 1fr) auto minmax(104px, 1fr); column-gap: clamp(8px, (100vw - 560px) / 10, 76px); }
+  h1 { flex-direction: column; justify-self: end; font-size: clamp(64px, 21vh, 210px); line-height: 1.08; }
+  #tabs { align-self: end; justify-self: start; flex-direction: column; padding-bottom: clamp(8px, 3vh, 30px); }
+  #tally { align-self: start; justify-self: start; flex-direction: column; align-items: flex-start; gap: clamp(8px, 2.4vh, 22px); min-height: 150px; }
+  #count b { font-size: clamp(46px, 11vh, 104px); }
+  .go { margin-top: 4px; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 460px) { h1 { margin-top: 40px; font-size: min(21vh, 80px); } }
+</style>
+</head>
+<body>
+<canvas id="wall" aria-hidden="true"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
+<main id="house">
+  <h1 aria-label="接霓虹"><span class="on" style="--h: #ff4f9a" aria-hidden="true">接</span><span style="--h: #a06bff" aria-hidden="true">霓</span><span style="--h: #22c8ff" aria-hidden="true">虹</span></h1>
+  <nav id="tabs"><button type="button" data-tab="day">今日</button><button type="button" data-tab="free">随机</button></nav>
+  <div id="board"></div>
+  <div id="tally"><p id="count"><b>0</b>下</p><div id="more" role="status"></div><button class="go" id="next" type="button" hidden>换一张</button></div>
+</main>
+<button id="mute" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
+
+<script type="module">
+// 接霓虹：把一段段灯管转正，让电从下面的插头通到每一格。规则不写字，头几下由晃动的那格来教
+const $ = id => document.getElementById(id), { min, max, sin, cos, exp, abs, floor, random, PI } = Math;
+const clamp = (v, a = 0, b = 1) => min(b, max(a, v)), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const memo = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };   // 不让存就只记到关掉网页
+const kept = k => { try { return JSON.parse(memo(k)); } catch { return null; } };
+let room = null;   // 从房间里打开的，外面就是那间房
+try { room = parent !== window && parent.room; } catch { /* 嵌在别的网站里 */ }
+
+// ---- 牌子。朝向用四位二进制记：上 1、右 2、下 4、左 8。插头在最下面一行的下边
+const X = 5, Y = 6, N = X * Y, STEP = [-X, 1, X, -1];
+const spin = (m, n) => (m << (n & 3) | m >> 4 - (n & 3)) & 15;   // 顺时针转 n 下
+const hash = s => [...s].reduce((h, c) => Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0, 2166136261);
+const seeded = n => () => { n = n + 0x6d2b79f5 | 0; let t = Math.imul(n ^ n >>> 15, 1 | n); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const beside = (i, d) => (d === 1 && i % X === X - 1 || d === 3 && i % X === 0 || i + STEP[d] < 0 || i + STEP[d] >= N ? -1 : i + STEP[d]);
+
+/** 电通到哪儿：far 离插头几格（-1 没通），from 电从哪边进来 */
+function flow(mask, plug, still = () => true) {
+  const far = Array(N).fill(-1), from = Array(N).fill(-1), list = [];
+  if (mask[plug] & 4 && still(plug)) { far[plug] = 0; from[plug] = 2; list.push(plug); }
+  for (const i of list) for (let d = 0; d < 4; d++) {
+    const j = mask[i] >> d & 1 ? beside(i, d) : -1;
+    if (j >= 0 && far[j] < 0 && mask[j] >> (d + 2 & 3) & 1 && still(j)) { far[j] = far[i] + 1; from[j] = d + 2 & 3; list.push(j); }
+  }
+  return { far, from, list };
+}
+/** 从插头长出一棵树，铺满每一格，再把每格乱转。同一个种子到哪儿都是同一张。改了这里，当天的牌子会变，SAVE 要加一 */
+function grow(seed) {
+  for (const dice = seeded(hash(seed)), pick = n => floor(dice() * n); ;) {
+    const plug = N - X + pick(X), mask = Array(N).fill(0), open = [];
+    const reach = i => { for (let d = 0; d < 4; d++) if (beside(i, d) >= 0) open.push([i, d]); };
+    mask[plug] = 4; reach(plug);
+    while (open.length) {
+      const [i, d] = open.splice(pick(open.length), 1)[0], j = beside(i, d);
+      if (mask[j] || [7, 11, 13, 14].includes(mask[i])) continue;   // 最多三岔
+      mask[i] |= 1 << d; mask[j] = 1 << (d + 2 & 3); reach(j);
+    }
+    const start = mask.map(m => spin(m, pick(4)));
+    if (mask.every(m => m) && flow(start, plug).list.length < N / 3) return { plug, start, deep: max(...flow(mask, plug).far), icons: mask.map(() => dice()) };
+  }
+}
+/** 最少转几下能全通，别的接法也算在内 */
+function least({ start, plug }) {
+  const ways = start.map((m, i) => [0, 1, 2, 3].filter(n => (n < 2 || m !== 5 && m !== 10) && [0, 1, 2, 3].every(d => beside(i, d) >= 0 || (spin(m, n) >> d & 1) === +(i === plug && d === 2))));
+  const mask = Array(N).fill(0);
+  let best = Infinity;
+  (function place(i, sum) {
+    if (sum >= best) return;
+    if (i === N) { if (flow(mask, plug).list.length === N) best = sum; return; }
+    for (const n of ways[i]) {
+      const m = spin(start[i], n);
+      if (i >= X && (m & 1) !== (mask[i - X] >> 2 & 1) || i % X && (m >> 3 & 1) !== (mask[i - 1] >> 1 & 1)) continue;
+      mask[i] = m; place(i + 1, sum + n);
+    }
+  })(0, 0);
+  return best;
+}
+
+// ---- 声音：现场合成。在房间里打开时，跟着房间的音量
+const sound = {
+  off: memo("neon-mute") === "1",
+  wake() {
+    if (!this.ctx) {
+      const a = this.ctx = new AudioContext(), n = this.noise = a.createBuffer(1, a.sampleRate / 2, a.sampleRate), d = n.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = random() * 2 - 1;
+      this.out = a.createGain(); this.out.connect(a.destination);
+    }
+    this.ctx.resume();
+    this.out.gain.value = this.off ? 0 : room?.player?.volume ?? 1;
+  },
+  tone(f, to, dur, g, type = "sine", wait = 0) {
+    if (!this.ctx) return;
+    const x = this.ctx, o = x.createOscillator(), v = x.createGain(), t = x.currentTime + wait;
+    o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    v.gain.setValueAtTime(.0001, t); v.gain.linearRampToValueAtTime(g, t + .005); v.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(v).connect(this.out); o.start(t); o.stop(t + dur + .02);
+  },
+  hiss(f, dur, g, wait = 0) {
+    if (!this.ctx) return;
+    const x = this.ctx, s = x.createBufferSource(), b = x.createBiquadFilter(), v = x.createGain(), t = x.currentTime + wait;
+    s.buffer = this.noise; b.type = "bandpass"; b.frequency.value = f; b.Q.value = 1.2;
+    v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    s.connect(b).connect(v).connect(this.out); s.start(t, random() * .2, dur);
+  },
+  turn() { this.hiss(2600, .035, .22); this.tone(420, 260, .05, .07, "triangle"); },
+  light(n, more) { const f = 261.63 * 2 ** ([0, 2, 4, 7, 9][n % 5] / 12 + floor(n / 5) / 3); this.hiss(4200, .09, .05 + min(more, 6) * .008); this.tone(f, f, .30, .07, "triangle", .02); this.tone(f * 2, f * 2, .18, .025, "sine", .03); },
+  win() { for (const t of [0, .12, .25, .34]) this.hiss(3800, .05, .12, t); this.tone(110, 110, 1.6, .05, "sawtooth", .5); [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.tone(f, f, .9, .07, "triangle", .55 + i * .085)); },
+};
+function mute(v) {
+  sound.off = v; memo("neon-mute", v ? "1" : "0");
+  $("mute").ariaLabel = v ? "开声音" : "静音";
+  $("mute").querySelector("path").setAttribute("d", "M3 9h4l6-5v16l-6-5H3z" + (v ? "m14 .2 5.4 5.6m0-5.6L17 14.8" : "M16.6 9q1.8 3 0 6M19.7 6q3.6 6 0 12"));
+  if (sound.out) sound.wake();
+}
+mute(sound.off);
+$("mute").addEventListener("click", () => { if (!sound.ctx) sound.wake(); mute(!sound.off); });
+
+// ---- 一局。今日和随机各记各的，转一下存一次
+const SAVE = 1, TURN = calm ? 60 : 150;
+const today = () => floor((Date.now() + 9 * 3600e3) / 864e5);   // 东京今天是第几天，和今日运势一起在零点换
+const seedOf = day => "neon-" + new Date(day * 864e5).toISOString().slice(0, 10);
+const cells = [...Array(N)].map((_, i) => {
+  const el = Object.assign(document.createElement("button"), { type: "button", ariaLabel: `第 ${floor(i / X) + 1} 行第 ${i % X + 1} 列`, tabIndex: -1 });
+  el.addEventListener("pointerdown", e => { e.preventDefault(); if (!e.button) { window.focus(); document.activeElement?.blur(); hand = "touch"; focus(i, false); tap(i); } });
+  el.addEventListener("click", e => { if (!e.detail) tap(i); });   // 键盘的空格和回车
+  $("board").append(el);
+  // n 转了几下；a 画出来转到哪儿了；lit 有没有电；at 几时亮；glow 现在多亮；tone 颜色走到哪儿
+  return { el, i, n: 0, a: 0, a0: 0, t0: 0, still: true, lit: false, at: 0, glow: 0, tone: 0, to: 0, from: -1 };
+});
+let game = null, clock = performance.now(), dirty = true, wonAt = 0, hand = "", spot = 0, lesson = memo("neon-knows") ? 0 : 4;
+
+function load(tab) {
+  const old = kept("neon-" + tab), day = today();
+  const good = old?.v === SAVE && /^[0-3]{30}$/.test(old.rot) && old.turns >= 0 && (tab === "day" ? old.day === day : typeof old.seed === "string");
+  const seed = tab === "day" ? seedOf(day) : good ? old.seed : "free-" + floor(random() * 2 ** 32).toString(36);
+  game = { tab, day, seed, ...grow(seed), turns: good ? old.turns : 0, done: false };
+  game.leaves = game.start.map((m, i) => [1, 2, 4, 8].includes(m) ? i : -1).filter(i => i >= 0).sort((a, b) => game.icons[a] - game.icons[b]);
+  spot = game.plug;
+  for (const c of cells) {
+    c.n = good ? +old.rot[c.i] : 0; c.a0 = c.a = c.n - (calm ? 0 : 1 + floor(random() * 2)); c.t0 = clock + (calm ? 0 : c.i * 9); c.still = false;   // 换牌子时一格格转进来
+    c.lit = false; c.glow = 0; c.tone = c.to = 0; c.el.tabIndex = c.i === spot ? 0 : -1;
+  }
+  game.done = flow(cells.map(face), game.plug).list.length === N;
+  wonAt = game.done ? -1e9 : 0;
+  for (const b of $("tabs").children) b.ariaPressed = String(b.dataset.tab === tab);
+  title(0); tally();
+  if (box) build();   // 插头换了地方，墙要重画
+}
+const face = c => spin(game.start[c.i], c.n);
+const save = () => memo("neon-" + game.tab, JSON.stringify({ v: SAVE, [game.tab === "day" ? "day" : "seed"]: game[game.tab === "day" ? "day" : "seed"], rot: cells.map(c => c.n & 3).join(""), turns: game.turns }));
+
+function tap(i) {
+  if (game.done) return;
+  const c = cells[i];
+  sound.wake(); sound.turn();
+  if (lesson && !--lesson) memo("neon-knows", "1");
+  c.n++; c.a0 = c.a; c.t0 = clock; c.still = false;
+  game.turns++;
+  save(); power(); tally();
+}
+/** 重新算一遍电通到哪儿。正在转的那格先断开，转到位再接上 */
+function power() {
+  const was = cells.filter(c => c.lit).length, { far, from, list } = flow(cells.map(face), game.plug, i => cells[i].still), fresh = list.filter(i => !cells[i].lit), near = min(...fresh.map(i => far[i]));
+  for (const c of cells) {
+    const lit = far[c.i] >= 0;
+    if (lit) { c.to = far[c.i]; c.from = from[c.i] - c.n & 3; if (!c.lit) { c.at = clock + (far[c.i] - near) * 34; c.tone = c.to; } }
+    c.lit = lit;
+  }
+  dirty = true;
+  title(list.length);
+  if (cells.every(c => c.still) && fresh.length && clock > quiet) sound.light(list.length, list.length - was);
+  if (list.length === N && !game.done) win(max(...cells.map(c => c.at)));
+}
+let quiet = 0;   // 刚换上来的牌子自己亮起来，不出声
+function win(at) {
+  game.done = true; wonAt = at + 260;
+  if (game.tab === "day") {
+    const run = kept("neon-run"), day = game.day;
+    if (!run || run.last < day) memo("neon-run", JSON.stringify({ last: day, n: run?.last === day - 1 ? run.n + 1 : 1 }));
+  }
+  const mine = game;
+  setTimeout(() => { if (game !== mine) return; sound.win(); navigator.vibrate?.([20, 50, 20, 40, 60]); if (!calm) document.querySelector("h1").className = "win"; burst(); }, max(0, wonAt - clock));
+  setTimeout(() => { if (game !== mine) return; tally(); if (hand === "keys" && game.tab === "free") $("next").focus({ preventScroll: true }); }, max(0, wonAt - clock) + 700);
+}
+function title(n) { const l = document.querySelectorAll("h1 span"); l[1].className = n >= N / 2 ? "on" : ""; l[2].className = n === N ? "on" : ""; if (n < N) document.querySelector("h1").className = ""; }
+function tally() {
+  const end = game.done && clock >= wonAt, low = end && least(game), run = end && game.tab === "day" && kept("neon-run"), more = [];
+  $("count").firstElementChild.textContent = game.turns; $("count").style.visibility = game.turns ? "" : "hidden";
+  $("count").className = end && game.turns <= low ? "best" : "";
+  if (end) more.push(`最少 ${low}`);
+  if (run && run.last >= game.day && run.n > 1) more.push(`连续 ${run.n} 天`);
+  $("more").replaceChildren(...more.map(t => Object.assign(document.createElement("p"), { textContent: t })));
+  $("next").hidden = !end || game.tab === "day";
+  $("board").className = game.done ? "done" : "";
+}
+
+const swap = tab => { quiet = clock + 900; load(tab); };
+$("tabs").addEventListener("click", e => { const tab = e.target.dataset.tab; if (tab && (tab !== game.tab || tab === "day" && game.day !== today())) swap(tab); });
+$("next").addEventListener("click", () => { memo("neon-free", "null"); swap("free"); if (hand === "keys") focus(spot); });
+/** 过了东京零点：没动过的、做完了的换成新的一张，做到一半的让人做完 */
+const midnight = () => { if (game.tab === "day" && game.day !== today() && (game.done || !game.turns)) swap("day"); };
+setInterval(midnight, 20e3);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) midnight(); });
+
+function focus(i, show = true) {
+  cells[spot].el.tabIndex = -1; spot = i; cells[i].el.tabIndex = 0;
+  if (show) cells[i].el.focus({ preventScroll: true });
+}
+addEventListener("keydown", e => {
+  if (e.key === "Escape") { room?.leave(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const d = ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].indexOf(e.key), on = cells.some(c => c.el === document.activeElement), idle = document.activeElement === document.body;
+  hand = "keys";
+  if (d >= 0) { e.preventDefault(); const j = on ? beside(spot, d) : spot; if (j >= 0) focus(j); }
+  else if (e.key === " " || e.key === "Enter") { if (e.repeat) e.preventDefault(); else if (idle) { e.preventDefault(); focus(spot); tap(spot); } }
+});
+addEventListener("shown", () => setTimeout(() => window.focus(), 60));   // 从房间里打开的：露面以后把键盘接过来，不然方向键和 Esc 到不了这里
+addEventListener("contextmenu", e => e.preventDefault());
+
+// ---- 画灯管。一格是 1，中心在原点
+const E = [[0, -.5], [.5, 0], [0, .5], [-.5, 0]], TIP = .31;   // 到头的那种，灯管伸到离中心多远
+const ring = (x, y, a, b = a) => `M${x - a} ${y}a${a} ${b} 0 1 0 ${2 * a} 0a${a} ${b} 0 1 0 ${-2 * a} 0`;
+const ICONS = [   // 到头的地方亮起来的小图案，24 格见方
+  "M12 2Q13.6 10.4 22 12Q13.6 13.6 12 22Q10.4 13.6 2 12Q10.4 10.4 12 2Z",
+  "M12 20.5 4.2 12.8A4.9 4.9 0 0 1 11.1 5.9L12 6.8l.9-.9a4.9 4.9 0 0 1 6.9 6.9z",
+  "M4.5 13V4l5 3.4h5L19.5 4v9a7.5 7.2 0 0 1-15 0zM9 12.6v.8M15 12.6v.8M10.5 16.2q.75 1 1.5 0q.75 1 1.5 0",
+  "M19.5 14.5A8.5 8.5 0 1 1 10 3.6a6.8 6.8 0 0 0 9.5 10.9z",
+  "M12 2.5C15.5 7.5 18.5 10.8 18.5 14.6a6.5 6.5 0 0 1-13 0C5.5 10.8 8.5 7.5 12 2.5Z",
+  "M9 17.5V5.5l10-2v12" + ring(6.3, 17.5, 2.7, 2.3) + ring(16.3, 15.5, 2.7, 2.3),
+  "M3 12C6 6.5 13 6 17 12C13 18 6 17.5 3 12ZM17 12l4.5-4v8zM7.5 11v.6",
+  "M12 12.5c3 0 5.3 2.7 5 5.2c-.4 2.5-3 1.7-5 1.7s-4.6.8-5-1.7c-.3-2.5 2-5.2 5-5.2z" + ring(5, 11, 1.6, 2) + ring(9.2, 6.5, 1.7, 2.2) + ring(14.8, 6.5, 1.7, 2.2) + ring(19, 11, 1.6, 2),
+  "M7 18.5a4.2 4.2 0 0 1-.6-8.3A5.8 5.8 0 0 1 17.5 9.3a4.7 4.7 0 0 1 .2 9.2z",
+  "M2.5 12a9.5 9 0 0 1 19 0q-2.4-2.2-4.75 0q-2.4-2.2-4.75 0q-2.4-2.2-4.75 0q-2.4-2.2-4.75 0zM12 3V1.5M12 12v7.5a2.2 2.2 0 0 0 4.4 0",
+  "M13.5 2 5 13.5h6L9.5 22 19 9.8h-6z",
+  "M4.5 9.5h12v5.5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM16.5 11h1.5a2.5 2.5 0 0 1 0 5.5h-1.8M8 6.5q-1-1.3 0-2.6M12.5 6.5q-1-1.3 0-2.6",
+].map(d => new Path2D(d));
+const HUES = [[0, 255, 72, 146], [.26, 196, 92, 255], [.5, 98, 128, 255], [.72, 26, 206, 255], [.88, 60, 255, 190], [1, 255, 214, 92]];   // 从插头往外：粉、紫、蓝、青、绿、金
+const hue = t => { t = clamp(t); let k = 1; while (HUES[k][0] < t) k++; const a = HUES[k - 1], b = HUES[k], q = (t - a[0]) / (b[0] - a[0]); return [1, 2, 3].map(j => a[j] + (b[j] - a[j]) * q); };
+const css = (c, a = 1, white = 0) => `rgb(${c.map(v => floor(v + (255 - v) * white)).join(" ")} / ${a})`;
+const arms = c => [0, 1, 2, 3].filter(d => game.start[c.i] >> d & 1);
+
+/** 一格灯管的走线。通着电的每一段带上颜色从哪到哪 */
+function wires(c) {
+  const a = arms(c), t = c.tone / game.deep, h = .5 / game.deep, p = c.from;
+  if (a.length === 1) return [{ d: [[E[a[0]], E[a[0]].map(v => v * TIP * 2)]], from: E[a[0]], to: [0, 0], t0: t - h, t1: t }];
+  if (a.length === 2) { const [s, e] = p === a[1] ? [a[1], a[0]] : a; return [{ d: a[1] - a[0] === 2 ? [[E[s], E[e]]] : [[E[s], [0, 0], E[e]]], from: E[s], to: E[e], t0: t - h, t1: t + h }]; }
+  return a.map(d => ({ d: [[E[d], [0, 0]]], from: E[d], to: [0, 0], t0: d === p ? t - h : t + h, t1: t }));
+}
+function trace(g, d) {   // 三个点的是拐弯，中间拐角磨圆
+  g.beginPath();
+  for (const [a, m, b] of d) { g.moveTo(...a); if (b) { g.lineTo(a[0] * .56, a[1] * .56); g.quadraticCurveTo(...m, b[0] * .56, b[1] * .56); g.lineTo(...b); } else g.lineTo(...m); }
+}
+const paint = (g, w, a, white, s) => { const l = g.createLinearGradient(...s.from, ...s.to); l.addColorStop(0, css(hue(s.t0), a, white)); l.addColorStop(1, css(hue(s.t1), a, white)); g.strokeStyle = l; g.lineWidth = w; trace(g, s.d); g.stroke(); };
+const icon = (g, k, style, w) => { g.save(); g.scale(.0205, .0205); g.translate(-12, -12); g.strokeStyle = style; g.lineWidth = w / .0205; g.stroke(ICONS[k]); g.restore(); };
+const pose = (g, c, k, f) => { g.save(); g.translate((c.i % X + .5) * k, (floor(c.i / X) + .5) * k); g.scale(k, k); g.lineCap = g.lineJoin = "round"; f(); g.restore(); };
+const turned = (g, c, f) => { g.save(); g.rotate((c.a + (c.sway ?? 0)) * PI / 2); f(); g.restore(); };
+
+/** 没通电的玻璃管、两头的电极 */
+function glass(g, c, k) {
+  pose(g, c, k, () => {
+    const w = wires(c), one = arms(c).length === 1;
+    const lay = (dx, dy, wide, col) => { g.save(); g.translate(dx, dy); turned(g, c, () => { g.strokeStyle = col; g.lineWidth = wide; trace(g, w.flatMap(s => s.d)); g.stroke(); }); if (one) icon(g, game.leaves.indexOf(c.i) % ICONS.length, col, wide * .42); g.restore(); };
+    lay(.025, .045, .15, "rgb(8 5 24 / .55)");
+    lay(0, 0, .135, "#5a4f94"); lay(0, 0, .095, "#352c66"); lay(-.022, -.022, .022, "rgb(196 186 255 / .55)");
+    turned(g, c, () => { for (const d of arms(c)) { g.save(); g.rotate(d * PI / 2); g.fillStyle = "#17102f"; g.fillRect(-.095, -.505, .19, .085); g.fillStyle = "#8d82c4"; g.fillRect(-.08, -.495, .16, .06); g.fillStyle = "#c9c1f2"; g.fillRect(-.08, -.495, .16, .018); g.restore(); } });
+  });
+}
+/** 亮着的部分。soft 是给光晕用的粗略一笔 */
+function neon(g, c, k, v, soft) {
+  if (v < .01) return;
+  pose(g, c, k, () => {
+    const w = wires(c), col = hue(c.tone / game.deep), a = min(1, v), hot = max(0, v - 1), leaf = game.leaves.indexOf(c.i) % ICONS.length;
+    turned(g, c, () => {
+      if (soft) { for (const s of w) paint(g, .17 + hot * .1, a, hot * .3, s); return; }
+      g.lineCap = "butt";
+      for (const s of w) paint(g, .15, a, .05, s);
+      for (const s of w) paint(g, .105, a, .35 + hot * .3, s);
+      g.lineCap = "round";
+      for (const s of w) paint(g, .05 + hot * .02, a, .88, s);
+    });
+    if (leaf >= 0) { if (soft) icon(g, leaf, css(col, a, hot * .3), .085); else { icon(g, leaf, css(col, a, .1), .062); icon(g, leaf, css(col, a, .85), .026); } }
+  });
+}
+
+// ---- 墙：先画好一张打满光的，每次再按灯管照出来的光去压暗
+const wall = $("wall"), fx = $("fx"), pen = wall.getContext("2d"), air = fx.getContext("2d");
+let W = 0, H = 0, D = 1, box = null, brick = null, pads = [], ups = [], signs = [];
+const sheet = (w, h) => Object.assign(document.createElement("canvas"), { width: max(1, Math.ceil(w)), height: max(1, Math.ceil(h)) });
+function resize() {
+  W = innerWidth; H = innerHeight;
+  D = min(2, devicePixelRatio || 1, (5e6 / (W * H)) ** .5);
+  for (const c of [wall, fx]) { c.width = floor(W * D); c.height = floor(H * D); }
+  const r = $("board").getBoundingClientRect();
+  box = { x: r.left, y: r.top, k: r.width / X };
+  signs = [...document.querySelectorAll("h1 span")].map(e => { const q = e.getBoundingClientRect(); return { e, x: q.left + q.width / 2, y: q.top + q.height / 2, r: q.width }; });
+  pads = [2, 4, 8, 16, 32, 64].map(q => sheet(W / q, H / q)); ups = pads.map(p => sheet(p.width, p.height));
+  build(); dirty = true;
+}
+function build() {
+  brick = sheet(wall.width, wall.height);
+  const g = brick.getContext("2d"), dice = seeded(7), { x, y, k } = box, grit = (a, b) => a + (b - a) * dice();
+  g.scale(D, D);
+  g.fillStyle = "#4a4164"; g.fillRect(0, 0, W, H);
+  const bh = clamp(k * .3, 18, 34), bw = bh * 2.5;
+  for (let j = 0; j * bh < H; j++) for (let i = -1; i * bw < W; i++) {
+    const px = i * bw + (j % 2) * bw / 2, l = grit(48, 66), old = dice();
+    g.fillStyle = `hsl(${grit(248, 276)} ${grit(14, 26)}% ${old > .94 ? l - 16 : l}%)`;
+    g.fillRect(px + 1.3, j * bh + 1.3, bw - 2.6, bh - 2.6);
+    g.fillStyle = "rgb(255 255 255 / .10)"; g.fillRect(px + 1.3, j * bh + 1.3, bw - 2.6, 1.5);
+    g.fillStyle = "rgb(20 8 50 / .20)"; g.fillRect(px + 1.3, (j + 1) * bh - 3.4, bw - 2.6, 2);
+    if (old < .16) { g.fillStyle = "rgb(20 8 50 / .16)"; g.beginPath(); g.ellipse(px + bw * dice(), (j + dice()) * bh, bh * .5, bh * .2, dice() * 3, 0, 7); g.fill(); }
+  }
+  for (let i = 0; i < W / 60; i++) {   // 雨水淌下来的印子
+    const px = grit(0, W), w = grit(4, 26), l = g.createLinearGradient(0, 0, 0, H * grit(.4, 1)); l.addColorStop(0, "rgb(18 8 50 / .34)"); l.addColorStop(1, "rgb(18 8 50 / 0)"); g.fillStyle = l; g.fillRect(px, 0, w, H);
+  }
+  const bar = (px, w, top, end) => { const l = g.createLinearGradient(px, 0, px + w, 0); l.addColorStop(0, "#231b45"); l.addColorStop(.35, "#a79ccf"); l.addColorStop(.6, "#5d5388"); l.addColorStop(1, "#1c1538"); g.fillStyle = "rgb(10 4 34 / .45)"; g.fillRect(px + 5, top, w + 3, end - top); g.fillStyle = l; g.fillRect(px, top, w, end - top); for (let q = top + 60; q < end; q += 210) { g.fillStyle = "#2b2250"; g.fillRect(px - 3, q, w + 6, 9); g.fillStyle = "#bdb3e6"; g.fillRect(px - 3, q, w + 6, 2); } };
+  if (W > 1000) { bar(W * .045, 20, 0, H); bar(W * .045 + 32, 9, 0, H); bar(W * .955, 24, 0, H); }
+
+  // 灯牌的底板
+  const m = k * .13, slab = (o, c, dx = 0, dy = 0) => { g.fillStyle = c; g.beginPath(); g.roundRect(x - m - o + dx, y - m - o + dy, k * X + 2 * (m + o), k * Y + 2 * (m + o), k * .17 + o); g.fill(); };
+  const cx = x + (game.plug % X + .5) * k, cy = y + k * Y + m, u = k / 100;
+  g.lineCap = "round";
+  for (const [w, c, o] of [[13, "rgb(10 4 34 / .4)", 6], [11, "#1b1436", 0], [3.5, "#8377b5", -2]]) { g.strokeStyle = c; g.lineWidth = w * u; g.beginPath(); g.moveTo(cx + o * u, cy + 20 * u); g.bezierCurveTo(cx + o * u, cy + 90 * u, cx + (o - 40) * u, cy + 60 * u, cx + (o - 36) * u, H + 20); g.stroke(); }   // 电线
+  slab(3, "rgb(10 4 34 / .28)", 9 * u, 14 * u); slab(1, "rgb(10 4 34 / .4)", 5 * u, 8 * u);
+  slab(0, "#241c49"); slab(-1.5, "#9d92cc"); slab(-3.5, "#453b70");
+  const l = g.createLinearGradient(x, y, x + k * X, y + k * Y); l.addColorStop(0, "#6f639f"); l.addColorStop(1, "#524884"); slab(-4, l);
+  for (let i = 0; i < N; i++) {   // 每格一个转盘
+    const px = x + (i % X + .5) * k, py = y + (floor(i / X) + .5) * k, disc = (q, c, dy = 0) => { g.fillStyle = c; g.beginPath(); g.arc(px, py + dy, k * q, 0, 7); g.fill(); };
+    disc(.462, "#1c1539", k * .014); disc(.455, "#d5cbff"); disc(.436, "#352c5c");
+    const q = g.createRadialGradient(px, py - k * .1, 0, px, py, k * .44); q.addColorStop(0, "#9b90cc"); q.addColorStop(1, "#6a5f9c"); disc(.426, q);
+  }
+  g.fillStyle = "#251d49"; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const px = x + a * k * X, py = y + b * k * Y; g.beginPath(); g.arc(px, py, k * .045, 0, 7); g.fill(); g.strokeStyle = "#a79cd6"; g.lineWidth = 1.2; g.stroke(); }
+  g.fillStyle = "#1b1436"; g.beginPath(); g.roundRect(cx - 25 * u, cy - 6 * u, 50 * u, 34 * u, 7 * u); g.fill(); g.fillStyle = "#a297d2"; g.beginPath(); g.roundRect(cx - 22 * u, cy - 6 * u, 44 * u, 30 * u, 6 * u); g.fill(); g.fillStyle = "#5a4f8a"; g.beginPath(); g.roundRect(cx - 22 * u, cy - 2 * u, 44 * u, 26 * u, 6 * u); g.fill();   // 插头
+  const dim = g.createRadialGradient(W / 2, H / 2, min(W, H) * .4, W / 2, H / 2, Math.hypot(W, H) * .56); dim.addColorStop(0, "rgb(11 6 36 / 0)"); dim.addColorStop(1, "rgb(11 6 36 / .72)"); g.fillStyle = dim; g.fillRect(0, 0, W, H);
+}
+/** 插头上的小灯，和它往上送电的那一小截：一直亮着 */
+function plugged(g, k, ox, oy, soft) {
+  const cx = ox + (game.plug % X + .5) * k, cy = oy + k * Y, c = hue(0);
+  g.lineCap = "butt";
+  for (const [w, a] of soft ? [[.17, 0]] : [[.15, .05], [.105, .35], [.05, .88]]) { g.strokeStyle = css(c, 1, a); g.lineWidth = w * k; g.beginPath(); g.moveTo(cx, cy + k * .02); g.lineTo(cx, cy + k * .15); g.stroke(); }
+  g.save(); g.translate(cx, cy + k * .255); g.scale(k * .0092, k * .0092); g.translate(-12, -12); g.fillStyle = css(c, 1, soft ? 0 : .55); g.fill(ICONS[10]); g.restore();
+}
+
+/** 这一刻每格多亮。刚通上全了：闪几下，再亮稳，一道光顺着电走 */
+const BLINK = [.12, 1, .3, 1, .08, .1, 1, .45, 1];
+function beat(c, now) {
+  if (!wonAt || calm) return 1;
+  const q = (now - wonAt) / 1000;
+  if (q < 0) return 1;
+  if (q < .56) return BLINK[floor(q / .0623)] ?? 1;
+  const p = q - .56, fade = clamp((13 - p) / 3);
+  return 1 + .55 * exp(-p * 1.6) + (fade ? .55 * fade * exp(-(((c.to - (p * 8.5) % (game.deep + 9)) / 1.7) ** 2)) : 0);
+}
+const put = (g, c, a = 1, how = "lighter") => { g.globalCompositeOperation = how; g.globalAlpha = a; g.drawImage(c, 0, 0, g.canvas.width, g.canvas.height); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; };
+function draw(now) {
+  const { x, y, k } = box, v = cells.map(c => c.glow * beat(c, now)), [g0, ...g1] = pads.map(p => p.getContext("2d")), up = ups.map(p => p.getContext("2d"));
+  // 光晕：缩小再放大，一层层叠出来
+  g0.setTransform(1, 0, 0, 1, 0, 0); g0.clearRect(0, 0, W, H); g0.scale(.5, .5);
+  plugged(g0, k, x, y, true);
+  g0.translate(x, y); cells.forEach((c, i) => neon(g0, c, k, v[i], true));
+  g1.forEach((g, i) => { g.imageSmoothingQuality = "high"; put(g, pads[i], 1, "copy"); });
+  put(up[5], pads[5], 1, "copy"); put(up[4], ups[5], 1, "copy"); put(up[4], pads[4], .8); put(up[3], ups[4], 1, "copy"); put(up[3], pads[3], .5); put(up[2], ups[3], 1, "copy");   // 照到墙上的光
+  const lamp = ups[1].getContext("2d");
+  lamp.setTransform(1, 0, 0, 1, 0, 0); lamp.fillStyle = "#292253"; lamp.fillRect(0, 0, W, H);
+  put(lamp, ups[2]); put(lamp, ups[2]); put(lamp, ups[2], .6);
+  for (const s of signs) if (s.e.className === "on") { const [px, py, r] = [s.x / 4, s.y / 4, s.r * .55], c = getComputedStyle(s.e).getPropertyValue("--h").trim(), l = lamp.createRadialGradient(px, py, 0, px, py, r); l.addColorStop(0, c + "cc"); l.addColorStop(.35, c + "55"); l.addColorStop(1, c + "00"); lamp.globalCompositeOperation = "lighter"; lamp.fillStyle = l; lamp.fillRect(px - r, py - r, r * 2, r * 2); lamp.globalCompositeOperation = "source-over"; }
+
+  pen.setTransform(1, 0, 0, 1, 0, 0); pen.imageSmoothingQuality = "high";
+  put(pen, ups[1], 1, "copy"); put(pen, brick, 1, "multiply");
+  pen.setTransform(D, 0, 0, D, 0, 0);
+  pen.save(); pen.translate(x, y);
+  cells.forEach(c => glass(pen, c, k));
+  pen.restore();
+  put(up[3], pads[3], 1, "copy"); put(up[2], ups[3], 1, "copy"); put(up[2], pads[2], .8); put(up[1], ups[2], .8, "copy"); put(up[1], pads[1], .5); // 管子周围的光晕
+  pen.setTransform(1, 0, 0, 1, 0, 0); put(pen, ups[1], .95); pen.setTransform(D, 0, 0, D, 0, 0);
+  plugged(pen, k, x, y);
+  pen.translate(x, y); cells.forEach((c, i) => neon(pen, c, k, v[i]));
+}
+
+// ---- 雨，和亮起来时溅的火花
+const rain = calm ? [] : [...Array(70)].map(() => ({ x: random() * 1.2, y: random(), v: .8 + random() * .8, l: 14 + random() * 26 })), bits = [];
+function burst() {
+  if (calm) return;
+  for (const i of game.leaves) for (let q = 0; q < 6; q++) { const a = random() * 6.3, s = 60 + random() * 240; bits.push({ x: box.x + (i % X + .5) * box.k, y: box.y + (floor(i / X) + .5) * box.k, vx: cos(a) * s, vy: sin(a) * s - 140, t: -random() * .1, life: .5 + random() * .6, c: css(hue(cells[i].to / game.deep), 1, .4) }); }
+}
+function weather(dt) {
+  if (calm) return;
+  air.setTransform(D, 0, 0, D, 0, 0); air.clearRect(0, 0, W, H);
+  air.strokeStyle = "rgb(200 206 255 / .17)"; air.lineWidth = 1.3; air.beginPath();
+  for (const d of rain) { d.y += d.v * dt; d.x -= d.v * dt * .08; if (d.y > 1.05) { d.y = -.05; d.x = random() * 1.2; } air.moveTo(d.x * W, d.y * H); air.lineTo(d.x * W + d.l * .08, d.y * H - d.l); }
+  air.stroke();
+  air.globalCompositeOperation = "lighter"; air.lineCap = "round";
+  for (let i = bits.length; i--;) {
+    const b = bits[i]; b.t += dt; if (b.t < 0) continue;
+    if (b.t > b.life) { bits.splice(i, 1); continue; }
+    b.vy += 620 * dt; b.vx *= 1 - dt; b.x += b.vx * dt; b.y += b.vy * dt;
+    air.globalAlpha = clamp((b.life - b.t) * 4); air.strokeStyle = b.c; air.lineWidth = 2.4; air.beginPath(); air.moveTo(b.x, b.y); air.lineTo(b.x - b.vx * .03, b.y - b.vy * .03); air.stroke();
+  }
+  air.globalAlpha = 1; air.globalCompositeOperation = "source-over";
+}
+
+// ---- 每一帧。灯没变就不重画墙，只下雨
+const ease = t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
+/** 头几下：该转的那格自己晃一晃 */
+function hint() {
+  if (!lesson || game.done) return -1;
+  if (!cells[game.plug].lit) return game.plug;
+  for (const c of cells) if (c.lit) for (let d = 0; d < 4; d++) { const j = face(c) >> d & 1 ? beside(c.i, d) : -1; if (j >= 0 && !cells[j].lit) return j; }
+  return -1;
+}
+let then = 0, idle = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = min(.05, (now - then) / 1000); then = clock = now;
+  let landed = false;
+  for (const c of cells) {
+    if (c.still) continue;
+    const t = clamp((now - c.t0) / TURN);
+    c.a = c.a0 + (c.n - c.a0) * (t < 1 ? ease(t) : 1); dirty = true;
+    if (t === 1) { c.still = landed = true; c.a = c.n; idle = 0; }
+  }
+  if (landed) power();
+  for (const c of cells) {
+    const q = (now - c.at) / 1000, want = !c.lit ? max(0, c.glow - dt / .11) : q < 0 ? 0 : calm || c.glow === 1 ? 1 : q < .05 ? .75 : q < .09 ? .2 : min(1, .4 + (q - .09) * 5);
+    if (want !== c.glow) { c.glow = want; dirty = true; }
+    if (abs(c.to - c.tone) > .01) { c.tone += (c.to - c.tone) * min(1, dt * 12); dirty = true; }
+  }
+  const h = (idle += dt) > 1 && !calm ? hint() : -1, s = (idle - 1) % 2.2;
+  for (const c of cells) { const w = c.i === h && c.still && s < .7 ? sin(s / .7 * PI * 4) * .13 * (1 - s / .7) : 0; if (w || c.sway) { c.sway = w; dirty = true; } }
+  if (wonAt > 0 && now >= wonAt && now < wonAt + 14e3 && !calm) dirty = true;
+  if (dirty) { dirty = false; draw(now); }
+  weather(dt);
+}
+load("day"); quiet = clock + 1500;
+resize();
+addEventListener("resize", resize);
+document.fonts?.ready.then(resize);
+requestAnimationFrame(t => { then = t; frame(t); });
+</script>
+</body>
+</html>

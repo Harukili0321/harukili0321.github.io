@@ -10,6 +10,13 @@
         "clip": "clips/puzzle",
         "holo": "jigsaw",
         "back": "body[data-view=menu]"
+      },
+      {
+        "id": "neon",
+        "title": "接霓虹",
+        "href": "works/neon/",
+        "clip": "clips/neon",
+        "holo": "works/neon/holo"
       }
     ]
   },
