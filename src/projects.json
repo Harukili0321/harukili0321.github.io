@@ -32,6 +32,14 @@
         "play": "shelve",
         "clip": "clips/shelve",
         "holo": "clips/shelve-holo"
+      },
+      {
+        "id": "fatfish",
+        "title": "合成大肥鱼",
+        "href": "works/fatfish/",
+        "clip": "clips/fatfish",
+        "holo": "works/fatfish/fish",
+        "back": "body:not([data-view=play])"
       }
     ]
   },

@@ -10,6 +10,7 @@
     display-bread.woff2   得意黑：小游戏“面包夹”（public/works/bread/）自己用的字，写在那一页里，不进 fonts.css
     display-neon.woff2    得意黑：小游戏“接霓虹”（public/works/neon/）自己用的字，写在那一页里，不进 fonts.css
     display-games.woff2   得意黑：在屋里玩的小游戏（src/games/*.js）里才有的字。玩的时候才下
+    display-fatfish.woff2 得意黑：小游戏“合成大肥鱼”那一页用到的字，只有那一页下载
     display-full.woff2    得意黑全字库：写了新字又没重跑时，浏览器自动来这里取，不会缺字，只是多下载 1 MB
     song.woff2            思源宋体：书脊和封面上的字
     song-notes.woff2      思源宋体：封底介绍里其余的字，书架画完以后才下
@@ -115,6 +116,7 @@ for k in ("slim", "brush"):
     rules.append(css(f"HK {k.capitalize()}", f"{k}.woff2", spans(make(k, f"HK {k.capitalize()}", f"{k}.woff2", code(need[k])))))
 make("display", "HK Display", "display-bread.woff2", {ord(c) for c in read([ROOT / "public/works/bread/index.html"]) if shown(c)})
 make("display", "HK Display", "display-neon.woff2", {ord(c) for c in read([ROOT / "public/works/neon/index.html"]) if shown(c)})
+make("display", "HK Fish", "display-fatfish.woff2", {ord(c) for c in read([ROOT / "public/works/fatfish/index.html"]) if shown(c)} | set(range(0x20, 0x7F)))   # 单独的网页，自己用自己的，不进 fonts.css
 (ROOT / "src/fonts.css").write_text("/* 由 tools/font.py 生成。同一个字体名分成几份，用到哪份里的字才下载哪份；范围不能重叠，否则全字库会被提前下载 */\n" + "\n".join(rules) + "\n", encoding="utf-8", newline="\n")
 
 shutil.copy(SRC / "OFL.txt", OUT / "OFL.txt")
