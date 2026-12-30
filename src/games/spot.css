@@ -1,0 +1,35 @@
+/* 哪里变了（spot.js）：上面是心和第几轮，下面是按钮；找的时候按钮换成问号，几个问号就有几处 */
+#spot { position: fixed; inset: 0; z-index: 3; pointer-events: none; font-family: var(--display); }
+#spot::before { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgb(12 7 32 / .88) 70%); opacity: 0; transition: opacity .3s; }   /* 结束时下面压暗，字才看得清 */
+#spot[data-phase=over]::before { opacity: 1; }
+#spot .veil { position: absolute; inset: 0; background: #000; opacity: 0; animation: spot-on .34s; }
+#spot.black .veil { opacity: 1; animation: none; }
+@keyframes spot-on { 0% { opacity: 1; } 22% { opacity: .25; } 40% { opacity: .85; } 100% { opacity: 0; } }   /* 灯闪一下才亮 */
+#spot .bar { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 0; right: 0; height: 42px; display: flex; align-items: center; justify-content: center; gap: 18px; }
+#spot .bar span { display: flex; gap: 5px; }
+#spot .bar svg { width: 28px; height: 28px; fill: var(--pink); filter: drop-shadow(0 1px 5px rgb(18 11 46 / .8)); transition: transform .25s, fill .25s; }
+#spot .bar .off { fill: rgb(34 26 74 / .85); transform: scale(.8); animation: spot-off .45s; }
+@keyframes spot-off { 0% { fill: var(--pink); transform: scale(1.5); } 35% { transform: scale(1.2) rotate(-14deg); } 65% { transform: scale(1) rotate(12deg); } }
+#spot b { font-size: 30px; line-height: 1; font-weight: 400; text-shadow: 0 1px 8px rgb(18 11 46 / .95); }
+#spot .foot { position: absolute; left: 0; right: 0; bottom: calc(var(--edge) + env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 16px; text-align: center; }
+#spot :is(h2, p) { line-height: 1; text-shadow: 0 2px 14px rgb(18 11 46 / .95), 0 0 3px rgb(18 11 46 / .8); }
+#spot h2 { font-size: clamp(50px, 7vw, 76px); }
+#spot p { font-size: 32px; color: var(--pink); }
+#spot :is(h2, p, .slots):empty { display: none; }
+#spot .go { pointer-events: auto; min-width: 210px; height: 64px; font-size: 32px; }
+#spot .go[hidden] { display: none; }
+#spot .slots { display: flex; gap: 10px; }
+#spot .slots i { width: 64px; height: 64px; display: grid; place-items: center; background: rgb(34 26 74 / .92); color: var(--lilac); font: 36px/1 var(--display); clip-path: polygon(11px 0, 100% 0, calc(100% - 11px) 100%, 0 100%); }
+#spot .slots .yes { background: var(--lilac); }
+#spot .slots .yes::after { content: ""; width: 13px; height: 25px; margin-top: -8px; border: solid var(--ink); border-width: 0 5px 5px 0; transform: rotate(42deg); }
+#spot .ring { position: absolute; border: 4px solid var(--pink); border-radius: 50%; box-shadow: 0 0 18px rgb(255 159 208 / .8), inset 0 0 18px rgb(255 159 208 / .35); opacity: 0; transform: scale(1.6); transition: opacity .2s, transform .35s cubic-bezier(.2, .9, .3, 1.2); }
+#spot.aimed .ring { opacity: 1; transform: none; }
+#spot .stamp { position: absolute; width: 76px; height: 76px; margin: -38px 0 0 -38px; }
+#spot .stamp.yes { border: 5px solid #ffe07a; border-radius: 50%; animation: spot-yes .7s both; }
+#spot .stamp.no { animation: spot-no .7s both; }
+#spot .stamp.no::before, #spot .stamp.no::after { content: ""; position: absolute; left: 4px; right: 4px; top: 34px; height: 8px; background: #ff6f8a; box-shadow: 0 0 10px rgb(18 11 46 / .7); transform: rotate(45deg); }
+#spot .stamp.no::after { transform: rotate(-45deg); }
+@keyframes spot-yes { 0% { transform: scale(.3); opacity: 0; } 30% { opacity: 1; } 100% { transform: scale(1.7); opacity: 0; } }
+@keyframes spot-no { 0% { transform: scale(1.6); opacity: 0; } 20%, 70% { transform: none; opacity: 1; } 100% { opacity: 0; } }
+@media (max-height: 480px) { #spot .foot { gap: 10px; } #spot .go, #spot .slots i { height: 48px; } #spot .go { font-size: 26px; } #spot h2 { font-size: 44px; } }
+@media (prefers-reduced-motion: reduce) { #spot .veil, #spot .bar .off { animation: none; } #spot .ring { transition: none; } }
