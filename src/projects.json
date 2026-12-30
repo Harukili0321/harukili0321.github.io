@@ -10,6 +10,13 @@
         "clip": "clips/puzzle",
         "holo": "jigsaw",
         "back": "body[data-view=menu]"
+      },
+      {
+        "id": "cats",
+        "title": "雨夜来客",
+        "play": "cats",
+        "clip": "clips/cats",
+        "holo": "clips/cats"
       }
     ]
   },

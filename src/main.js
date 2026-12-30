@@ -408,6 +408,8 @@ async function play(n) {
     await run.start();
   } catch (e) { console.warn(e); if (run && indoor?.run === run) quit(); }
 }
+/** 窗外的猫（games/cats.js）：没点开“雨夜来客”的时候也会来 */
+const cats = (what, arg) => stage.toys.game("cats").then(m => m[what](arg));
 /** then：退干净以后再做的事 */
 function quit(then) {
   if (!indoor || indoor.over) return;
@@ -613,6 +615,7 @@ function wire(canvas) {
     else if (hit.name === "speaker") deeds.music();
     else if (hit.name === "pc") { stage.recolor(); sound.click(); }
     else if (hit.name === "neon") { stage.neonOn = !stage.neonOn; sound.click(); }
+    else if (hit.name === "guest") cats("tap");
     else if (hit.name === "neko") { stage.neko.poke(); sound.click(); }
   };
   let from = null; // 鼠标在她头上来回蹭，不用按着
@@ -917,6 +920,7 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         toysIn(stage.loadToys(sound, deeds));
+        toys.then(() => localStorage.getItem("cats") && cats("wake", { stage, sound, player })).catch(e => console.warn(e)); // 窗台上放过东西的，看看猫来了没有
         toys.then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
         guests();
         const { pic, book } = where();

@@ -32,6 +32,8 @@ const REACT = {
   lighton: { face: "happy", say: .8, gap: 14, rank: 2 },
   neon: { face: "huh", fx: "what", say: .9, gap: 24, rank: 2, look: true },
   recolor: { face: "star", move: "bounce", fx: "spark", say: .55, gap: 9, rank: 2 },
+  cat: { face: ["star", "wonder"], secs: 3.2, pose: "watch", stay: 3, fx: "paw", gap: 20, rank: 2 },   // 窗外来了流浪猫（games/cats.js），她还没有台词，只用表情
+  catsnap: { face: "love", secs: 3, move: "bounce", fx: "heart", gap: 4, rank: 2 },
   hour: { face: "calm", move: "nod", say: 1, gap: 1800, rank: 1 },
   // 摆设
   keyboard: { face: ["wonder", "calm"], say: .4, gap: 24, rank: 1, look: true },
