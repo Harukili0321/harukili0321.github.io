@@ -387,6 +387,7 @@ addEventListener("keydown", e => {
 });
 addEventListener("keyup", e => { if (WAY[e.key] === keys) keys = 0; });
 addEventListener("blur", () => { keys = 0; });
+addEventListener("shown", () => window.focus());   // 从房间里打开的，露面以后把键盘接过来，不用先点一下
 
 // ---- 摆放：竖屏分数在上、十级排在箱子下面；横屏分数在左、十级竖在右边
 let VW = 0, VH = 0, D = 1, U = 1, ox = 0, oy = 0, tall = true, next = { x: 0, y: 0, r: 20 }, steps = [], art = [], dark = [], gloss = null, small = [];
