@@ -47,6 +47,13 @@
         "play": "cats",
         "clip": "clips/cats",
         "holo": "clips/cats"
+      },
+      {
+        "id": "ramen",
+        "title": "泡面三分钟",
+        "play": "ramen",
+        "clip": "clips/ramen",
+        "holo": "clips/ramen-holo"
       }
     ]
   },
