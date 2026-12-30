@@ -150,6 +150,8 @@ export class Tablet extends Panel {
 export class Lock extends Panel {
   constructor() { super(screens.lock, 270, 450, 1.3); this.open = this.alarm = false; this.draw(); }   // alarm：整块变红
   toggle() { this.open = !this.open; this.draw(); }
+  /** 红着等停电的时候，底下三个点轮着亮：东西还在下 */
+  wait(t) { const n = Math.floor(t * 2.6) % 4; if (this.alarm && n !== this.n) { this.n = n; this.draw(); } }
   draw() {
     if (this.guest) { this.paint(this.guest); return; }   // 封锁的时候画什么由 blackout.js 定
     const { alarm } = this, open = this.open && !alarm, col = alarm ? "#ff2438" : open ? "#ffb0dc" : "#6ef0d6", back = alarm ? "#24030a" : "#080e18";
@@ -164,7 +166,7 @@ export class Lock extends Panel {
       c.beginPath(); c.roundRect(w / 2 - 60, 190, 120, 88, 16); c.fill();
       c.fillStyle = back; c.beginPath(); c.ellipse(w / 2, 238, 13, 10, 0, 0, TAU); c.fill(); for (const [x, y] of [[-15, 224], [-6, 216], [6, 216], [15, 224]]) { c.beginPath(); c.ellipse(w / 2 + x, y, 4, 5.4, 0, 0, TAU); c.fill(); }
       c.fillStyle = alarm ? "#ff4a5a" : open ? "#ffe4f3" : "#d6f6f6"; c.font = `58px ${FONT}`; c.fillText(open ? "已开锁" : "已上锁", w / 2, 332);
-      c.fillStyle = col; for (const i of range(3)) { c.globalAlpha = open ? 1 : .35; c.beginPath(); c.arc(w / 2 + (i - 1) * 32, 398, 7, 0, TAU); c.fill(); } c.globalAlpha = 1;
+      c.fillStyle = col; for (const i of range(3)) { c.globalAlpha = open || alarm && i < this.n ? 1 : .35; c.beginPath(); c.arc(w / 2 + (i - 1) * 32, 398, 7, 0, TAU); c.fill(); } c.globalAlpha = 1;
     });
   }
 }

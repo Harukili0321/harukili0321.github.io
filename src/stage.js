@@ -148,6 +148,7 @@ export class Stage {
     this.zone = "front";
     this.sky = sky();
     this.lights = {};                        // 每一面白天的光下到哪一步了
+    this.books = new Promise(ok => { this.shelved = ok; }); // 书架摆好了没有
     this.none = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     this.none.needsUpdate = true;
     this.shared = {
@@ -370,16 +371,17 @@ export class Stage {
     this.spare = spare;
   }
 
-  /** 书架上的书名现场排，字体和书单也到这时才下 */
-  async loadShelf() {
+  /** 书架上的书名现场排，字体和书单也到这时才下。没下成就过几秒再试，一共三回 */
+  async loadShelf(left = 2) {
     try {
       const { Shelf } = await import("./shelf.js"), shelf = new Shelf(this, this.tag);
       await shelf.load(this.lite);
       await this.compile(shelf.group);
       this.scene.add(shelf.group);
       this.shelf = shelf;
+      this.shelved();
       this.onshelf?.();
-    } catch (e) { console.warn(e); }
+    } catch (e) { console.warn(e); if (left && !this.shelf) { await rest(3000); await this.loadShelf(left - 1); } }
   }
 
   /** 摆设的互动：开场以后再加载，不拖慢首屏 */

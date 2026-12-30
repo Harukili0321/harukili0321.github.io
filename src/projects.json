@@ -10,6 +10,43 @@
         "clip": "clips/puzzle",
         "holo": "jigsaw",
         "back": "body[data-view=menu]"
+      },
+      {
+        "id": "bread",
+        "title": "面包夹",
+        "href": "works/bread/",
+        "clip": "clips/bread",
+        "holo": "works/bread/fish",
+        "back": "body:not([data-view=play])"
+      },
+      {
+        "id": "neon",
+        "title": "接霓虹",
+        "href": "works/neon/",
+        "clip": "clips/neon",
+        "holo": "works/neon/holo"
+      },
+      {
+        "id": "shelve",
+        "title": "插书",
+        "play": "shelve",
+        "clip": "clips/shelve",
+        "holo": "clips/shelve-holo"
+      },
+      {
+        "id": "fatfish",
+        "title": "合成大肥鱼",
+        "href": "works/fatfish/",
+        "clip": "clips/fatfish",
+        "holo": "works/fatfish/fish",
+        "back": "body:not([data-view=play])"
+      },
+      {
+        "id": "cats",
+        "title": "雨夜来客",
+        "play": "cats",
+        "clip": "clips/cats",
+        "holo": "clips/cats"
       }
     ]
   },

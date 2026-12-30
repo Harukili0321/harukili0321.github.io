@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import back from "./tools/back.js";
+import cache from "./tools/cache.js";
 import fresh, { stamp } from "./tools/fresh.js";
 import gallery, { imgSrc, mediaCdn } from "./tools/gallery.js";
 import me from "./tools/me.js";
@@ -41,7 +42,7 @@ const preload = {
 const proxy = { "/egress-observatory": { target: "https://harukili0321.github.io", changeOrigin: true } };
 
 export default defineConfig({
-  plugins: [works, sun, gallery(), music(), back(), me(), preload, fresh(), stamp()],
+  plugins: [works, sun, gallery(), music(), back(), me(), preload, fresh(), stamp(), cache()],
   build: {
     target: "es2022",
     assetsInlineLimit: 0,

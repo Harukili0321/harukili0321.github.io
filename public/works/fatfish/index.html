@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0922">
+<title>合成大肥鱼</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+/* 这一页的字单独裁了一份，由 tools/font.py 生成 */
+@font-face { font-family: "HK Fish"; src: url("/fonts/display-fatfish.woff2") format("woff2"); font-display: swap; }
+:root { --ink: #120b2e; --pale: #f6f1ff; --lilac: #b9a8ff; --gold: #ffe07a; --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #0b0922; color: var(--pale); font: 20px/1 "HK Fish", "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid #ff9fd0; outline-offset: 3px; }
+[hidden] { display: none !important; }
+canvas { display: block; }
+#wall, #tank { position: fixed; inset: 0; width: 100%; height: 100%; }
+#tank { touch-action: none; }
+#edge { position: fixed; visibility: hidden; padding: var(--t) env(safe-area-inset-right, 0px) var(--b) env(safe-area-inset-left, 0px); }
+
+#score { position: fixed; z-index: 2; transform: translate(-50%, -50%); pointer-events: none; font-size: 46px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+body:not([data-view=play]) #score, body:not([data-view=play]) #exit { display: none; }
+#exit, #mute { position: fixed; z-index: 5; top: calc(14px + var(--t)); width: 44px; height: 44px; display: grid; place-items: center; }
+#exit { left: max(8px, env(safe-area-inset-left)); }
+#mute { right: max(8px, env(safe-area-inset-right)); }
+#exit svg, #mute svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
+#exit:hover, #mute:hover { color: var(--lilac); }
+
+.over { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(14px, 3.6vh, 30px); padding: 20px; background: radial-gradient(70% 60% at 50% 50%, rgb(11 9 34 / .84), rgb(11 9 34 / .42)); }
+.go { height: 64px; padding: 0 46px; font-size: 30px; background: var(--lilac); color: var(--ink); clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); transition: background .15s; }
+.go:hover, .go:focus-visible { background: #fff; outline: 0; }
+.go.less { height: 48px; padding: 0 34px; font-size: 23px; background: rgb(66 51 142 / .95); color: var(--pale); }
+.go.less:hover, .go.less:focus-visible { background: #5f4cc0; }
+.wait .go { opacity: .5; }
+.best { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 26px; color: var(--lilac); font-variant-numeric: tabular-nums; }
+.best canvas { width: 40px; height: 40px; }
+h1 { position: relative; font-weight: 400; line-height: .98; font-size: clamp(56px, min(23vw, 21vh), 168px); }
+h1 span { display: block; -webkit-text-stroke: .11em var(--ink); paint-order: stroke fill; }
+h1 span:first-child { font-size: .58em; margin-left: .1em; color: var(--gold); }
+h1 canvas { position: absolute; right: -.02em; top: -.42em; width: .98em; height: .98em; }
+#menu canvas.big { animation: bob 2.4s infinite; transform-origin: 50% 100%; }
+@keyframes bob { 0%, 60%, 100% { transform: none; } 66% { transform: scale(1.1, .86); } 76% { transform: translateY(-16%) scale(.95, 1.07) rotate(-7deg); } 87% { transform: scale(1.07, .9); } 94% { transform: scale(.98, 1.03); } }
+#end canvas.big { width: min(52vw, 32vh, 280px); height: min(52vw, 32vh, 280px); }
+#end b { font-weight: 400; font-size: clamp(60px, 13vh, 112px); font-variant-numeric: tabular-nums; }
+#end.new .best { color: var(--gold); }
+@media (max-height: 460px) {
+  .over { gap: 12px; } .go { height: 54px; } h1 { font-size: 25vh; } #menu .best { position: fixed; bottom: 14px; }
+  #end { display: grid; grid: auto auto auto / auto auto; column-gap: 40px; justify-content: center; align-content: center; justify-items: center; } #end canvas.big { grid-row: 1 / 4; width: 56vh; height: 56vh; }
+}
+@media (prefers-reduced-motion: reduce) { #menu canvas.big { animation: none; } }
+</style>
+</head>
+<body data-view="menu">
+<div id="edge"></div>
+<canvas id="wall" aria-hidden="true"></canvas>
+<canvas id="tank" aria-label="合成大肥鱼"></canvas>
+<div id="score">0</div>
+<button id="exit" type="button" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+<button id="mute" type="button"><svg viewBox="0 0 24 24"><path/></svg></button>
+<section id="menu" class="over"><h1><span>合成</span><span>大肥鱼</span><canvas class="big"></canvas></h1><button class="go main" type="button">开始</button><button class="go less" type="button" hidden>重来</button><p class="best"></p></section>
+<section id="end" class="over" hidden><canvas class="big"></canvas><b></b><p class="best"></p><button class="go" type="button">再来</button></section>
+
+<script type="module">
+// 合成大肥鱼：一样的两个碰到一起，变成大一号的。十级，最后是大肥鱼；两条大肥鱼碰到一起，一起消失
+// 头像和背景由 tools/fatfish.py 裁，前六级是现画的。长度的单位都是箱子宽的百分之一，往下是正
+/* 物理：开始 */
+const W = 100, FLOOR = 112, HOLD = -17;                                  // 箱子多宽，底在哪儿（0 是那条线），手里的停在多高
+const R = [4, 5, 6.1, 7.3, 8.6, 10.2, 12.2, 14.6, 17.6, 25.2], TOP = R.length - 1;   // 十级各多大。最大的两个并排放不下，一定会碰上
+const STEP = 1 / 60, SUB = 8, G = 430, MU = .3, PUSH = 90;               // 一步多长，一步里再分几小步，重力，摩擦，挤在一起时最快多快推开
+const SOFT = (() => { const h = STEP / SUB, w = 2 * Math.PI * Math.min(60, .25 / h), a = 10 + h * w, b = h * w * a; return { rate: w / a, mass: b / (1 + b), keep: 1 / (1 + b) }; })();
+const WALLS = [[0, -1, b => FLOOR - b.y - b.r], [1, 0, b => b.x - b.r], [-1, 0, b => W - b.x - b.r]];   // 墙往上没有尽头，堆高了也不会掉到外面
+
+/** 一箱圆。每个接触记着上一步用了多大的力，下一步从那儿接着算，所以堆满了也不抖 */
+class Pile {
+  all = []; held = new Map(); id = 0; knocks = [];
+  add(k, x, y, more) { const b = { id: this.id++, k, x, y, a: 0, vx: 0, vy: 0, va: 0, r: R[k], w: R[k] ** -1.5, age: 0, over: 0, hit: false, ...more }; b.px = b.x; b.py = b.y; b.pa = b.a; this.all.push(b); return b; }
+  step() {
+    const { all, held } = this, h = STEP / SUB, now = new Map(), list = [];
+    this.knocks = [];
+    for (const b of all) { b.px = b.x; b.py = b.y; b.pa = b.a; b.age += STEP; if (b.r < R[b.k]) b.r = Math.min(R[b.k], b.r + 36 * STEP); }   // 刚合出来的是慢慢长大的，免得把旁边的崩飞
+    const meet = (key, a, b, wall) => { const o = held.get(key), c = { a, b, wall, p: o?.p ?? 0, q: o?.q ?? 0, was: 0, top: 0 }; now.set(key, c); list.push(c); };
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i];
+      for (let j = 0; j < i; j++) {
+        const b = all[j], far = a.r + b.r + 1.5 + (Math.abs(a.vx - b.vx) + Math.abs(a.vy - b.vy)) * STEP;
+        if ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 < far * far) meet(a.id * 1e6 + b.id, a, b);
+      }
+      for (let k = 0; k < 3; k++) if (WALLS[k][2](a) < 1.5 + (Math.abs(a.vx) + Math.abs(a.vy)) * STEP) meet(-a.id * 4 - k - 1, a, null, WALLS[k]);
+    }
+    this.held = now;
+    for (const c of list) { this.aim(c); c.was = this.speed(c); }
+    for (let s = 0; s < SUB; s++) {
+      for (const b of all) b.vy += G * h;
+      for (const c of list) { this.aim(c); this.kick(c, c.p, c.q); }
+      for (const c of list) this.solve(c, h, true);
+      for (const b of all) { b.x += b.vx * h; b.y += b.vy * h; b.a += b.va * h; }
+      for (const c of list) { this.aim(c); this.solve(c, h, false); }
+    }
+    for (const c of list) if (c.top > 0) {
+      c.a.hit = true; if (c.b) c.b.hit = true;
+      if (c.was < -25) { const p = -(this.speed(c) + c.was * .16) / (c.a.w + (c.b?.w ?? 0)); if (p > 0) this.kick(c, p, 0); this.knocks.push([c.a, c.b, -c.was, c.nx, c.ny]); }   // 撞得重才弹一点
+    }
+    for (const b of all) {
+      b.x = Math.max(b.r - .6, Math.min(W - b.r + .6, b.x)); b.y = Math.min(FLOOR - b.r + .6, b.y);   // 挤得再狠也不出玻璃
+      b.vx *= .995; b.vy *= .995; b.va *= .97; b.over = b.hit && b.y - b.r < 0 ? b.over + STEP : 0;
+    }
+  }
+  aim(c) {   // 接触的方向（从 b 指向 a），和还差多远
+    const { a, b, wall } = c;
+    if (wall) { c.nx = wall[0]; c.ny = wall[1]; c.gap = wall[2](a); return; }
+    const x = a.x - b.x, y = a.y - b.y, d = Math.hypot(x, y) || 1e-6;
+    c.nx = x / d; c.ny = y / d; c.gap = d - a.r - b.r;
+  }
+  speed({ a, b, nx, ny }) { return (a.vx - (b?.vx ?? 0)) * nx + (a.vy - (b?.vy ?? 0)) * ny; }
+  kick({ a, b, nx, ny }, p, q) {   // p 顺着接触的方向推，q 是摩擦
+    const x = nx * p - ny * q, y = ny * p + nx * q;
+    a.vx += x * a.w; a.vy += y * a.w; a.va -= 2 * q * a.w / a.r;
+    if (b) { b.vx -= x * b.w; b.vy -= y * b.w; b.va -= 2 * q * b.w / b.r; }
+  }
+  solve(c, h, soft) {
+    const { a, b, nx, ny, gap } = c, sum = a.w + (b?.w ?? 0);
+    let bias = 0, mass = 1, keep = 0;
+    if (gap > 0) bias = gap / h; else if (soft) { bias = Math.max(SOFT.rate * gap, -PUSH); mass = SOFT.mass; keep = SOFT.keep; }
+    const slip = (a.vy - (b?.vy ?? 0)) * nx - (a.vx - (b?.vx ?? 0)) * ny - a.va * a.r - (b ? b.va * b.r : 0);
+    const q = Math.max(-MU * c.p, Math.min(MU * c.p, c.q - slip / (3 * sum)));
+    this.kick(c, 0, q - c.q); c.q = q;
+    const p = Math.max(0, c.p - (this.speed(c) + bias) * mass / sum - keep * c.p);
+    this.kick(c, p - c.p, 0); c.p = p; if (p > c.top) c.top = p;
+  }
+  /** 一样的两个碰上了就合成一个。每一步每个最多合一次，刚合出来的歇一下，连着合成才听得出一串音 */
+  merge() {
+    const all = this.all, gone = new Set(), out = [];
+    for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) {
+      const a = all[i], b = all[j];
+      if (a.k !== b.k || a.age < .09 || b.age < .09 || gone.has(a) || gone.has(b) || Math.hypot(a.x - b.x, a.y - b.y) > a.r + b.r + .3) continue;
+      gone.add(a).add(b); out.push([a, b]);
+    }
+    if (!out.length) return out;
+    this.all = all.filter(b => !gone.has(b));
+    return out.map(([a, b]) => {
+      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, k = a.k + 1;
+      const born = k <= TOP ? this.add(k, x, y, { r: a.r * 1.1, vx: (a.vx + b.vx) / 2, vy: (a.vy + b.vy) / 2, a: (a.a + b.a) / 2, hit: true }) : null;
+      for (const o of this.all) if (o !== born) { const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy) || 1; if (d < o.r + R[Math.min(k, TOP)] + 3) { o.vx += dx / d * 16; o.vy += dy / d * 16; } }   // 旁边的跟着蹦一下
+      return { a, b, k, x, y, born };
+    });
+  }
+  /** 从 x 处落下会停在多高，碰到的是谁 */
+  land(k, x) {
+    let y = FLOOR - R[k], on = null;
+    for (const b of this.all) { const dx = b.x - x, s = b.r + R[k]; if (Math.abs(dx) < s) { const t = b.y - Math.sqrt(s * s - dx * dx); if (t < y) { y = t; on = b; } } }
+    return { y, on };
+  }
+}
+/* 物理：结束 */
+
+const $ = id => document.getElementById(id), { min, max, sin, cos, random, floor, PI, exp } = Math;
+const clamp = (v, a = 0, b = 1) => min(b, max(a, v)), lerp = (a, b, k) => a + (b - a) * k, any = l => l[floor(random() * l.length)];
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const memo = (k, v) => { try { return v === undefined ? localStorage.getItem("fatfish-" + k) : v === null ? localStorage.removeItem("fatfish-" + k) : localStorage.setItem("fatfish-" + k, v); } catch { return null; } };   // 不让存就只记到关掉网页
+let room = null;   // 从房间里打开的，外面就是那间房
+try { room = parent !== window && parent.room; } catch { /* 嵌在别的网站里 */ }
+
+// ---- 声音：现场合成。在房间里打开时，跟着房间的音量
+const sound = {
+  off: memo("mute") === "1", at: 0,
+  wake() {
+    if (!this.ctx) { this.ctx = new AudioContext(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); }
+    this.ctx.resume();
+    this.out.gain.value = this.off ? 0 : room?.player?.volume ?? 1;
+  },
+  note(f, wait, dur, g, type = "triangle", to = f) {
+    if (!this.ctx) return;
+    const x = this.ctx, o = x.createOscillator(), v = x.createGain(), t = x.currentTime + wait;
+    o.type = type; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(g, t + .008); v.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(v).connect(this.out); o.start(t); o.stop(t + dur + .02);
+  },
+  drop() { this.note(520, 0, .09, .05, "sine", 300); },
+  knock(v, k) { const t = performance.now(); if (t - this.at < 45) return; this.at = t; this.note(250 - k * 14, 0, .08, min(.16, v / 900), "sine", 90); },
+  /** 合出第几级就是第几个音，五声音阶，连着合成就是一串往上走的旋律 */
+  merge(k) { const f = 261.63 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 24][k] / 12); this.note(f, 0, .5, .12); this.note(f * 2.01, 0, .24, .035); if (k > 5) this.note(f * 1.5, .06, .5, .06); },
+  run(list, gap, dur = .6) { list.forEach((n, i) => { const f = 261.63 * 2 ** (n / 12); this.note(f, i * gap, dur, .10); this.note(f * 2, i * gap, dur / 2, .03); }); },
+};
+function mute(v) {
+  sound.off = v; memo("mute", v ? "1" : "0");
+  $("mute").ariaLabel = v ? "开声音" : "静音";
+  $("mute").querySelector("path").setAttribute("d", "M3 9h4l6-5v16l-6-5H3z" + (v ? "m14 .2 5.4 5.6m0-5.6L17 14.8" : "M16.6 9q1.8 3 0 6M19.7 6q3.6 6 0 12"));
+  if (sound.out) sound.wake();
+}
+mute(sound.off);
+$("mute").addEventListener("click", () => { if (!sound.ctx) sound.wake(); mute(!sound.off); });
+
+// ---- 十级的样子：都是圆徽章，形状各不一样，不看颜色也认得出。坐标以徽章半径为 1
+const INK = "#1c1036", BASE = ["#2f7de0", "#4a2f9e", "#ef5f9f", "#27b08b", "#fff1da", "#e8483f", "#7fe3d8", "#7a5cf0", "#ffd76a", "#ffa9cf"];
+const RIM = ["#9adfff", "#9d86f5", "#ffb7d6", "#8ff0cd", "#ffc9a3", "#ff9a80", "#e9fffb", "#cdbcff", "#fff3c4", "#fff"];
+const faces = ["claude", "dragon", "cat", "fish"].map(n => Object.assign(new Image(), { src: `${n}.webp` })), city = Object.assign(new Image(), { src: "city.webp" });
+const ready = Promise.allSettled([...faces, city].map(i => i.decode()));
+const ring = (c, n, f) => { c.beginPath(); for (let i = 0; i < n; i++) f(i / n * 2 * PI - PI / 2, i); c.closePath(); };
+const oval = (c, x, y, a, b, turn = 0) => { c.beginPath(); c.ellipse(x, y, a, b, turn, 0, 7); };
+const ICON = [
+  c => { c.beginPath(); c.moveTo(0, -.80); c.bezierCurveTo(.14, -.42, .56, -.12, .56, .22); c.arc(0, .22, .56, 0, PI); c.bezierCurveTo(-.56, -.12, -.14, -.42, 0, -.80); c.closePath(); c.fillStyle = "#a9ecff"; c.fill(); c.stroke(); c.beginPath(); c.arc(0, .20, .32, 1.7, 2.9); c.strokeStyle = "#fff"; c.lineWidth = .15; c.stroke(); },
+  c => { ring(c, 10, (a, i) => { const q = i % 2 ? .40 : .80; c.lineTo(cos(a) * q, sin(a) * q + .04); }); c.fillStyle = "#ffe07a"; c.fill(); c.stroke(); c.beginPath(); c.moveTo(-.16, -.22); c.lineTo(-.30, -.12); c.strokeStyle = "#fffbe0"; c.lineWidth = .13; c.stroke(); },
+  c => {   // 五片花瓣先一起描边，再一起上色，中间就不会全是黑线
+    const petals = f => { for (let i = 0; i < 5; i++) { c.save(); c.rotate(i * 2 * PI / 5); c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-.62, -.24, -.50, -.80, -.17, -.84); c.lineTo(0, -.70); c.lineTo(.17, -.84); c.bezierCurveTo(.50, -.80, .62, -.24, 0, 0); c.closePath(); f(); c.restore(); } };
+    c.lineWidth = .2; petals(() => c.stroke()); c.fillStyle = "#ffe9f3"; petals(() => c.fill()); c.lineWidth = .05; c.strokeStyle = "#f59ac0"; petals(() => c.stroke());
+    c.lineWidth = .07; for (let i = 0; i < 5; i++) { const a = i * 2 * PI / 5 - PI / 2; c.beginPath(); c.moveTo(0, 0); c.lineTo(cos(a) * .36, sin(a) * .36); c.strokeStyle = "#e85a96"; c.stroke(); } oval(c, 0, 0, .13, .13); c.fillStyle = "#ffc93e"; c.fill();
+  },
+  c => { const s = .46, n = .19, x = -.09, y = .09; c.beginPath(); c.moveTo(x - s, y - s); c.lineTo(x - .12, y - s); c.arc(x, y - s - .14, n, 2.4, .74); c.lineTo(x + s, y - s); c.lineTo(x + s, y - .12); c.arc(x + s + .14, y, n, 2.4 + PI / 2, .74 + PI / 2); c.lineTo(x + s, y + s); c.lineTo(x + .12, y + s); c.arc(x, y + s - .14, n, .74, 2.4, true); c.lineTo(x - s, y + s); c.lineTo(x - s, y + .12); c.arc(x - s + .14, y, n, .74 + PI / 2, 2.4 + PI / 2, true); c.closePath(); c.fillStyle = "#ffc061"; c.fill(); c.stroke(); },
+  c => { c.fillStyle = "#ff8b86"; for (const [x, y, t] of [[-.56, -.08, -.5], [-.22, -.46, -.15], [.22, -.46, .15], [.56, -.08, .5]]) { oval(c, x, y, .17, .23, t); c.fill(); c.stroke(); } c.beginPath(); c.moveTo(0, -.10); c.bezierCurveTo(.30, -.10, .54, .28, .50, .46); c.bezierCurveTo(.46, .70, .20, .60, 0, .60); c.bezierCurveTo(-.20, .60, -.46, .70, -.50, .46); c.bezierCurveTo(-.54, .28, -.30, -.10, 0, -.10); c.closePath(); c.fill(); c.stroke(); },
+  c => {   // 泡面：从上往下看的一碗
+    oval(c, 0, 0, .80, .80); c.fillStyle = "#ff9a3c"; c.fill(); c.stroke(); c.save(); oval(c, 0, 0, .76, .76); c.clip();
+    for (const [w, col] of [[.17, "#d9791c"], [.10, "#ffe9a8"]]) { c.lineWidth = w; c.strokeStyle = col; for (let i = -4; i < 5; i++) { c.beginPath(); c.moveTo(-.9, i * .2 + .1); for (let x = -.9; x < .8; x += .4) c.quadraticCurveTo(x + .1, i * .2 - .10, x + .2, i * .2 + .1), c.quadraticCurveTo(x + .3, i * .2 + .30, x + .4, i * .2 + .1); c.stroke(); } }
+    c.restore(); c.lineWidth = .08; c.strokeStyle = INK;
+    oval(c, -.26, -.24, .34, .29, -.5); c.fillStyle = "#fff"; c.fill(); c.stroke(); oval(c, -.25, -.23, .17, .15, -.5); c.fillStyle = "#ffb02e"; c.fill();
+    ring(c, 16, (a, i) => { const q = i % 2 ? .29 : .25; c.lineTo(.30 + cos(a) * q, .22 + sin(a) * q); }); c.fillStyle = "#fff"; c.fill(); c.stroke(); c.beginPath(); for (let a = 0; a < 9; a += .3) c.lineTo(.30 + cos(a) * a * .018, .22 + sin(a) * a * .018); c.strokeStyle = "#ff6fa5"; c.lineWidth = .06; c.stroke();
+    for (const [x, y] of [[.32, -.42], [.52, -.22], [-.40, .34], [-.14, .52]]) { oval(c, x, y, .085, .085); c.strokeStyle = "#3aa655"; c.lineWidth = .07; c.stroke(); }
+  },
+  ...faces.map(im => c => { c.save(); oval(c, 0, 0, .87, .87); c.clip(); if (im.naturalWidth) c.drawImage(im, -.89, -.89, 1.78, 1.78); c.restore(); }),
+];
+/** 画一枚 */
+function badge(c, k) {
+  c.lineJoin = c.lineCap = "round";
+  oval(c, 0, 0, .99, .99); c.fillStyle = INK; c.fill();
+  oval(c, 0, 0, .925, .925); c.fillStyle = RIM[k]; c.fill();
+  oval(c, 0, 0, .865, .865); c.fillStyle = BASE[k]; c.fill();
+  c.save(); if (k < 6) c.scale(.94, .94); c.lineWidth = .10; c.strokeStyle = INK; ICON[k](c); c.restore();
+}
+const stamp = (px, draw) => { const e = document.createElement("canvas"); e.width = e.height = max(2, Math.ceil(px)); const c = e.getContext("2d"); c.setTransform(e.width / 2, 0, 0, e.width / 2, e.width / 2, e.width / 2); draw(c); return e; };
+const paint = (e, k) => { e.width = e.height = 480; const c = e.getContext("2d"); c.setTransform(240, 0, 0, 240, 240, 240); badge(c, k); shine(c); };
+function shine(c) {   // 反光不跟着转，另外盖一层
+  c.lineCap = "round"; c.strokeStyle = "rgb(255 255 255 / .62)"; c.lineWidth = .075;
+  c.beginPath(); c.arc(0, 0, .76, PI * 1.12, PI * 1.36); c.stroke(); c.beginPath(); c.arc(0, 0, .76, PI * 1.43, PI * 1.455); c.stroke();
+  c.save(); oval(c, 0, 0, .925, .925); c.clip(); c.beginPath(); c.arc(0, 0, 1.2, 0, 7); c.arc(-.10, -.14, 1.0, 0, 7, true); c.fillStyle = "rgb(28 16 54 / .20)"; c.fill(); c.restore();
+}
+
+// ---- 一局
+const tank = $("tank"), pen = tank.getContext("2d");
+const game = { on: false, ending: 0, pile: new Pile(), k: 0, next: 0, x: W / 2, wait: 0, want: false, score: 0, top: 0, moved: false, best: +memo("best") || 0, most: +memo("top") || 0, danger: 0, clock: 0 };
+const demo = { pile: new Pile(), k: 0, x: 50, to: 50, wait: .4 };
+const pick = () => floor(random() * 5);   // 手里只会来前五级
+const worth = k => (k + 1) * (k + 2) / 2, TWIN = 100;
+const reach = (x, k) => clamp(x, R[k], W - R[k]);
+
+function drop() {
+  if (!game.on) return;
+  if (game.wait > 0) { game.want = game.wait < .28; return; }   // 点得比出来的快一点，也算数
+  game.pile.add(game.k, reach(game.x, game.k) + (random() - .5) * .04, HOLD);
+  Object.assign(game, { k: game.next, next: pick(), wait: .5, want: false, moved: true });
+  game.shown = 0;
+  sound.drop();
+}
+/** 标题页自己玩：能碰到一样的就放上去，不然挑低的地方 */
+function choose(pile, k) {
+  let most = -1e9, to = 50;
+  for (let i = 0; i <= 24; i++) { const x = lerp(R[k], W - R[k], i / 24), { y, on } = pile.land(k, x), v = y + random() * 12 + (on?.k === k ? 120 : on?.k === k + 1 ? 25 : on && on.k < k ? -22 : 0); if (v > most) { most = v; to = x; } }
+  return to;
+}
+function attract() {
+  demo.wait -= STEP; demo.x += (demo.to - demo.x) * .12;
+  if (demo.wait <= 0) { demo.pile.add(demo.k, demo.x, HOLD); demo.k = pick(); demo.to = choose(demo.pile, demo.k); demo.wait = .85; }
+  if (demo.pile.all.some(b => b.over > 1)) { for (const b of demo.pile.all) burst(b.x, b.y, b.k, 5); demo.pile = new Pile(); demo.wait = 1; }
+}
+
+function tick() {   // 走一步，六十分之一秒
+  const live = game.on || game.ending, pile = live || saved ? game.pile : demo.pile;
+  if (game.ending) { ending(); return; }
+  if (!live) { if (saved) return; attract(); }
+  else {
+    game.wait -= STEP; game.clock += STEP;
+    if (keys) game.x = reach(game.x + keys * STEP * 75, game.k);
+    if (game.want && game.wait <= 0) drop();
+  }
+  pile.step();
+  for (const [a, b, v, nx, ny] of pile.knocks) { squash(a, v, nx, ny); if (b) squash(b, v * .6, nx, ny); if (live && v > 45) sound.knock(v, a.k); }
+  for (const m of pile.merge()) fuse(m, live);
+  if (!live) return;
+  game.danger = max(0, ...pile.all.map(b => b.over));
+  if (game.danger > 2) finish();
+  if (floor(game.clock) !== floor(game.clock - STEP)) save();
+}
+function squash(b, v, nx, ny) { if (!calm && v > 40) { b.sq = min(.16, v / 1500); b.st = 0; b.sa = Math.atan2(ny, nx); } }
+function fuse({ k, x, y, born }, live) {
+  if (born && !calm) { born.sq = -.20; born.st = 0; born.sa = 0; }
+  burst(x, y, min(k, TOP), born ? 7 + k : 40);
+  if (!live) return;
+  const n = born ? worth(k) : TWIN;
+  game.score += n; $("score").textContent = game.score;
+  for (const p of pops) if (Math.abs(p.x - x) < 14) p.t = max(p.t, .62);   // 连着合成时，上一个数让一让
+  pops.push({ x, y: y - R[min(k, TOP)] * .95, n: "+" + n, t: 0, s: lerp(5, 11, k / TOP) });
+  navigator.vibrate?.(8 + k * 2);
+  if (!born) { sound.run([0, 4, 7, 12, 16, 19, 24, 28, 31], .09, .9); party(170); shake = 1; return; }
+  sound.merge(k);
+  game.top = max(game.top, k);
+  if (k > game.most) { memo("top", game.most = k); lit = k; litAt = 0; }
+  if (k === TOP) { sound.run([12, 16, 19, 24], .1, .8); party(60); shake = .7; }
+}
+
+function save() {
+  if (!game.on) return;
+  const n = v => +v.toFixed(2);
+  memo("save", JSON.stringify({ v: 1, score: game.score, top: game.top, k: game.k, next: game.next, x: n(game.x), all: game.pile.all.map(b => [b.k, n(b.x), n(b.y), n(b.a), b.hit ? 1 : 0, n(b.over)]) }));
+}
+let saved = false;   // 有一局没玩完
+function load() {
+  try {
+    const s = JSON.parse(memo("save")), whole = v => Number.isInteger(v) && v >= 0 && v <= TOP;
+    if (s?.v !== 1 || !whole(s.k) || !whole(s.next) || !s.all.every(b => whole(b[0]) && b.every(Number.isFinite))) return;
+    const pile = new Pile();
+    for (const [k, x, y, a, hit, over] of s.all) pile.add(k, x, y, { a, hit: !!hit, over, age: 1 });
+    Object.assign(game, { pile, k: s.k, next: s.next, x: s.x, score: s.score, top: s.top, danger: 0 });
+    saved = true;
+  } catch { /* 存坏了就当没有 */ }
+}
+
+function view(v) { document.body.dataset.view = v; $("menu").hidden = v !== "menu"; $("end").hidden = v !== "end"; }
+async function start(fresh) {
+  if (game.on || $("menu").classList.contains("wait")) return;
+  sound.wake();
+  $("menu").classList.add("wait");   // 网慢，图还没到齐：按钮先暗着，到了自己开始
+  await ready;
+  $("menu").classList.remove("wait");
+  if (fresh || !saved) Object.assign(game, { pile: new Pile(), k: game.best ? pick() : 0, next: game.best ? pick() : 0, x: W / 2, score: 0, top: 0, danger: 0 });   // 第一次玩，头两个给一样的
+  Object.assign(game, { on: true, ending: 0, wait: .25, want: false, moved: game.best > 0 || saved && !fresh, clock: 0, shown: 0 });
+  saved = false; bits.length = pops.length = 0; hand = null; keys = 0;
+  $("score").textContent = game.score;
+  document.activeElement?.blur();
+  view("play"); layout(); save();
+}
+function finish() {   // 堆过线了：从上往下一个个收走，再报分
+  game.on = false; game.ending = .001; hand = null;
+  memo("save", null);
+  game.fresh = game.score > game.best;
+  if (game.fresh) memo("best", game.best = game.score);
+  game.line = [...game.pile.all].sort((a, b) => a.y - b.y); game.gap = min(.07, 1.8 / game.line.length); game.gone = 0;
+  sound.run([12, 9, 7, 4], .12);
+  navigator.vibrate?.([30, 40, 30]);
+}
+function ending() {
+  game.ending += STEP;
+  const due = (game.ending - .9) / game.gap;
+  while (game.line.length && game.gone < due) { const b = game.line.shift(); game.gone++; game.pile.all = game.pile.all.filter(o => o !== b); burst(b.x, b.y, b.k, 6); sound.note(261.63 * 2 ** ([0, 2, 4, 7, 9][game.gone % 5] / 12 + floor(game.gone / 5) % 3), 0, .16, .05); }
+  if (game.line.length || game.ending < 1.2 + game.gone * game.gap + .3) return;
+  game.ending = 0; game.danger = 0;
+  const end = $("end");
+  end.classList.toggle("new", game.fresh);
+  paint(end.querySelector("canvas"), game.top);
+  end.querySelector("b").textContent = game.score;
+  end.querySelector(".best").textContent = game.fresh ? "新纪录" : `最高 ${game.best}`;
+  sound.run(game.fresh ? [0, 4, 7, 12] : [0, 7], .1);
+  if (game.fresh) party(60);
+  view("end");
+  if (!calm) end.animate([{ opacity: 0 }, { opacity: 1 }], 220);
+  end.querySelector(".go").focus({ preventScroll: true, focusVisible: false });
+}
+function title() {
+  const best = $("menu").querySelector(".best"), [go, again] = $("menu").querySelectorAll(".go");
+  go.textContent = saved ? "继续" : "开始"; again.hidden = !saved;
+  best.replaceChildren();
+  if (game.best) { const e = document.createElement("canvas"); paint(e, game.most); best.append(e, `最高 ${game.best}`); }
+}
+function leave() { if (game.on) { save(); game.on = false; saved = true; } hand = null; keys = 0; game.danger = game.ending = 0; Object.assign(demo, { pile: new Pile(), wait: .4 }); title(); view("menu"); }
+$("menu").querySelector(".main").addEventListener("click", () => start(false));
+$("menu").querySelector(".less").addEventListener("click", () => start(true));
+$("end").querySelector(".go").addEventListener("click", () => start(true));
+$("exit").addEventListener("click", leave);
+document.addEventListener("visibilitychange", () => { if (document.hidden) { save(); hand = null; keys = 0; sound.ctx?.suspend(); } else if (sound.ctx) sound.wake(); });
+addEventListener("pagehide", save);
+addEventListener("contextmenu", e => e.preventDefault());
+
+// ---- 操作：鼠标指到哪儿就挪到哪儿，手指按住拖，松开都是落下；方向键挪，空格、回车、下落下
+let hand = null, keys = 0;
+const aim = e => { game.x = reach((e.clientX - ox) / U, game.k); };
+tank.addEventListener("pointerdown", e => { if (!game.on || hand !== null || e.button) return; hand = e.pointerId; try { tank.setPointerCapture(hand); } catch { /* 已经松开了 */ } aim(e); });
+tank.addEventListener("pointermove", e => { if (game.on && (hand === null ? e.pointerType === "mouse" : hand === e.pointerId)) aim(e); });
+tank.addEventListener("pointerup", e => { if (hand !== e.pointerId) return; hand = null; aim(e); drop(); });
+tank.addEventListener("pointercancel", e => { if (hand === e.pointerId) hand = null; });   // 来电话、系统手势：不算松手
+tank.addEventListener("touchstart", e => e.preventDefault(), { passive: false });          // 有的浏览器不认 touch-action，页面会跟着动
+const WAY = { ArrowLeft: -1, a: -1, ArrowRight: 1, d: 1 };
+addEventListener("keydown", e => {
+  if (e.key === "Escape") { if (document.body.dataset.view === "play") leave(); else if (room) room.leave(); return; }
+  if (!game.on || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (WAY[e.key]) { keys = WAY[e.key]; e.preventDefault(); }
+  else if (["ArrowDown", " ", "Enter"].includes(e.key) && !e.target.closest?.("button")) { e.preventDefault(); if (!e.repeat) drop(); }
+});
+addEventListener("keyup", e => { if (WAY[e.key] === keys) keys = 0; });
+addEventListener("blur", () => { keys = 0; });
+addEventListener("shown", () => window.focus());   // 从房间里打开的，露面以后把键盘接过来，不用先点一下
+
+// ---- 摆放：竖屏分数在上、十级排在箱子下面；横屏分数在左、十级竖在右边
+let VW = 0, VH = 0, D = 1, U = 1, ox = 0, oy = 0, tall = true, next = { x: 0, y: 0, r: 20 }, steps = [], art = [], dark = [], gloss = null, small = [];
+function layout() {
+  VW = innerWidth; VH = innerHeight; D = min(2, devicePixelRatio || 1); tall = VW < VH;
+  const s = getComputedStyle($("edge")), [t, r, b, l] = ["Top", "Right", "Bottom", "Left"].map(k => parseFloat(s["padding" + k]) || 0), score = $("score").style;
+  for (const c of [$("wall"), tank]) { c.width = VW * D; c.height = VH * D; }
+  if (tall) {
+    const head = 70 + t, foot = 58 + b;
+    U = min((VW - 24) / 106, (VH - head - foot) / 143); ox = (VW - 100 * U) / 2;
+    oy = head + 26 * U + (VH - head - foot - 143 * U) * .5;
+    next = { x: VW - 82, y: t + 36, r: 23 };
+    const room = (VH - head - foot - 143 * U) * .5, high = room > 56;   // 屏幕长，上面空着：分数放大，挪到中间
+    score.left = `${high ? VW / 2 : (52 + VW - 110) / 2}px`; score.top = `${high ? head + room * .42 : t + 37}px`; score.fontSize = high ? "68px" : "46px";
+    const w = min(100 * U, 460), cell = w / 10, y = oy + (FLOOR + 5) * U + 28;
+    steps = R.map((_, k) => ({ x: VW / 2 - w / 2 + cell * (k + .5), y, r: cell * .46 }));
+  } else {
+    U = min((VH - t - b - 14) / 143, (VW - l - r) * .5 / 106); ox = (VW - 100 * U) / 2;
+    oy = t + 26 * U + (VH - t - b - 143 * U) * .5;
+    const side = clamp((ox - l) * .5, 70, 190), big = clamp(VH * .085, 34, 72), x = ox - side;
+    next = { x, y: oy + 26 * U + big, r: clamp(VH * .055, 20, 46) };
+    score.left = `${x}px`; score.top = `${oy + 14 * U}px`; score.fontSize = `${big}px`;
+    const cell = FLOOR * U / 10, x2 = ox + 100 * U + clamp((VW - r - ox - 100 * U) * .4, 44, 120);
+    steps = R.map((_, k) => ({ x: x2, y: oy + FLOOR * U - cell * (k + .5), r: min(cell * .46, 40) }));
+  }
+  art = R.map((r, k) => stamp(r * U * D * 2, c => badge(c, k)));
+  small = R.map((_, k) => stamp(steps[k].r * D * 2, c => { badge(c, k); shine(c); }));
+  dark = R.map((_, k) => stamp(steps[k].r * D * 2, c => { badge(c, k); oval(c, 0, 0, 1, 1); c.fillStyle = "rgb(26 17 70 / .82)"; c.fill(); }));
+  gloss = stamp(R[TOP] * U * D * 2, shine);
+  scene();
+}
+
+/** 背景：窗外虚掉的夜景，一张桌子，箱子的背面。画一次就行 */
+function scene() {
+  const c = $("wall").getContext("2d"), desk = oy + (FLOOR + 1) * U, L = ox - 3 * U, wide = 106 * U;
+  c.setTransform(D, 0, 0, D, 0, 0);
+  c.fillStyle = "#0b0922"; c.fillRect(0, 0, VW, VH);
+  if (city.naturalWidth) { const s = max(VW / 800, desk / 640), w = 800 * s, h = 640 * s; c.drawImage(city, (VW - w) / 2, desk - h, w, h); }
+  let g = c.createLinearGradient(0, 0, 0, desk);
+  g.addColorStop(0, "rgb(20 12 58 / .72)"); g.addColorStop(.6, "rgb(38 22 92 / .42)"); g.addColorStop(1, "rgb(80 32 110 / .50)");
+  c.fillStyle = g; c.fillRect(0, 0, VW, desk);
+  g = c.createLinearGradient(0, desk, 0, max(VH, desk + 60));
+  g.addColorStop(0, "#33246f"); g.addColorStop(.06, "#1c1348"); g.addColorStop(1, "#0b0726");
+  c.fillStyle = g; c.fillRect(0, desk, VW, VH - desk);
+  for (const [x, col] of [[L, "84 214 235"], [L + wide, "255 110 180"]]) { g = c.createRadialGradient(x, desk, 0, x, desk, 60 * U); g.addColorStop(0, `rgb(${col} / .38)`); g.addColorStop(1, `rgb(${col} / 0)`); c.save(); c.beginPath(); c.rect(0, desk, VW, VH); c.clip(); c.fillStyle = g; c.fillRect(x - 60 * U, desk, 120 * U, 60 * U); c.restore(); }
+  c.beginPath(); c.roundRect(ox - U, oy - 7 * U, 102 * U, (FLOOR + 8) * U, [0, 0, 4 * U, 4 * U]);
+  g = c.createLinearGradient(0, oy, 0, desk); g.addColorStop(0, "rgb(16 10 48 / .46)"); g.addColorStop(1, "rgb(16 10 48 / .78)"); c.fillStyle = g; c.fill();
+}
+/** 箱子的玻璃，盖在里面的东西上面 */
+function glass() {
+  const x0 = ox - 1.2 * U, x1 = ox + 101.2 * U, y0 = oy - 7 * U, y1 = oy + (FLOOR + 1.2) * U, q = 5 * U, path = () => { pen.beginPath(); pen.moveTo(x0, y0); pen.lineTo(x0, y1 - q); pen.quadraticCurveTo(x0, y1, x0 + q, y1); pen.lineTo(x1 - q, y1); pen.quadraticCurveTo(x1, y1, x1, y1 - q); pen.lineTo(x1, y0); };
+  pen.lineCap = "round"; pen.lineJoin = "round";
+  path(); pen.strokeStyle = INK; pen.lineWidth = 3.4 * U; pen.stroke();
+  const g = pen.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, "#7fe3ee"); g.addColorStop(.5, "#b9a8ff"); g.addColorStop(1, "#ff8fc6");
+  path(); pen.strokeStyle = g; pen.lineWidth = 1.9 * U; pen.stroke();
+  path(); pen.strokeStyle = "rgb(255 255 255 / .75)"; pen.lineWidth = .5 * U; pen.stroke();
+  pen.fillStyle = "rgb(255 255 255 / .05)"; pen.beginPath(); pen.moveTo(ox + 8 * U, oy - 5 * U); pen.lineTo(ox + 20 * U, oy - 5 * U); pen.lineTo(ox + 8 * U, oy + 70 * U); pen.lineTo(ox + 2 * U, oy + 70 * U); pen.closePath(); pen.fill();
+}
+
+// ---- 雨、碎片、彩纸
+const rain = calm ? [] : [...Array(56)].map(() => ({ x: random() * 1.1, y: random(), v: .9 + random() * .8, l: 14 + random() * 24 })), bits = [], pops = [], paper = [];
+let shake = 0, lit = -1, litAt = 0;
+function burst(x, y, k, n) {
+  if (calm) return;
+  bits.push({ ring: 1, x, y, r: R[k], t: 0, c: RIM[k] });
+  for (let i = 0; i < n; i++) { const a = random() * 7, v = 25 + random() * 55; bits.push({ x: x + cos(a) * R[k] * .7, y: y + sin(a) * R[k] * .7, vx: cos(a) * v, vy: sin(a) * v - 25, s: 1 + random() * 1.5, t: 0, c: any([BASE[k], RIM[k], "#fff"]) }); }
+}
+function party(n) { if (!calm) for (let i = 0; i < n; i++) paper.push({ x: random() * VW, y: -20 - random() * VH * .5, v: 190 + random() * 220, w: random() * 7, s: 6 + random() * 8, a: random() * 7, c: any(["#ff9fd0", "#7fe3ee", "#ffe07a", "#b9a8ff", "#8ff0cd", "#fff"]) }); }
+
+function piece(b, f, glow) {   // f：离下一步还有多少，高刷屏上才顺
+  const x = ox + lerp(b.px, b.x, f) * U, y = oy + lerp(b.py, b.y, f) * U, r = b.r * U;
+  pen.save(); pen.translate(x, y);
+  if (b.sq) { const s = b.sq * exp(-b.st * 9) * cos(b.st * 32); pen.rotate(b.sa); b.sa ? pen.scale(1 - s, 1 + s * .7) : pen.scale(1 + s, 1 + s); pen.rotate(-b.sa); }
+  if (glow) { pen.beginPath(); pen.arc(0, 0, r + 1.1 * U, 0, 7); pen.strokeStyle = glow; pen.lineWidth = 1.3 * U; pen.stroke(); }
+  pen.rotate(lerp(b.pa, b.a, f)); pen.drawImage(art[b.k], -r, -r, r * 2, r * 2); pen.rotate(-lerp(b.pa, b.a, f)); pen.drawImage(gloss, -r, -r, r * 2, r * 2);
+  pen.restore();
+}
+function hold(pile, k, x, size, f, live, t) {   // 手里的这个，和它会落到哪儿
+  const { y, on } = pile.land(k, x), same = live && on?.k === k, r = R[k] * size * U, X = ox + x * U, Y = oy + (HOLD + (calm ? 0 : sin(t * 3) * .5)) * U;
+  if (live && size > .9) {
+    pen.strokeStyle = same ? "rgb(255 224 122 / .85)" : "rgb(246 241 255 / .32)"; pen.lineWidth = max(1.5, .5 * U); pen.setLineDash([1.6 * U, 2.4 * U]); pen.lineCap = "round";
+    pen.beginPath(); pen.moveTo(X, Y + r + 2 * U); pen.lineTo(X, oy + (y + (on ? 0 : R[k])) * U); pen.stroke(); pen.setLineDash([]);
+  }
+  if (live && !game.moved) for (const s of [-1, 1]) {   // 第一次玩：两边的箭头，动一下就明白
+    const a = X + s * (r + (5 + sin(t * 5) * 1.4) * U); pen.strokeStyle = "#ffe07a"; pen.lineWidth = 1.5 * U; pen.lineCap = pen.lineJoin = "round"; pen.beginPath(); pen.moveTo(a, Y - 3 * U); pen.lineTo(a + s * 3 * U, Y); pen.lineTo(a, Y + 3 * U); pen.stroke();
+  }
+  return [same ? on : null, () => { pen.drawImage(art[k], X - r, Y - r, r * 2, r * 2); pen.drawImage(gloss, X - r, Y - r, r * 2, r * 2); }];   // 它自己最后画，堆得再高也挡不住
+}
+
+let then = performance.now(), spare = 0, time = 0;
+function frame(at) {
+  requestAnimationFrame(frame);
+  const dt = clamp((at - then) / 1000, 0, .1); then = at; time += dt; spare += dt;
+  if (innerWidth !== VW || innerHeight !== VH) layout();
+  for (; spare >= STEP; spare -= STEP) tick();
+  draw(dt, spare / STEP);
+}
+function draw(dt, f) {
+  const mode = document.body.dataset.view, live = game.on || game.ending > 0, own = live || saved || mode === "end", pile = own ? game.pile : demo.pile;
+  pen.setTransform(D, 0, 0, D, 0, 0); pen.clearRect(0, 0, VW, VH);
+  pen.strokeStyle = "rgb(196 206 255 / .17)"; pen.lineWidth = 1.3; pen.beginPath();
+  const desk = oy + (FLOOR + 1) * U;
+  for (const d of rain) { d.y += d.v * dt; d.x -= d.v * dt * .1; if (d.y > 1) { d.y = -.05; d.x = random() * 1.1; } const x = d.x * VW, y = d.y * desk; pen.moveTo(x, y); pen.lineTo(x + d.l * .1, y - d.l); }
+  pen.stroke();
+  if (shake > .01) { shake *= exp(-dt * 6); if (!calm) pen.translate(sin(time * 61) * shake * 5, cos(time * 53) * shake * 5); }
+
+  const hot = clamp(game.danger / 2), wink = .5 + .5 * sin(time * 14);   // 过了线：线变红、那几个闪
+  pen.setLineDash([2.4 * U, 2.4 * U]); pen.lineCap = "butt"; pen.lineWidth = max(1.5, (.5 + hot * .7) * U); pen.strokeStyle = hot ? `rgb(255 90 110 / ${.6 + .4 * wink})` : "rgb(246 241 255 / .30)";
+  pen.beginPath(); pen.moveTo(ox + U, oy); pen.lineTo(ox + 99 * U, oy); pen.stroke(); pen.setLineDash([]);
+
+  let same = null, mine = null;
+  game.shown = clamp((game.shown ?? 0) + (game.wait < .22 ? dt * 7 : 0));
+  if (game.on) [same, mine] = hold(pile, game.k, game.x = reach(game.x, game.k), game.shown, f, true, time);
+  else if (!own) [, mine] = hold(pile, demo.k, reach(demo.x, demo.k), clamp((.7 - demo.wait) * 7), f, false, time);
+  const go = own && !game.on ? 1 : f;
+  for (const b of pile.all) { if (b.sq) { b.st += dt; if (b.st > .6) b.sq = 0; } piece(b, go, b.over > .25 && live ? `rgb(255 90 110 / ${wink})` : b === same ? "rgb(255 224 122 / .9)" : null); }
+  mine?.();
+
+  for (let i = bits.length; i--;) {
+    const b = bits[i]; b.t += dt;
+    if (b.t > (b.ring ? .32 : .6)) { bits.splice(i, 1); continue; }
+    if (b.ring) { const q = b.t / .32; pen.globalAlpha = 1 - q; pen.strokeStyle = b.c; pen.lineWidth = lerp(3, .4, q) * U; pen.beginPath(); pen.arc(ox + b.x * U, oy + b.y * U, (b.r * (1 + q * .55)) * U, 0, 7); pen.stroke(); }
+    else { b.vy += 190 * dt; b.x += b.vx * dt; b.y += b.vy * dt; pen.globalAlpha = clamp((.6 - b.t) * 5); pen.fillStyle = b.c; pen.beginPath(); pen.arc(ox + b.x * U, oy + b.y * U, b.s * U * (1 - b.t), 0, 7); pen.fill(); }
+  }
+  pen.globalAlpha = 1;
+  glass();
+
+  steps.forEach((s, k) => { const on = k <= max(4, game.most), z = k === lit && litAt < .7 ? 1 + .6 * sin(clamp(litAt / .7) * PI) : 1, r = s.r * z; pen.drawImage((on ? small : dark)[k], s.x - r, s.y - r, r * 2, r * 2); });   // 十级的顺序，没合出来过的是暗的
+  litAt += dt;
+  if (mode === "play") { const { x, y, r } = next, q = r * lerp(.46, .84, game.next / 4); pen.beginPath(); pen.arc(x, y, r, 0, 7); pen.fillStyle = "rgb(18 11 46 / .72)"; pen.fill(); pen.strokeStyle = "#b9a8ff"; pen.lineWidth = 2.5; pen.stroke(); pen.drawImage(art[game.next], x - q, y - q, q * 2, q * 2); pen.drawImage(gloss, x - q, y - q, q * 2, q * 2); }
+
+  pen.textAlign = "center"; pen.textBaseline = "middle"; pen.lineJoin = "round";
+  for (let i = pops.length; i--;) { const p = pops[i], q = (p.t += dt) / .8; if (q > 1) { pops.splice(i, 1); continue; } pen.globalAlpha = clamp((1 - q) * 3); pen.font = `${p.s * U * (1 + .4 * exp(-p.t * 14))}px "HK Fish", sans-serif`; pen.lineWidth = p.s * U * .22; pen.strokeStyle = INK; pen.fillStyle = "#ffe07a"; const x = ox + clamp(p.x, 8, 92) * U, y = oy + (p.y - q * 9) * U; pen.strokeText(p.n, x, y); pen.fillText(p.n, x, y); }
+  pen.globalAlpha = 1;
+  for (let i = paper.length; i--;) { const p = paper[i]; p.y += p.v * dt; p.a += dt * 5; if (p.y > VH + 20) { paper.splice(i, 1); continue; } pen.save(); pen.translate(p.x + sin(p.a * .6 + p.w) * 22, p.y); pen.rotate(p.a * .5 + p.w); pen.scale(1, cos(p.a)); pen.fillStyle = p.c; pen.fillRect(-p.s / 2, -p.s * .32, p.s, p.s * .64); pen.restore(); }
+}
+
+load(); title(); layout();
+ready.then(() => { layout(); title(); paint($("menu").querySelector("canvas.big"), TOP); });
+paint($("menu").querySelector("canvas.big"), TOP);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

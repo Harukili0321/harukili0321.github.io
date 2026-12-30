@@ -74,6 +74,7 @@ void main() { float c = cos(aAt.w + 3.14159), s = sin(aAt.w + 3.14159); vW = aAt
 };
 
 // ---- 点了以后。this 是下面的 Toys；n 是名字后面的数字，top 是这件东西的顶上，point 是点到的地方
+const load = () => import("./blackout.js");        // 停电解谜。从这里引，打包时才不会把 3D 主程序拆成两个文件
 const LEAFY = ["#6fae7a", "#9fc98a"], DOWN = ["#fff6ff", "#e2d8ff"], BINS = [0, 3, 2, 1, 2, 2, 0, 3]; // 每个收纳盒贴的标签：线材、手柄、信件、杂物
 const ALIAS = { vine: "succulent", plant: "succulent", planter: "succulent", cushion: "pillow", starcushion: "pillow", duvet: "pillow", tablet: "speaker", headphones: "speaker", loop: "switch", lock: "door", stand: "umbrella", doormat: "umbrella", dragon: "cat" };
 const TAPS = {
@@ -175,7 +176,7 @@ const TAPS = {
   window({ uv }) { this.stage.city.wipe(uv); if (!this.calm) this.stage.city.strike(); this.sound.thunder(); },
 };
 
-const GAMES = import.meta.glob("./games/*.js"); // 在屋里玩的小游戏，点开才下。从这里引，道理和下面的 blackout.js 一样
+const GAMES = import.meta.glob("./games/*.js"); // 在屋里玩的小游戏，选中才下。从这里引，道理和上面的 blackout.js 一样
 
 export class Toys {
   /** deeds：点了以后要网页去做的事（放歌、换台、摊开运势……），由 main.js 给 */
@@ -384,13 +385,16 @@ export class Toys {
     const now = performance.now();
     this.pries = k === "lock" && now - this.pried < 1500 ? this.pries + 1 : +(k === "lock");
     this.pried = now;
-    const load = () => import("./blackout.js");        // 从这里引，打包时才不会把 3D 主程序拆成两个文件
     if (this.pries === 3) this.deeds.blackout(load, false);
     if (this.pries < 5) return false;
     this.pries = 0;
     this.deeds.blackout(load, true);
     return true;
   }
+  /** 玩过的人多半还会再来，东西先在后台备好：按下去不用等，网页开久了、网站更新过也不怕旧文件没了 */
+  arm() { let been = null; try { been = localStorage.getItem("blackout-seen"); } catch { /* 读不出就当没玩过 */ } if (been) this.deeds.blackout(load, false); }
+  /** 按了门锁，可网页是旧的，刚刷新过：转到门锁那儿接着停电 */
+  raid() { this.stage.lean(boxes.lock, 1); this.deeds.blackout(load, true); }
   game(name) { return GAMES[`./games/${name}.js`](); }
   later(ms, f) { setTimeout(f, ms); }
   /** 动作演完再打开图库、频道、运势。还没打开就点了别的，那就不打开了 */
@@ -439,6 +443,7 @@ export class Toys {
     this.globe.update(dt);
     if (this.cube.update(dt)) this.sound.tick();
     this.keys.update(dt);
+    if (!this.calm) this.lock.wait(t);
     this.bulbs.update(t, dt, px);
     this.targets.vacuum.position.copy(this.robot.update(t, dt) ?? V3(boxes.vacuum[0], 0, boxes.vacuum[2])).y = .055;
     this.targets.vacuum.updateMatrixWorld();

@@ -1,0 +1,29 @@
+/* 雨夜来客（games/cats.js）：底下一排按钮，和摊开的相册 */
+#cats { position: fixed; z-index: 3; left: calc(var(--edge) + env(safe-area-inset-left)); right: calc(var(--edge) + env(safe-area-inset-right)); bottom: calc(var(--edge) + env(safe-area-inset-bottom)); display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; pointer-events: none; opacity: 0; transform: translateY(8px); transition: opacity .28s, transform .28s; }
+#cats.on { opacity: 1; transform: none; }
+#cats h2 { font: 400 42px/1.1 var(--display); text-shadow: 0 1px 14px rgb(5 5 14 / .8); }
+#cats .row { width: 420px; position: relative; z-index: 1; }
+#cats:not(.on) .row { pointer-events: none; }
+#cats-album { position: fixed; inset: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 300px)); place-content: center; gap: clamp(14px, 2vw, 30px); padding: 90px var(--edge) 110px; background: rgb(9 6 24 / .82); opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; cursor: pointer; }
+.open #cats-album { opacity: 1; visibility: visible; pointer-events: auto; }
+.open .row { visibility: hidden; }
+#cats figure { padding: 5% 5% 0; background: #221a4a; transform: rotate(var(--r, 0deg)); }
+#cats figure.got { background: #f7f2ea; color: var(--ink); box-shadow: 0 18px 50px rgb(0 0 0 / .5); --r: -2deg; }
+#cats figure.got:nth-child(even) { --r: 1.6deg; }
+#cats canvas { display: block; width: 100%; height: auto; }
+#cats figcaption { font: 28px/62px var(--display); text-align: center; }
+.catting #photo { bottom: calc(var(--edge) + 84px + env(safe-area-inset-bottom)); width: 236px; }   /* 刚拍的那张让开底下的标题和按钮 */
+.catting:has(#cats.open) #photo { visibility: hidden; }
+
+@media (max-aspect-ratio: 1/1) {
+  .catting #photo { top: calc(72px + env(safe-area-inset-top)); bottom: auto; width: 200px; }
+  #cats { display: block; }
+  #cats .row { width: auto; margin-top: 16px; }
+  #cats-album { grid-template-columns: repeat(2, minmax(0, 260px)); }
+}
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
+  #cats h2 { font-size: 26px; }
+  #cats .row { width: 300px; }
+  #cats-album { padding: 54px var(--edge) 20px; grid-template-columns: repeat(4, minmax(0, 190px)); }
+  #cats figcaption { font-size: 21px; line-height: 40px; }
+}
