@@ -55,6 +55,7 @@
 - `holo` 是显示器上方的全息图：写封面路径就投封面，也可以在 `src/hologram.js` 里做专属的。
 - “回到房间”默认一直显示，会自己避开网页的按钮。只想在某个状态下显示，就写 `"back": "CSS 选择器"`，选得到元素时才出现。
 - 每个项目有自己的链接：`https://harukili0321.github.io/#projects/egress`，打开就选中它。
+- “合成大肥鱼”是一个网页，`public/works/fatfish/index.html`：十级各多大写在脚本开头的 `R`，每级的样子在 `ICON`、`BASE`、`RIM`，手里会来前几级在 `pick`。头像和背景是 `python tools/fatfish.py` 从图库抠好的图和窗外夜景里裁出来另存的。改了字跑一次 `python tools/font.py`，它自己有一份小字体，不占首屏。
 
 ## 放歌
 

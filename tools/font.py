@@ -7,6 +7,7 @@
     display-neko.woff2    得意黑：猫娘的台词（src/neko-lines.js）里才有的字。她说到才下
     display-luck.woff2    得意黑：今日运势（src/luck.js）里才有的字。拆礼物盒的时候下；书架上的书名也会用到其中一些
     display-dark.woff2    得意黑：停电解谜（src/blackout*.js）里才有的字。门锁连着按了几下才下
+    display-fatfish.woff2 得意黑：小游戏“合成大肥鱼”那一页用到的字，只有那一页下载
     display-full.woff2    得意黑全字库：写了新字又没重跑时，浏览器自动来这里取，不会缺字，只是多下载 1 MB
     song.woff2            思源宋体：书脊和封面上的字
     song-notes.woff2      思源宋体：封底介绍里其余的字，书架画完以后才下
@@ -100,6 +101,7 @@ luck = make("display", "HK Display", "display-luck.woff2", {ord(c) for c in read
 books = make("display", "HK Display", "display-books.woff2", names - page - neko - luck) - page - neko - luck
 dark = make("display", "HK Display", "display-dark.woff2", {ord(c) for c in read(DARK) if shown(c)} - page - neko - luck - books)
 make("display", "HK Display", "display-full.woff2", None)
+make("display", "HK Fish", "display-fatfish.woff2", {ord(c) for c in read([ROOT / "public/works/fatfish/index.html"]) if shown(c)} | set(range(0x20, 0x7F)))   # 单独的网页，自己用自己的，不进 fonts.css
 have = spans(page | neko | luck | books | dark)
 gaps = [[a + 1, b - 1] for (_, a), (b, _) in zip([[0, -1], *have], [*have, [0x110000, 0]]) if b - a > 1]
 rules += [css("HK Display", f"display{n}.woff2", r) for n, r in (("", spans(page)), ("-neko", spans(neko)), ("-luck", spans(luck)), ("-books", spans(books)), ("-dark", spans(dark)), ("-full", gaps))]
