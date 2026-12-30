@@ -53,8 +53,12 @@
 - `href` 写网站里的路径，网页就盖在房间上面打开，歌不会断；写完整网址，就开新标签页，名字后面会多一个箭头。同一个账号下别的仓库发布的网页（比如 IP 测评）也算网站里的路径，“回到房间”会自动加上。本地预览时那一个去线上取，写在 `vite.config.js` 的 `proxy`。
 - `clip` 是预告和封面：`public/clips/<名字>.mp4`（1280x540，不带声音）和同名 `.webp`，不满意就自己换。一栏里项目多的时候两边会裁掉，主角放在正中间，左下角留给名字；封面的主角不在正中间，就写 `"at": 0.34`，从左边数到它的比例。
 - `holo` 是显示器上方的全息图：写封面路径就投封面，也可以在 `src/hologram.js` 里做专属的。
+- 要在屋里玩的小游戏不写 `href`，写 `"play": "名字"`，代码是 `src/games/名字.js`，默认导出一个类：`start()` 开始，`stop()` 把屋里恢复原样，别的写法在 `src/main.js` 的 `play` 上面。代码选中了才下载；玩的时候按 Esc、点“回到房间”、后退都是退出。没有 3D 的设备上不列出来。写了新字也要跑 `python tools/font.py`，这些字单独一份，不拖慢首屏。
 - “回到房间”默认一直显示，会自己避开网页的按钮。只想在某个状态下显示，就写 `"back": "CSS 选择器"`，选得到元素时才出现。
 - 每个项目有自己的链接：`https://harukili0321.github.io/#projects/egress`，打开就选中它。
+- “面包夹”是一个网页，`public/works/bread/index.html`：谁能夹、谁不能夹写在脚本开头的 `WHO`，越来越快的节奏在 `HARD`。图是 `python tools/bread.py` 从图库抠好的图里裁出来另存的，图库删了原图也不影响；加人先改那个脚本里的 `WHO`。改了字跑一次 `python tools/font.py`。
+- “接霓虹”是一个网页，`public/works/neon/index.html`：牌子几乘几在 `X`、`Y`，怎么长出来在 `grow`，颜色在 `HUES`，到头亮起来的小图案在 `ICONS`。每天那张由东京的日期算出来，改了 `X`、`Y` 或 `grow`，把 `SAVE` 加一，旧进度作废。改了字跑一次 `python tools/font.py`。
+- “插书”（`src/games/shelve.js`）的题目就是 `src/books.json` 里的书：`year` 写成数字的才考，加了引号的不考；年份说法不一的列在文件开头的 `SKIP` 里，也不考。
 - “合成大肥鱼”是一个网页，`public/works/fatfish/index.html`：十级各多大写在脚本开头的 `R`，每级的样子在 `ICON`、`BASE`、`RIM`，手里会来前几级在 `pick`。头像和背景是 `python tools/fatfish.py` 从图库抠好的图和窗外夜景里裁出来另存的。改了字跑一次 `python tools/font.py`，它自己有一份小字体，不占首屏。
 
 ## 放歌

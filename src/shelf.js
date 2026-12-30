@@ -16,7 +16,7 @@ const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const rest = ms => new Promise(r => setTimeout(r, ms));
 
 /** 书架上的每个位置，和放在这里的书。t、d、h 是厚、深、高（毫米） */
-const SLOTS = (() => {
+export const SLOTS = (() => {
   const books = Object.fromEntries(shelves.map(s => [s.at, s.books.flatMap(b => Array(b.volumes ?? 1).fill({ ...b, face: b.face ?? s.face }))])), all = Object.values(books).flat(), n = {}, run = {};
   return data.books.map(([z, x, y, w, a, b, c, d, t, deep, h, bg, set, hard], i) => {
     const at = data.zones[z], q = new THREE.Quaternion(a, b, c, d).normalize(), list = books[at]?.length ? books[at] : all; // 哪一层没写书，就从所有书里拿

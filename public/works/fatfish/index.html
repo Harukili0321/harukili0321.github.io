@@ -361,7 +361,7 @@ function title() {
   best.replaceChildren();
   if (game.best) { const e = document.createElement("canvas"); paint(e, game.most); best.append(e, `最高 ${game.best}`); }
 }
-function leave() { if (game.on) { save(); game.on = false; saved = true; } hand = null; keys = 0; game.danger = 0; Object.assign(demo, { pile: new Pile(), wait: .4 }); title(); view("menu"); }
+function leave() { if (game.on) { save(); game.on = false; saved = true; } hand = null; keys = 0; game.danger = game.ending = 0; Object.assign(demo, { pile: new Pile(), wait: .4 }); title(); view("menu"); }
 $("menu").querySelector(".main").addEventListener("click", () => start(false));
 $("menu").querySelector(".less").addEventListener("click", () => start(true));
 $("end").querySelector(".go").addEventListener("click", () => start(true));
@@ -380,7 +380,7 @@ tank.addEventListener("pointercancel", e => { if (hand === e.pointerId) hand = n
 tank.addEventListener("touchstart", e => e.preventDefault(), { passive: false });          // 有的浏览器不认 touch-action，页面会跟着动
 const WAY = { ArrowLeft: -1, a: -1, ArrowRight: 1, d: 1 };
 addEventListener("keydown", e => {
-  if (e.key === "Escape") { if (document.body.dataset.view === "play") { if (!game.ending) leave(); } else if (room) room.leave(); return; }
+  if (e.key === "Escape") { if (document.body.dataset.view === "play") leave(); else if (room) room.leave(); return; }
   if (!game.on || e.ctrlKey || e.metaKey || e.altKey) return;
   if (WAY[e.key]) { keys = WAY[e.key]; e.preventDefault(); }
   else if (["ArrowDown", " ", "Enter"].includes(e.key) && !e.target.closest?.("button")) { e.preventDefault(); if (!e.repeat) drop(); }
