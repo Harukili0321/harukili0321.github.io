@@ -210,7 +210,7 @@ export default class Cats {
     this.sill.onchange = () => this.refresh();
     this.refresh();
     this.near();
-    addEventListener("resize", this.fit = () => this.near());
+    addEventListener("resize", this.fit = () => requestAnimationFrame(() => { if (!this.over) this.near(); })); // 等屋里按新的画面量好了再对准，不然转屏以后用的还是旧尺寸
     requestAnimationFrame(() => this.ui.classList.add("on"));
   }
 
