@@ -185,6 +185,21 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 #list-close:hover { background: var(--pink); }
 #list-close:focus-visible { outline-color: var(--ink); outline-offset: -8px; }
 .flat #sound, .flat #deck .step { display: none; }
+:root:not(.live) .indoor { display: none; } /* 要在屋里玩的，没有 3D 就不列出来 */
+
+/* 在屋里玩小游戏：网站自己的按钮都收起来，只留“回到房间”（样子和 public/back.js 里的一样）。能逛的（roaming）只换掉左上角的名字 */
+.gaming :is(header, #tools, main) { opacity: 0 !important; }
+.gaming :is(header, #tools, main), .gaming :is(header, #tools, main) *, .roaming header { visibility: hidden !important; pointer-events: none !important; }
+.gaming #scrim::after { opacity: 0 !important; }
+#quit {
+  position: fixed; z-index: 8; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); height: 42px; padding: 0 22px 0 16px; align-items: center; gap: 8px; white-space: nowrap;
+  color: var(--pale); background: rgb(66 51 142 / .95); font: 21px/1 var(--display); clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); transition: background .15s, color .15s;
+}
+:root:not(.gaming, .roaming) #quit, .roaming:is(.showing, .reading, .listing, .lucky, .boarding, .diving) #quit { display: none; }
+.gaming #quit, .roaming #quit { display: flex; }
+#quit svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: square; }
+#quit:hover, #quit:focus-visible { background: var(--lilac); color: var(--ink); outline: 0; }
+@media (max-width: 560px) { #quit { padding: 0 17px 0 15px; } #quit span { display: none; } }
 
 @media (max-aspect-ratio: 1/1) {
   #tools { gap: 20px; }
