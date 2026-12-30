@@ -263,7 +263,7 @@ function focus(i, show = true) {
   if (show) cells[i].el.focus({ preventScroll: true });
 }
 addEventListener("keydown", e => {
-  if (e.key === "Escape") { room?.leave(); return; }
+  if (e.key === "Escape") { if (room) room.leave(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const d = ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].indexOf(e.key), on = cells.some(c => c.el === document.activeElement), idle = document.activeElement === document.body;
   hand = "keys";
