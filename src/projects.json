@@ -40,6 +40,13 @@
         "clip": "clips/fatfish",
         "holo": "works/fatfish/fish",
         "back": "body:not([data-view=play])"
+      },
+      {
+        "id": "cats",
+        "title": "雨夜来客",
+        "play": "cats",
+        "clip": "clips/cats",
+        "holo": "clips/cats"
       }
     ]
   },
