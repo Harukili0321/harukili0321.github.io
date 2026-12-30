@@ -27,14 +27,14 @@ function where() {
 let stage, now = where().channel, chosen = Math.max(0, where().project); // chosen：项目频道里选中了第几个
 let game = null; // 正在停电（blackout.js），或者在屋里玩小游戏（下面的 play）：画面、点击和键盘先归它
 let indoor = null; // 正在玩的是哪个屋里的小游戏：{ n 第几个项目, run 游戏本身, roam 屋里照常能逛, over 正在退出 }
-let redo = null; // 点了屋里的小游戏，可这一页是旧的，刷新以后接着开它
+let redo = null, leaving = false; // redo：这一页是旧的，要用的文件没了，为它刷新过一次，进屋以后接着开的是什么：屋里小游戏的名字，或者 blackout（停电）；leaving：正要这样刷新
 try { redo = sessionStorage.getItem("play"); sessionStorage.removeItem("play"); } catch { /* 不让存就算了 */ }
 let held = null; // 在网页里按过刷新再回来的，或者停电玩到一半刷新的，接着放刚才那首
 try { const last = JSON.parse(sessionStorage.getItem("music")), from = !last.dark && new URL(document.referrer); if (last.dark || from.origin === location.origin && from.pathname !== "/") held = last; } catch { /* 直接进来的 */ }
 const again = held ? player.songs.findIndex(s => s.id === held.id) : -1;
 if (again < 0) held = null; else player.i = again;
 if (where().song >= 0) player.i = where().song;
-addEventListener("pagehide", () => { try { sessionStorage.setItem("music", JSON.stringify({ id: player.song?.id, at: player.audio.currentTime, on: player.playing || !!game?.before?.song, dark: !!game && !indoor })); } catch { /* 不让存就算了 */ } });
+addEventListener("pagehide", () => { try { sessionStorage.setItem("music", JSON.stringify({ id: player.song?.id, at: player.audio.currentTime, on: player.playing || !!game?.before?.song, dark: !!game && !indoor || leaving })); } catch { /* 不让存就算了 */ } });
 
 // ---- 换台
 function paint() {
@@ -389,12 +389,15 @@ async function play(n, again) {
   if (opening === n || indoor?.n === n || !free()) return;
   opening = n;
   paint();
-  const Game = await code(n).catch(e => console.warn(e)), roam = !!Game?.roam;
+  const wanted = () => opening === n && free() && now === PROJECTS && chosen === n; // 等的时候没去看别的
+  let Game;
+  try { Game = await insist(() => code(n)); } catch (e) { console.warn(e); if (e.lost && !again && wanted()) { renew(projects[n].play); return; } } // 一直闪到刷新为止
   if (opening !== n) return; // 等的时候又点了别的
+  const go = wanted(), roam = !!Game?.roam;
   opening = -1;
   paint();
-  if (!free() || now !== PROJECTS || chosen !== n) return; // 等的时候去看别的了
-  if (!Game) { missed(projects[n].play, again); return; }
+  if (!go) return;
+  if (!Game) { sound.buzz(); $("go").animate([0, -7, 7, -4, 4, 0].map(x => ({ transform: `translateX(${x}px)` })), 320); return; } // 取不到：按钮晃一下，再点会重新取
   quit();                                // 开着一个能逛的，又点了别的
   let run;
   try {
@@ -416,14 +419,6 @@ async function play(n, again) {
     }
     await run.start();
   } catch (e) { console.warn(e); if (run && indoor?.run === run) quit(); }
-}
-/** 代码取不到。多半是网页开着的时候网站更新过，旧文件没了：刷新一次，进屋以后接着开。不是的话按钮晃一下，再点会重新取 */
-async function missed(id, again) {
-  const live = window.build && !again ? await fetch("/build.txt?" + Date.now(), { cache: "no-store" }).then(r => (r.ok ? r.text() : ""), () => "") : "";
-  if (!live || live === window.build) { sound.buzz(); $("go").animate([0, -7, 7, -4, 4, 0].map(x => ({ transform: `translateX(${x}px)` })), 320); return; }
-  try { sessionStorage.setItem("play", id); } catch { /* 不让存，就得自己再点一次 */ }
-  history.replaceState(history.state, "", address()); // 刚选中就点的，这时还没记进地址栏，刷新完会选错
-  location.reload();
 }
 /** 窗外的猫（games/cats.js）：没点开“雨夜来客”的时候也会来 */
 const cats = (what, arg) => stage.toys.game("cats").then(m => m[what](arg));
@@ -790,6 +785,24 @@ function wire(canvas) {
 // ---- 摆设点了以后要网页做的事。有的要等动作演完，轮到时要是已经在看别的，就算了
 const free = () => !game && !shown && !reading && !page && !slip && !board && !root.classList.contains("listing");
 let fading;
+/** 网站现在是哪一版，见 tools/fresh.js。连不上就是空的 */
+const latest = async () => { try { const r = window.build && await fetch("/build.txt?" + Date.now(), { cache: "no-store" }); return r?.ok ? await r.text() : ""; } catch { return ""; } };
+/** 取不到就隔一会儿再取，一共三回。网站更新过就不等了：这一页要的旧文件已经没了。最后抛出来的错上写着 lost：网站连得上，是东西没了，刷新一次多半就有 */
+async function insist(get, left = 2) {
+  try { return await get(); } catch (e) {
+    const live = await latest();
+    if (!left || live && live !== window.build) throw Object.assign(e, { lost: !!live });
+    await new Promise(r => setTimeout(r, 1500));
+    return insist(get, left - 1);
+  }
+}
+/** 东西没了：刷新一次，进屋以后接着开 what（见开头的 redo） */
+function renew(what) {
+  leaving = true;
+  try { sessionStorage.setItem("play", what); } catch { /* 不让存，就得自己再来一次 */ }
+  history.replaceState(history.state, "", address()); // 刚选中就点的，这时还没记进地址栏，刷新完会选错
+  location.reload();
+}
 const deeds = {
   /** 点音箱、耳机只会开始放歌，不会把正在放的停掉；平板上画着暂停键，点了才停 */
   music(pause) { if (!player.songs.length) return; if (pause) player.toggle(); else if (!player.playing) player.play(); },
@@ -800,21 +813,28 @@ const deeds = {
     const load = slips();
     return at => load.then(s => { const p = free() && at(); if (p) unfold(s, p); }).catch(e => console.warn(e));
   },
-  /** 门锁连着按了五下：锁马上变红，代码和图取来了就停电。get 去取 blackout.js；go 是 false 时只先取，不停电 */
+  /** 门锁连着按了五下：锁马上变红，等代码、图和书架都好了就停电。get 去取 blackout.js；go 是 false 时只先取，不停电 */
   async blackout(get, go) {
-    if (!free() || indoor || !stage.shelf) return;
-    const load = get();
-    if (!go) { load.then(m => m.prepare()).catch(() => {}); return; }
+    const again = go && redo === "blackout"; // 刚为它刷新过一次
+    if (go) redo = null;
+    if (game || go && (!free() || indoor)) return;
+    const load = insist(() => get().then(m => m.prepare().then(() => m)));
+    if (!go) { load.catch(() => {}); return; }
     const { lock } = stage.toys;
     lock.alarm = true; lock.draw();
+    let dark;
     try {
-      const slow = new Promise((_, no) => setTimeout(no, 4e4, new Error("等了四十秒还没取完"))), { Blackout } = await Promise.race([load.then(m => m.prepare().then(() => m)), slow]); // 图没取完之前，屋里照常
+      const slow = new Promise((_, no) => setTimeout(no, 9e4, new Error("等了一分半还没取完"))), [{ Blackout }] = await Promise.race([Promise.all([load, stage.books]), slow]); // 刚进屋就来按的，书架还没下完。没齐之前屋里照常，锁一直红着
       if (!free() || indoor) return;
-      game = new Blackout({ stage, sound, player, ask: { read: i => read(i), reading: () => reading, shut: () => shut(), photo: deeds.photo, paper(on) { if (!on) { if (history.state?.paper) history.back(); } else if (!history.state?.paper) history.pushState({ paper: 1 }, "", location.href); }, over() { game = null; paint(); zone(stage.zone); } } });
+      game = dark = new Blackout({ stage, sound, player, ask: { read: i => read(i), reading: () => reading, shut: () => shut(), photo: deeds.photo, paper(on) { if (!on) { if (history.state?.paper) history.back(); } else if (!history.state?.paper) history.pushState({ paper: 1 }, "", location.href); }, over() { game = null; paint(); zone(stage.zone); setTimeout(() => stage?.toys?.arm(), 4000); } } });
       if (import.meta.env.DEV) window.__game = game;
       lock.alarm = false;                 // 往后锁上画什么归它管
       await game.start();
-    } catch (e) { console.warn(e); game?.stop(); game = null; } finally { if (lock.alarm) { lock.alarm = false; lock.draw(); } }   // 没停成电，锁变回原样
+    } catch (e) {
+      console.warn(e);
+      if (dark) { dark.stop(); game = null; }
+      if (e.lost && !again && free() && !indoor) renew("blackout"); else sound.buzz(); // 等的时候玩别的去了，就别刷新
+    } finally { if (lock.alarm && !leaving) { lock.alarm = false; lock.draw(); } }   // 没停成电，锁变回原样
   },
   photo(shot, title) { // 书架上的相机拍的：一张拍立得从下面滑上来，过一会儿自己收走
     const { year, month, day, hour, minute } = tokyo();
@@ -937,14 +957,16 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         toysIn(stage.loadToys(sound, deeds));
-        if (now === PROJECTS && projects[chosen].play) { if (redo === projects[chosen].play) play(chosen, true); else code(chosen).catch(() => {}); } // 刚为它刷新过的接着开；从链接直接进来的，代码先取来
+        if (redo === "blackout") toys.then(() => stage.toys?.raid()).catch(e => console.warn(e)); // 刚为它刷新过的，接着停电、接着开
+        else if (now === PROJECTS && projects[chosen].play) { if (redo === projects[chosen].play) play(chosen, true); else code(chosen).catch(() => {}); } // 从链接直接进来的，代码先取来
+        Promise.all([toys, stage.books]).then(() => stage.toys?.arm()).catch(e => console.warn(e));
         toys.then(() => localStorage.getItem("cats") && cats("wake", { stage, sound, player })).catch(e => console.warn(e)); // 窗台上放过东西的，看看猫来了没有
         toys.then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
         guests();
         const { pic, book } = where();
         if (pic >= 0) show(pic, false);
         greet();
-        if (now === 0 && pic < 0 && !book && !page) welcome();
+        if (now === 0 && pic < 0 && !book && !page && !redo) welcome();
       }, calm ? 0 : 700);
     }));
     addEventListener("pageshow", e => { if (e.persisted) { stage.leave(); root.classList.remove("diving"); } });
