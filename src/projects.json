@@ -47,6 +47,13 @@
         "play": "cats",
         "clip": "clips/cats",
         "holo": "clips/cats"
+      },
+      {
+        "id": "rain",
+        "title": "雨滴赛跑",
+        "play": "rain",
+        "clip": "clips/rain",
+        "holo": "clips/rain"
       }
     ]
   },
