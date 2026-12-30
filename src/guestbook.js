@@ -160,6 +160,7 @@ function build(done) {
       const r = await api("POST", "/like", { target: "site" });
       memo("local", "liked", "1");
       fill({ likes: r.likes });
+      dispatchEvent(new CustomEvent("neko", { detail: "like" }));
     } catch {
       liked = false;
       if (Number.isFinite(stats.likes)) stats.likes--;
@@ -198,6 +199,7 @@ function build(done) {
       state.textContent = "";
       fill({ messages: (stats.messages ?? feed.items.length - 1) + 1 });
       scroll.scrollTop = 0;
+      dispatchEvent(new CustomEvent("neko", { detail: "sent" }));
       hold(WAIT, "已发送");
     } catch (err) {
       if (err.status === 429) hold(WAIT, "太快了"); else flash("发送失败");

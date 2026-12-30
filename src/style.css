@@ -67,9 +67,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #meow { position: fixed; left: 0; top: 0; pointer-events: none; font: 26px/1 var(--display); color: var(--ink); }
 #meow span {
   display: block; padding: 13px 24px 21px; background: var(--pale); white-space: nowrap; transform: translate(-50%, calc(-100% + 2px)) scale(.86); transform-origin: 50% 100%; opacity: 0; transition: opacity .16s, transform .22s cubic-bezier(.3, 1.5, .5, 1);
-  clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) calc(100% - 9px), calc(50% + 9px) calc(100% - 9px), 50% 100%, calc(50% - 5px) calc(100% - 9px), 0 calc(100% - 9px));
+  clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) calc(100% - 9px), calc(50% + var(--tip, 0px) + 9px) calc(100% - 9px), calc(50% + var(--tip, 0px)) 100%, calc(50% + var(--tip, 0px) - 5px) calc(100% - 9px), 0 calc(100% - 9px));
 }
 #meow.on span { opacity: 1; transform: translate(-50%, calc(-100% - 2px)); }
+#meow.two span { line-height: 1.28; text-align: center; }
+#meow b { font-weight: inherit; opacity: 0; animation: meow .09s linear forwards; }
+@keyframes meow { to { opacity: 1; } }
 .diving #meow, .showing #meow { opacity: 0; }
 
 header { position: fixed; top: calc(var(--edge) + env(safe-area-inset-top)); left: calc(var(--edge) + env(safe-area-inset-left)); pointer-events: none; }
@@ -204,6 +207,7 @@ main h2 { font-size: 42px; line-height: 1.1; text-shadow: 0 1px 14px rgb(5 5 14 
 /* 留言板的入口（guestbook.js）：平时写字，窄屏换成图标，免得右上角挤到左边的名字 */
 #board-open svg { display: none; width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: miter; }
 @media (max-width: 420px) { #tools { gap: 14px; } #board-open span { display: none; } #board-open svg { display: block; } }
+@media (max-width: 380px) { h1 { font-size: 36px; } #tools { gap: 11px; } } /* 360 宽的手机上，播放键会压到名字 */
 
 /* 手机横屏：文字压成一行，别压到显示器 */
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {

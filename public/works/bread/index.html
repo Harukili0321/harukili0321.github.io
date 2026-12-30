@@ -8,8 +8,8 @@
 <title>面包夹</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
-/* 字和首页共用一份（tools/font.py 会把这一页的字也算进去） */
-@font-face { font-family: "HK Display"; src: url("/fonts/display.woff2") format("woff2"); font-display: swap; }
+/* 这一页的字单独裁了一份，由 tools/font.py 生成 */
+@font-face { font-family: "HK Display"; src: url("/fonts/display-bread.woff2") format("woff2"); font-display: swap; }
 :root {
   --ink: #120b2e; --pale: #f6f1ff; --lilac: #b9a8ff; --pink: #ff9fd0; --cyan: #7fe3ee; --red: #ff5a6e; --gold: #ffe07a;
   --cols: 3; --rows: 2; --gap: clamp(12px, 2.4vw, 30px); --bar: clamp(58px, 11vh, 92px); --tall: 1.06;

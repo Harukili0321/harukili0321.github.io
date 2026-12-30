@@ -35,7 +35,7 @@ function today() {
 }
 
 let ready = null;
-/** 抽今天的签，图和字都取好，当天都用这一份。返回 { bad, open(at, done) }：bad 是抽到了凶；at 是礼物盒在屏幕上的位置，done 是点了收下以后；open 返回收起来的函数 */
+/** 抽今天的签，图和字都取好，当天都用这一份。返回 { bad, mood, open(at, done) }：bad 是抽到了凶；mood 签好不好，good、fine、bad；at 是礼物盒在屏幕上的位置，done 是点了收下以后；open 返回收起来的函数 */
 export function draw(pictures) {
   const slip = today();
   if (ready?.date !== slip.date) ready = { date: slip.date, got: prepare(slip, pictures) };
@@ -49,7 +49,7 @@ async function prepare(slip, pictures) {
   const waits = [document.fonts.load('30px "HK Display"', "今日运势人品宜忌收下" + slip.name + slip.say + slip.yes.join("") + slip.no.join("") + date), pic && img.ready.then(() => img.decode())];
   await Promise.race([Promise.allSettled(waits), new Promise(r => setTimeout(r, 4000))]);
 
-  return { bad: slip.name === "凶", open(at, done) {
+  return { bad: slip.name === "凶", mood: { 大吉: "good", 中吉: "good", 末吉: "bad", 凶: "bad" }[slip.name] ?? "fine", open(at, done) {
     const box = document.createElement("div");
     box.id = "luck";
     box.style.cssText = `--tone: ${tone}; --on: ${ink}`;
