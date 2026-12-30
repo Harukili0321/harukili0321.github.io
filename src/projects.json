@@ -47,6 +47,13 @@
         "play": "cats",
         "clip": "clips/cats",
         "holo": "clips/cats"
+      },
+      {
+        "id": "keys",
+        "title": "敲键盘",
+        "play": "keys",
+        "clip": "clips/keys",
+        "holo": "spectrum"
       }
     ]
   },

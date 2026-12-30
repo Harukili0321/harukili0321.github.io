@@ -60,6 +60,7 @@
 - “接霓虹”是一个网页，`public/works/neon/index.html`：牌子几乘几在 `X`、`Y`，怎么长出来在 `grow`，颜色在 `HUES`，到头亮起来的小图案在 `ICONS`。每天那张由东京的日期算出来，改了 `X`、`Y` 或 `grow`，把 `SAVE` 加一，旧进度作废。改了字跑一次 `python tools/font.py`。
 - “插书”（`src/games/shelve.js`）的题目就是 `src/books.json` 里的书：`year` 写成数字的才考，加了引号的不考；年份说法不一的列在文件开头的 `SKIP` 里，也不考。
 - “合成大肥鱼”是一个网页，`public/works/fatfish/index.html`：十级各多大写在脚本开头的 `R`，每级的样子在 `ICON`、`BASE`、`RIM`，手里会来前几级在 `pick`。头像和背景是 `python tools/fatfish.py` 从图库抠好的图和窗外夜景里裁出来另存的。改了字跑一次 `python tools/font.py`，它自己有一份小字体，不占首屏。
+- “敲键盘”（`src/games/keys.js`）只读排好的谱面：和歌同名，`public/music/<歌>.json`。现在只有 Sakura Tears 的轻松一档，重新排运行 `node tools/chart.mjs sakura-tears`，要用到 ffmpeg；后面加 `--click 试听.wav`，会另外合一份落点带“嗒”声的歌，用耳朵核对。中途忽快忽慢的歌排不了，会说明原因，不写文件。多密写在 `tools/chart.mjs` 的 `LEVELS`，差多少算“准”、几秒落到底写在 `keys.js` 开头。成绩和“对拍”量出来的延迟都只记在浏览器里。
 
 ## 放歌
 
