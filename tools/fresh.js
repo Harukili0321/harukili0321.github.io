@@ -1,5 +1,6 @@
 // GitHub 让浏览器把网页存 10 分钟，刚发布的东西会看不到。网站上放一个 build.txt 写着是哪次提交，
-// 网页一打开就去对一下，自己是旧的就重新取一次；发布工具也靠它判断上线没有
+// 网页一打开就去对一下，自己是旧的就重新取一次；发布工具也靠它判断上线没有。
+// 自己是哪一版记在 window.build：网页开久了，后来才取的文件（在屋里玩的小游戏）可能已经被新版换掉，main.js 靠它认出来
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -12,7 +13,7 @@ export default function fresh() {
     generateBundle() { this.emitFile({ type: "asset", fileName: "build.txt", source: v }); },
     transformIndexHtml: () => [{
       tag: "script", injectTo: "head",
-      children: `fetch("/build.txt?"+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(v=>{if(v&&v!=="${v}"&&sessionStorage.fresh!==v&&!document.documentElement.classList.contains("live")){sessionStorage.fresh=v;location.reload()}}).catch(()=>{})`,
+      children: `window.build="${v}";fetch("/build.txt?"+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():"").then(v=>{if(v&&v!==build&&sessionStorage.fresh!==v&&!document.documentElement.classList.contains("live")){sessionStorage.fresh=v;location.reload()}}).catch(()=>{})`,
     }],
   };
 }
