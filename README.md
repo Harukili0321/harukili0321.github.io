@@ -60,6 +60,7 @@
 - “接霓虹”是一个网页，`public/works/neon/index.html`：牌子几乘几在 `X`、`Y`，怎么长出来在 `grow`，颜色在 `HUES`，到头亮起来的小图案在 `ICONS`。每天那张由东京的日期算出来，改了 `X`、`Y` 或 `grow`，把 `SAVE` 加一，旧进度作废。改了字跑一次 `python tools/font.py`。
 - “插书”（`src/games/shelve.js`）的题目就是 `src/books.json` 里的书：`year` 写成数字的才考，加了引号的不考；年份说法不一的列在文件开头的 `SKIP` 里，也不考。
 - “合成大肥鱼”是一个网页，`public/works/fatfish/index.html`：十级各多大写在脚本开头的 `R`，每级的样子在 `ICON`、`BASE`、`RIM`，手里会来前几级在 `pick`。头像和背景是 `python tools/fatfish.py` 从图库抠好的图和窗外夜景里裁出来另存的。改了字跑一次 `python tools/font.py`，它自己有一份小字体，不占首屏。
+- “叠橘子”（`src/games/orange.js`）的手感都在文件开头：橘子多大、每五个缩多少在 `SIZE`、`SHRINK`，摆多宽、多快在 `SWING`、`pace`，偏多少会滑下去在 `HOLD`，歪多少全倒在 `LEAN`、`FALL`；耳朵多久抖一次、预兆多长在 `twitch`。橘子是现场画的，没有图片。
 
 ## 放歌
 

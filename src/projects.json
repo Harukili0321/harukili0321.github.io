@@ -47,6 +47,13 @@
         "play": "cats",
         "clip": "clips/cats",
         "holo": "clips/cats"
+      },
+      {
+        "id": "orange",
+        "title": "叠橘子",
+        "play": "orange",
+        "clip": "clips/orange",
+        "holo": "clips/orange-holo"
       }
     ]
   },
