@@ -25,13 +25,14 @@ function where() {
   return { book: id === "shelf" && pic, channel: Math.max(0, channels.findIndex(c => c.id === id)), project: id === "projects" && pic ? projects.findIndex(p => p.id === pic) : -1, pic: id === "gallery" && pic ? pictures.findIndex(p => p.id === pic) : -1, song: id === "music" && pic ? player.songs.findIndex(s => s.id === pic) : -1 };
 }
 let stage, now = where().channel, chosen = Math.max(0, where().project); // chosen：项目频道里选中了第几个
-let game = null; // 正在停电（blackout.js）：画面、点击和键盘先归它
+let game = null; // 正在停电（blackout.js），或者在屋里玩小游戏（下面的 play）：画面、点击和键盘先归它
+let indoor = null; // 正在玩的是哪个屋里的小游戏：{ n 第几个项目, run 游戏本身, roam 屋里照常能逛, over 正在退出 }
 let held = null; // 在网页里按过刷新再回来的，或者停电玩到一半刷新的，接着放刚才那首
 try { const last = JSON.parse(sessionStorage.getItem("music")), from = !last.dark && new URL(document.referrer); if (last.dark || from.origin === location.origin && from.pathname !== "/") held = last; } catch { /* 直接进来的 */ }
 const again = held ? player.songs.findIndex(s => s.id === held.id) : -1;
 if (again < 0) held = null; else player.i = again;
 if (where().song >= 0) player.i = where().song;
-addEventListener("pagehide", () => { try { sessionStorage.setItem("music", JSON.stringify({ id: player.song?.id, at: player.audio.currentTime, on: player.playing || !!game?.before?.song, dark: !!game })); } catch { /* 不让存就算了 */ } });
+addEventListener("pagehide", () => { try { sessionStorage.setItem("music", JSON.stringify({ id: player.song?.id, at: player.audio.currentTime, on: player.playing || !!game?.before?.song, dark: !!game && !indoor })); } catch { /* 不让存就算了 */ } });
 
 // ---- 换台
 function paint() {
@@ -92,14 +93,14 @@ function tune(to, quick) {
 // ---- 项目频道里选一个：鼠标指到、手指点到、按方向键都算
 let settled;
 function picked(n) {
-  chosen = n;
+  chosen = !stage && projects[n].play ? projects.findIndex(p => !p.play) : n; // 要在屋里玩的，没有 3D 就玩不了
   if (now !== PROJECTS) return;
   if (!root.classList.contains("tuning")) paint();
   clearTimeout(settled);
   settled = setTimeout(() => { // 鼠标一路划过去的不算，停住了才记进地址栏
     if (now !== PROJECTS || page || shown || reading || game) return;
     history.replaceState(history.state, "", address());
-    if (!projects[n].out) warm(projects[n].url);
+    if (!projects[n].out && !projects[n].play) warm(projects[n].url);
   }, 300);
 }
 const choose = n => { if (stage) stage.monitor.choose(n); else picked(n); };
@@ -175,6 +176,7 @@ $("go").addEventListener("click", e => {
   e.preventDefault();
   if (now === MUSIC) player.toggle();
   else if (now === GALLERY) show(0);
+  else if (p?.play) play(chosen);
   else if (p) open(p.url);
   else if (!stage && now === 0) list(true);
   else tune(now === 0 ? PROJECTS : 0);
@@ -368,6 +370,62 @@ $("read-next").addEventListener("click", () => turn(1));
 $("read-flip").addEventListener("click", flip);
 $("read-close").addEventListener("click", () => shut());
 
+// ---- 在屋里玩的小游戏：projects.json 里写了 play 的，代码在 src/games/，点了“打开”才下。每个文件默认导出一个类：
+// start() 开始，stop() 把屋里恢复原样。下面这些用得上哪个写哪个：
+//   pick(x, y) 点到了什么，不写就用屋里原来的；hover(hit) 返回能不能点；tap(hit) 点了一下；drag() 开始拖着转身；key(e) 返回 true 就不往下传，比 WASD 转头先问
+//   press(hit, x, y) 刚按下，返回 true 这一下就归游戏：不转身、不缩放、也没有 tap，接着是 move(x, y) 和 lift(x, y)
+//   wheel(e) 返回 true 就不缩放
+//   still = true 镜头不动：拖动、滚轮、双指、WASD、鼠标都不转头
+//   static roam = true 屋里照常能逛，网页的按钮也都在：tap、hover、key 返回 true 才归游戏，别的不管
+// 按 Esc、点“回到房间”、后退都是退出，自己要退就叫 quit()
+let toysIn, opening = false;
+const toys = new Promise(ok => { toysIn = ok; }); // 摆设加载好了
+async function play(n) {
+  if (opening || indoor?.n === n || !stage || !free()) return;
+  opening = true;
+  const Game = await toys.then(() => stage.toys.game(projects[n].play)).then(m => m.default, e => console.warn(e)), roam = !!Game?.roam;
+  opening = false;
+  if (!Game || !free() || now !== PROJECTS || chosen !== n) return; // 等的时候去看别的了
+  quit();                                // 开着一个能逛的，又点了别的
+  let run;
+  try {
+    run = new Game({ stage, sound, player, quit, free, read: i => read(i) });
+    if (import.meta.env.DEV) window.__game = run;
+    indoor = { n, run, roam };
+    root.classList.add(roam ? "roaming" : "gaming");
+    if (!roam) {
+      history.replaceState(history.state, "", address());
+      history.pushState({ play: true }, "", address());
+      game = run;
+      document.activeElement?.blur();
+      shell(true);
+      Object.assign(stage.look, { kx: 0, ky: 0 });
+      if (run.still) stage.look.mouse(0, 0);
+      stage.look.stop();
+      stage.unzoom();
+      stage.hover(null);
+    }
+    await run.start();
+  } catch (e) { console.warn(e); if (run && indoor?.run === run) quit(); }
+}
+/** then：退干净以后再做的事 */
+function quit(then) {
+  if (!indoor || indoor.over) return;
+  Object.assign(indoor, { over: true, then });
+  if (indoor.roam) quitted(); else history.back(); // 和按后退键走同一条路，真正退出在 route 里
+}
+function quitted() {
+  const { run, roam, then } = indoor;
+  game = indoor = null;
+  root.classList.remove("gaming", "roaming");
+  try { run.stop(); } catch (e) { console.warn(e); }
+  if (!roam) { shell(false); home(); $("go").focus({ preventScroll: true, focusVisible: false }); }
+  paint();
+  zone(stage.zone);
+  if (then) setTimeout(then);
+}
+$("quit").addEventListener("click", () => quit());
+
 // ---- 今日运势：礼物盒里拆出来的一张签（luck.js）。点哪儿都能收起，后退键也行
 let slip = null, folding = false, luck; // slip：摊开着的时候，是把它收走的函数；luck：签好不好
 function unfold({ bad, mood, open }, at) {
@@ -429,6 +487,7 @@ addEventListener("neko", e => stage?.neko.tell(e.detail)); // 点了赞、留了
 function route() { // 前进、后退、手改地址
   if (slip) { folded(); return; }
   if (board) { unpinned(); return; }
+  if (indoor && !indoor.roam) quitted();
   if (!/^\/(index\.html)?$/.test(location.pathname)) { open(location.pathname + location.search, false); return; }
   if (typeof history.state?.page === "string") { open(history.state.page, false); return; }
   if (game && !reading) { game.fold(); history.replaceState(history.state, "", address()); return; }   // 停电的时候：后退只会收起展开的纸，哪儿也不去
@@ -450,9 +509,10 @@ addEventListener("keydown", e => {
   if (root.classList.contains("listing")) { if (e.key === "Escape") list(false); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!game || game.powered) stage?.toys?.key(e.code);
+  if (game && indoor && e.key === "Escape") { quit(); return; }
   if (game && !reading) {
-    if (game.key(e)) { e.preventDefault(); return; }
-    if (!TURN[e.key.toLowerCase()] && !/^[-_=+m]$/i.test(e.key)) return; // 转头和音量照旧，别的键（F5、Tab）留给浏览器
+    if (game.key?.(e)) { e.preventDefault(); return; }
+    if ((game.still || !TURN[e.key.toLowerCase()]) && !/^[-_=+m]$/i.test(e.key)) return; // 转头和音量照旧，别的键（F5、Tab）留给浏览器
   }
   if (shown) {
     if (e.key === "Escape") { if (stage.zoomed) stage.unzoom(); else hide(); }
@@ -475,6 +535,7 @@ addEventListener("keydown", e => {
     else if (["ArrowUp", "ArrowDown"].includes(e.key) || (e.key === " " && !document.activeElement?.closest("button"))) flip();
     return;
   }
+  if (indoor?.roam && indoor.run.key?.(e)) { e.preventDefault(); return; }
   const t = TURN[e.key.toLowerCase()];
   if (t && stage) { stage.look[t[0]] = t[1]; return; }
   if (player.adjustable && /^[-_=+]$/.test(e.key)) { player.volume += /[-_]/.test(e.key) ? -.05 : .05; return; }
@@ -484,7 +545,7 @@ addEventListener("keydown", e => {
     const back = /Left|Up/.test(e.key), n = /Left|Right/.test(e.key) ? chosen + (back ? -1 : 1) : projects.findIndex(p => p.group === projects[chosen].group + (back ? -1 : 1));
     if (projects[n]) { sound.click(); choose(n); return; }
   }
-  if (e.key === "Escape") home();
+  if (e.key === "Escape") { if (indoor) quit(); else home(); }
   else if (["ArrowRight", "ArrowDown"].includes(e.key)) tune(now + 1);
   else if (["ArrowLeft", "ArrowUp"].includes(e.key)) tune(now - 1);
   else if (/^\d$/.test(e.key) && channels[+e.key]) tune(+e.key);
@@ -513,7 +574,7 @@ $("list").addEventListener("click", e => {
   const to = a.getAttribute("href"), n = projects.findIndex(p => p.url === to), i = n >= 0 ? PROJECTS : GALLERY;
   if (n >= 0) choose(n);
   if (i !== now) tune(i, true);
-  if (stage && i === GALLERY) show(0); else open(to); // 图库在房间里看就好
+  if (stage && i === GALLERY) show(0); else if (projects[n]?.play) play(n); else open(to); // 图库在房间里看就好
 });
 $("sound").addEventListener("click", () => {
   sound.toggle();
@@ -528,9 +589,10 @@ function wire(canvas) {
   const NOTCH = 46;                     // 拧旋钮时每拖这么多像素换一个台
   let hold = null, pinch = null, settle;
   const fingers = new Map();
-  const pick = (x, y) => (game && !reading ? game.pick(x, y) : stage.pick(x, y));
+  const pick = (x, y) => (game?.pick && !reading ? game.pick(x, y) : stage.pick(x, y));
   const act = hit => {
-    if (game) { game.tap(hit); return; }
+    if (game) { game.tap?.(hit); return; }
+    if (indoor?.run.tap?.(hit)) return;
     if (!hit) return;
     if (hit.name === "screen") {
       if (channels[now].screen === "home") { if (hit.channel >= 0) tune(hit.channel); }
@@ -555,7 +617,7 @@ function wire(canvas) {
   };
   let from = null; // 鼠标在她头上来回蹭，不用按着
   const point = e => {
-    const hit = pick(e.clientX, e.clientY), can = game && !reading ? game.hover(hit) : stage.hover(hit);
+    const hit = pick(e.clientX, e.clientY), can = game && !reading ? game.hover?.(hit) : free() && indoor?.run.hover?.(hit) || stage.hover(hit);
     if (hit?.part === "head" && from) stage.neko.stroke(Math.hypot(e.clientX - from[0], e.clientY - from[1]) * .6);
     from = hit?.part === "head" ? [e.clientX, e.clientY] : null;
     canvas.style.cursor = reading ? (hit ? "grab" : "default") : can ? "pointer" : "";
@@ -578,7 +640,7 @@ function wire(canvas) {
   const scene = () => (reading ? "book" : shown ? "show" : "room"); // 拖到一半打开了图库或书，这一下拖动就作废
   const spread = () => { const [[a, b], [c, d]] = [...fingers.values()]; return { d: Math.max(20, Math.hypot(a - c, b - d)), x: (a + c) / 2, y: (b + d) / 2 }; };
   addEventListener("pointermove", e => {
-    if (e.pointerType !== "touch") stage.look.mouse(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+    if (e.pointerType !== "touch" && !game?.still) stage.look.mouse(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
     if (pinch) {
       const p = spread();
@@ -587,14 +649,15 @@ function wire(canvas) {
       pinch = p;
       return;
     }
+    if (hold?.mode === "game") { if (e.pointerId === hold.id) game?.move?.(e.clientX, e.clientY); return; }
     if (hold?.bar && e.pointerId === hold.id) { slide(hold.bar, stage.pick(e.clientX, e.clientY)); return; }
     if (hold && e.pointerId === hold.id) {
       if (hold.scene !== scene()) return;
       const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
-      if (!hold.moved && Math.hypot(dx, dy) > (game?.close ? 12 : 5)) {   // 凑近按键的时候，手滑一点不算拖
+      if (!hold.moved && Math.hypot(dx, dy) > (game?.close || game?.still ? 12 : 5)) {   // 凑近按键的时候，手滑一点不算拖
         hold.moved = true;
         if (hold.songs && Math.abs(dy) > Math.abs(dx)) hold.mode = "songs"; // 按住歌单上下拖是翻歌单，左右拖还是换台、转身
-        if (hold.mode === "look") { stage.look.hold(); game?.drag(); }
+        if (hold.mode === "look") { stage.look.hold(); game?.drag?.(); }
         stage.hover(null);
         canvas.style.cursor = "grabbing";
       }
@@ -635,8 +698,15 @@ function wire(canvas) {
     if (e.target === canvas) point(e); else { canvas.style.cursor = ""; stage.hover(null); }
   });
   canvas.addEventListener("pointerdown", e => {
+    if (hold?.mode === "game") return;  // 按着的这一下归游戏，别的手指先不理
+    if (!e.button && !fingers.size && game?.press?.(pick(e.clientX, e.clientY), e.clientX, e.clientY)) {
+      hold = { id: e.pointerId, mode: "game" };
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    }
     if (e.pointerType === "touch") {
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (fingers.size === 2 && game?.still) { hold = null; return; }
       if (fingers.size === 2) { // 第二根手指放下来：改成双指缩放
         if (reading) stage.shelf.release(); else if (!shown) stage.look.hold();
         if (hold?.songs) stage.monitor.drop();
@@ -649,7 +719,7 @@ function wire(canvas) {
     }
     if (e.button || hold) return;
     const hit = pick(e.clientX, e.clientY), touch = e.pointerType === "touch";
-    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), scene: scene(), mode: reading ? "book" : shown ? "show" : game ? "look" : hit?.name === "dial" ? "dial" : hit?.part === "head" ? "pet" : touch && hit?.name === "screen" ? "swipe" : "look" };
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), scene: scene(), mode: reading ? "book" : shown ? "show" : game?.still ? "still" : game ? "look" : hit?.name === "dial" ? "dial" : hit?.part === "head" ? "pet" : touch && hit?.name === "screen" ? "swipe" : "look" };
     canvas.setPointerCapture(e.pointerId);
     hold.bar = bar(hit);
     if (hold.bar) slide(hold.bar, hit);
@@ -662,6 +732,7 @@ function wire(canvas) {
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold, dx = e.clientX - h.x, dy = e.clientY - h.y;
     hold = null;
+    if (h.mode === "game") { game?.lift?.(e.clientX, e.clientY); return; }
     if (h.songs) stage.monitor.drop(h.mode === "songs" && performance.now() - h.at < 90 ? h.speed : 0);
     if (h.bar) { if (h.bar === "seek") { if (click) player.seek(player.scrub ?? 0); player.scrub = undefined; } return; }
     stage.twist = 0;
@@ -682,6 +753,7 @@ function wire(canvas) {
   let wheeled = -999, rolling = false;  // 滚轮上次什么时候转的，这一下滚的是不是歌单。一口气滚下来中途指到了别处，也接着滚原来的
   canvas.addEventListener("wheel", e => {
     e.preventDefault();                 // 触控板捏合时别把整个网页放大
+    if (game?.wheel?.(e) || game?.still) return;
     if (game?.close && !reading) { if (Math.abs(e.deltaY) * (e.deltaMode ? 33 : 1) > 24) game.away(); return; }
     const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1;
     if (e.timeStamp - wheeled > 250) rolling = Math.abs(e.deltaY) >= Math.abs(e.deltaX) && songs(stage.pick(e.clientX, e.clientY));
@@ -710,14 +782,14 @@ const deeds = {
   },
   /** 门锁连着按了五下：锁马上变红，代码和图取来了就停电。get 去取 blackout.js；go 是 false 时只先取，不停电 */
   async blackout(get, go) {
-    if (!free() || !stage.shelf) return;
+    if (!free() || indoor || !stage.shelf) return;
     const load = get();
     if (!go) { load.then(m => m.prepare()).catch(() => {}); return; }
     const { lock } = stage.toys;
     lock.alarm = true; lock.draw();
     try {
       const slow = new Promise((_, no) => setTimeout(no, 4e4, new Error("等了四十秒还没取完"))), { Blackout } = await Promise.race([load.then(m => m.prepare().then(() => m)), slow]); // 图没取完之前，屋里照常
-      if (!free()) return;
+      if (!free() || indoor) return;
       game = new Blackout({ stage, sound, player, ask: { read: i => read(i), reading: () => reading, shut: () => shut(), photo: deeds.photo, paper(on) { if (!on) { if (history.state?.paper) history.back(); } else if (!history.state?.paper) history.pushState({ paper: 1 }, "", location.href); }, over() { game = null; paint(); zone(stage.zone); } } });
       if (import.meta.env.DEV) window.__game = game;
       lock.alarm = false;                 // 往后锁上画什么归它管
@@ -770,6 +842,7 @@ function flat() {
     const k = e.srcset ? "srcset" : "src";
     e[k] = e[k].replace("poster-", "flat-");
   }
+  picked(chosen);
   paint();
 }
 
@@ -843,7 +916,8 @@ addEventListener("hashchange", route);
       setTimeout(() => {
         stage.started = true;
         stage.loadRest();
-        stage.loadToys(sound, deeds).then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
+        toysIn(stage.loadToys(sound, deeds));
+        toys.then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
         guests();
         const { pic, book } = where();
         if (pic >= 0) show(pic, false);
