@@ -27,6 +27,8 @@ function where() {
 let stage, now = where().channel, chosen = Math.max(0, where().project); // chosen：项目频道里选中了第几个
 let game = null; // 正在停电（blackout.js），或者在屋里玩小游戏（下面的 play）：画面、点击和键盘先归它
 let indoor = null; // 正在玩的是哪个屋里的小游戏：{ n 第几个项目, run 游戏本身, roam 屋里照常能逛, over 正在退出 }
+let redo = null; // 点了屋里的小游戏，可这一页是旧的，刷新以后接着开它
+try { redo = sessionStorage.getItem("play"); sessionStorage.removeItem("play"); } catch { /* 不让存就算了 */ }
 let held = null; // 在网页里按过刷新再回来的，或者停电玩到一半刷新的，接着放刚才那首
 try { const last = JSON.parse(sessionStorage.getItem("music")), from = !last.dark && new URL(document.referrer); if (last.dark || from.origin === location.origin && from.pathname !== "/") held = last; } catch { /* 直接进来的 */ }
 const again = held ? player.songs.findIndex(s => s.id === held.id) : -1;
@@ -48,6 +50,7 @@ function paint() {
   go.target = p?.out ? "_blank" : "";
   go.rel = p?.out ? "noopener" : "";
   go.classList.toggle("out", !!p?.out);
+  go.classList.toggle("wait", !!p && chosen === opening);
   if (p) go.ariaLabel = `打开 ${p.title}${p.out ? "，新标签页" : ""}`; else go.removeAttribute("aria-label");
   if (now === MUSIC) { go.textContent = player.playing ? "暂停" : "播放"; go.href = "#music"; }
   else if (p) { go.textContent = "打开"; go.href = p.url; }
@@ -100,7 +103,7 @@ function picked(n) {
   settled = setTimeout(() => { // 鼠标一路划过去的不算，停住了才记进地址栏
     if (now !== PROJECTS || page || shown || reading || game) return;
     history.replaceState(history.state, "", address());
-    if (!projects[n].out && !projects[n].play) warm(projects[n].url);
+    if (projects[n].play) code(n).catch(() => {}); else if (!projects[n].out) warm(projects[n].url); // 在屋里玩的，代码也先取来，点开时不用等
   }, 300);
 }
 const choose = n => { if (stage) stage.monitor.choose(n); else picked(n); };
@@ -370,7 +373,7 @@ $("read-next").addEventListener("click", () => turn(1));
 $("read-flip").addEventListener("click", flip);
 $("read-close").addEventListener("click", () => shut());
 
-// ---- 在屋里玩的小游戏：projects.json 里写了 play 的，代码在 src/games/，点了“打开”才下。每个文件默认导出一个类：
+// ---- 在屋里玩的小游戏：projects.json 里写了 play 的，代码在 src/games/，选中了才下。每个文件默认导出一个类：
 // start() 开始，stop() 把屋里恢复原样。下面这些用得上哪个写哪个：
 //   pick(x, y) 点到了什么，不写就用屋里原来的；hover(hit) 返回能不能点；tap(hit) 点了一下；drag() 开始拖着转身；key(e) 返回 true 就不往下传，比 WASD 转头先问
 //   press(hit, x, y) 刚按下，返回 true 这一下就归游戏：不转身、不缩放、也没有 tap，接着是 move(x, y) 和 lift(x, y)
@@ -378,14 +381,20 @@ $("read-close").addEventListener("click", () => shut());
 //   still = true 镜头不动：拖动、滚轮、双指、WASD、鼠标都不转头
 //   static roam = true 屋里照常能逛，网页的按钮也都在：tap、hover、key 返回 true 才归游戏，别的不管
 // 按 Esc、点“回到房间”、后退都是退出，自己要退就叫 quit()
-let toysIn, opening = false;
+let toysIn, opening = -1; // opening：点了“打开”、东西还没到的是第几个，这时按钮一明一暗
 const toys = new Promise(ok => { toysIn = ok; }); // 摆设加载好了
-async function play(n) {
-  if (opening || indoor?.n === n || !stage || !free()) return;
-  opening = true;
-  const Game = await toys.then(() => stage.toys.game(projects[n].play)).then(m => m.default, e => console.warn(e)), roam = !!Game?.roam;
-  opening = false;
-  if (!Game || !free() || now !== PROJECTS || chosen !== n) return; // 等的时候去看别的了
+const code = n => toys.then(() => stage.toys.game(projects[n].play)).then(m => m.default);
+/** again：刚为它刷新过一次 */
+async function play(n, again) {
+  if (opening === n || indoor?.n === n || !free()) return;
+  opening = n;
+  paint();
+  const Game = await code(n).catch(e => console.warn(e)), roam = !!Game?.roam;
+  if (opening !== n) return; // 等的时候又点了别的
+  opening = -1;
+  paint();
+  if (!free() || now !== PROJECTS || chosen !== n) return; // 等的时候去看别的了
+  if (!Game) { missed(projects[n].play, again); return; }
   quit();                                // 开着一个能逛的，又点了别的
   let run;
   try {
@@ -407,6 +416,14 @@ async function play(n) {
     }
     await run.start();
   } catch (e) { console.warn(e); if (run && indoor?.run === run) quit(); }
+}
+/** 代码取不到。多半是网页开着的时候网站更新过，旧文件没了：刷新一次，进屋以后接着开。不是的话按钮晃一下，再点会重新取 */
+async function missed(id, again) {
+  const live = window.build && !again ? await fetch("/build.txt?" + Date.now(), { cache: "no-store" }).then(r => (r.ok ? r.text() : ""), () => "") : "";
+  if (!live || live === window.build) { sound.buzz(); $("go").animate([0, -7, 7, -4, 4, 0].map(x => ({ transform: `translateX(${x}px)` })), 320); return; }
+  try { sessionStorage.setItem("play", id); } catch { /* 不让存，就得自己再点一次 */ }
+  history.replaceState(history.state, "", address()); // 刚选中就点的，这时还没记进地址栏，刷新完会选错
+  location.reload();
 }
 /** 窗外的猫（games/cats.js）：没点开“雨夜来客”的时候也会来 */
 const cats = (what, arg) => stage.toys.game("cats").then(m => m[what](arg));
@@ -920,6 +937,7 @@ addEventListener("hashchange", route);
         stage.started = true;
         stage.loadRest();
         toysIn(stage.loadToys(sound, deeds));
+        if (now === PROJECTS && projects[chosen].play) { if (redo === projects[chosen].play) play(chosen, true); else code(chosen).catch(() => {}); } // 刚为它刷新过的接着开；从链接直接进来的，代码先取来
         toys.then(() => localStorage.getItem("cats") && cats("wake", { stage, sound, player })).catch(e => console.warn(e)); // 窗台上放过东西的，看看猫来了没有
         toys.then(slips).catch(e => console.warn(e)); // 今天的签先备好。等点了礼物盒再取的话，网慢时彩纸喷完了卡还没来
         guests();

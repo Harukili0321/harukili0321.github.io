@@ -171,16 +171,16 @@ void main() { vUv = uv; vec2 t = (uBox.xy + uv * uBox.zw - uCam.xy) / (uCam.z - 
   }
 }
 
-let sill = null;
-/** 把窗外这一块叫起来。只有一份，叫几次都是它 */
-export async function wake(room) {
-  if (sill) return sill;
+let sill = null, waking = null;
+async function rouse(room) {
   const s = new Sill(room);
   await room.stage.compile(s.mesh);
-  if (!sill) { sill = s; room.stage.city.pass.scene.add(s.mesh); }
-  if (import.meta.env.DEV) window.__sill = sill;
-  return sill;
+  room.stage.city.pass.scene.add(s.mesh);
+  if (import.meta.env.DEV) window.__sill = s;
+  return sill = s;
 }
+/** 把窗外这一块叫起来。只有一份：刚进屋会叫，点开游戏也会叫，两边撞在一起也只做一个，不然关网页的时候，多出来的那份会拿旧存档盖掉新的 */
+export const wake = room => waking ??= rouse(room).catch(e => { waking = null; throw e; });
 /** 点了窗外的猫 */
 export const tap = () => sill?.snap();
 
