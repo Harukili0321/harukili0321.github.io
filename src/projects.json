@@ -68,6 +68,13 @@
         "play": "orange",
         "clip": "clips/orange",
         "holo": "clips/orange-holo"
+      },
+      {
+        "id": "rain",
+        "title": "雨滴赛跑",
+        "play": "rain",
+        "clip": "clips/rain",
+        "holo": "clips/rain-holo"
       }
     ]
   },
