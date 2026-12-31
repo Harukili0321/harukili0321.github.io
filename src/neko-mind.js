@@ -15,7 +15,7 @@ const REACT = {
   // 碰她
   tail: { face: "wow", secs: .9, now: true, then: ["pout", "shy"], move: "startle", puff: 1, fx: "bang", pose: "cover", stay: 3.2, say: 1, gap: 0, rank: 4 },
   ear: { face: ["blush", "shy"], move: "shiver", say: 1, gap: 0, rank: 4 },
-  nose: { face: "peep", secs: .75, now: true, then: ["shy", "happy", "pout"], say: .9, gap: 0, rank: 4 },
+  nose: { face: "peep", secs: .75, now: true, then: ["shy", "happy", "pout"], say: .9, line: "near", gap: 0, rank: 4 },
   // 脸颊：键是看的人的左右，她自己说的左右正好反过来
   cheekl: { face: "pokel", secs: 1.3, now: true, then: ["pout", "happy", "shy"], move: "leanr", say: .85, line: "cheekr", gap: 0, rank: 4 },
   cheekr: { face: "poker", secs: 1.3, now: true, then: ["pout", "happy", "shy"], move: "leanl", say: .85, line: "cheekl", gap: 0, rank: 4 },

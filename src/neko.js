@@ -522,7 +522,6 @@ export class Neko {
   poke() {
     this.hop = this.ears = 1;
     if (this.a.doll && FLICK[this.hit]) this.a.doll.flick(this.hit, FLICK[this.hit]());
-    if (this.part === "nose") this.hands.boop = .75;
     this.mind.poke(this.part);
   }
 
@@ -615,7 +614,7 @@ export class Neko {
       if (l) u.uLp.value[i].set(...l.p, l.r);
     }
     this.pose(t, dt, env);
-    if (this.a.face) { const { size, box } = s.face, k = size[1] / box[3] * (s.look ?? 0); this.face.paint(env.renderer, this.gx * k, -this.gy * k * .6, this.hands.cross * k); }
+    if (this.a.face) { const { size, box } = s.face, k = size[1] / box[3] * (s.look ?? 0); this.face.paint(env.renderer, this.gx * k, -this.gy * k * .6); }
     if (this.a.doll) this.stack(env);
     this.pops.update(dt, s.head, (v, x, y) => this.put(v, (x - this.mid) * s.h, (s.foot - y) * s.h, .1 * s.h), env.dim * show);
   }

@@ -20,7 +20,6 @@ export class Touch {
     this.far = 9; this.over = false;             // 离鼻子多远（头的半高是 1）；在不在她身上
     this.ears = [new Spring(17, .40), new Spring(17, .40)];      // 左右耳朵各往外压多少弧度
     this.press = new Spring(9, .8); this.side = new Spring(8, .75);      // 摸头：头发被压下去多少，头往哪边靠
-    this.cross = 0; this.boop = 0;               // 两只眼睛往中间凑多少；鼻子刚被点过
     this.rang = 0; this.fuss = {};               // 挂坠刚响过；哪儿被拨烦了
     this.prey = 0; this.turns = 0; this.rest = 0;      // 逗猫：多来劲、手来回拐了几次、还要歇多久
     this.dir = null;                             // 上一回划得快的时候往哪边
@@ -101,11 +100,6 @@ export class Touch {
     o.nod += this.press.step(petted ? .0034 : 0, dt);
     const lean = this.side.step(petted ? clamp((x - c[0]) / r[0], -1, 1) : 0, dt);
     o.tilt += lean * .030; o.turn += lean * .0030;
-
-    // 手指到了鼻子跟前，两只眼睛往中间凑
-    this.boop = Math.max(0, this.boop - dt);
-    const close = f && (this.finger || n.idle < 2.5) && !s.asleep ? 1 - smoothstep(this.far, .10, .85) : 0;
-    this.cross += (Math.max(close * 1.2, this.boop > 0 ? 1.9 : 0) - this.cross) * (1 - Math.exp(-dt * 13));
 
     const go = { x: 0, dip: 0, big: 0, tilt: 0 }, b = this.body;
     this.tease(t, dt, env, speed, still, go);
@@ -196,7 +190,7 @@ export class Touch {
   }
 
   /** 换了地方：都忘掉 */
-  reset() { this.away(); this.turns = this.tries = this.boop = this.cross = 0; this.fuss = {}; this.last = null; }
+  reset() { this.away(); this.turns = this.tries = 0; this.fuss = {}; this.last = null; }
 }
 
 /** 点一下头发、挂坠、尾巴：往哪边弹、多用力 */

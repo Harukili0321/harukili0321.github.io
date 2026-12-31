@@ -167,14 +167,14 @@ export class Face {
     return lid === "wink" ? [one("happy"), one("open")] : lid === "one" ? [one("shut"), one("open")] : lid === "oner" ? [one("open"), one("shut")] : [one(lid), one(lid)];
   }
 
-  /** 拼出这一刻的脸。gx、gy 是眼珠往哪儿挪（零件图的像素），cross 是两只眼珠各往中间凑多少。和上次一样就不重画 */
-  paint(renderer, gx, gy, cross = 0) {
+  /** 拼出这一刻的脸。gx、gy 是眼珠往哪儿挪（零件图的像素）。和上次一样就不重画 */
+  paint(renderer, gx, gy) {
     const d = this.data;
     if (!d) return;
     const { f } = this, [ll, lr] = this.lids(), { lip } = this, q = v => Math.round(v * 20) / 20, up = q(this.up * d.k), sad = q(this.sad), red = q(this.red), tear = q(this.tear), whisk = q(this.whisk);
-    gx = q(gx); gy = q(gy); cross = q(cross);
+    gx = q(gx); gy = q(gy);
     const wide = this.f.eye === "norm" && this.has("iris.wide.l") ? Math.round(Math.min(1, this.dark) * 12) / 12 : 0;
-    const open = [ll, lr].some(k => k !== "shut" && k !== "happy"), eye = this.has(`iris.${f.eye}.l`) ? f.eye : "norm", key = [eye, ll, lr, lip, open ? gx : 0, open ? gy : 0, up, sad, red, tear, whisk, open ? cross : 0, open ? wide : 0].join();
+    const open = [ll, lr].some(k => k !== "shut" && k !== "happy"), eye = this.has(`iris.${f.eye}.l`) ? f.eye : "norm", key = [eye, ll, lr, lip, open ? gx : 0, open ? gy : 0, up, sad, red, tear, whisk, open ? wide : 0].join();
     if (key === this.key) return;
     this.key = key;
     this.n = 0;
@@ -182,7 +182,7 @@ export class Face {
     if (d.whole) this.add("nose");                                                                   // 底上什么也没有的脸：五官每次都全画
     else if (moved) { this.add("bare.l"); this.add("bare.r"); }
     for (const [s, lid] of [["l", ll], ["r", lr]]) {
-      const k = s === "l" ? cross : -cross, in_ = { dx: gx + k * vy, dy: gy - k * vx + Math.abs(k) * .35 }, iris = hole => { this.add(`iris.${eye}.${s}`, { ...in_, hole }); if (wide) this.add(`iris.wide.${s}`, { ...in_, hole, a: wide }); };      // 瞳孔放大：大瞳孔那张慢慢盖上来
+      const iris = hole => { this.add(`iris.${eye}.${s}`, { dx: gx, dy: gy, hole }); if (wide) this.add(`iris.wide.${s}`, { dx: gx, dy: gy, hole, a: wide }); };      // 瞳孔放大：大瞳孔那张慢慢盖上来
       if (this.has(`white.${lid}.${s}`)) { this.add(`white.${lid}.${s}`); iris(`hole.${lid}.${s}`); this.add(`${lid}.${s}`); continue; }      // 眼白、眼珠、睫毛三层：睫毛压在眼珠上面
       if (lid !== d.eye) this.add(`${lid}.${s}`);                                                  // 原画里就是这样的不用盖
       if (lid === "open") iris(`hole.${s}`);
