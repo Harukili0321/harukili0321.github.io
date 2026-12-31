@@ -54,6 +54,13 @@
         "play": "spot",
         "clip": "clips/spot",
         "holo": "clips/spot-holo"
+      },
+      {
+        "id": "ramen",
+        "title": "泡面三分钟",
+        "play": "ramen",
+        "clip": "clips/ramen",
+        "holo": "clips/ramen-holo"
       }
     ]
   },

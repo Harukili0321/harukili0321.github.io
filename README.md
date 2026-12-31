@@ -61,6 +61,7 @@
 - “插书”（`src/games/shelve.js`）的题目就是 `src/books.json` 里的书：`year` 写成数字的才考，加了引号的不考；年份说法不一的列在文件开头的 `SKIP` 里，也不考。
 - “哪里变了”（`src/games/spot.js`）能变的东西都在 `all` 里，一样一条：第几档才出来、点到什么算对、怎么变过去和变回来。第几轮换档、几颗心在文件开头。平时会自己变的东西（灯的颜色、主页的轮播、猫娘站的位置），玩的时候要先定住，不然会冤枉人。
 - “合成大肥鱼”是一个网页，`public/works/fatfish/index.html`：十级各多大写在脚本开头的 `R`，每级的样子在 `ICON`、`BASE`、`RIM`，手里会来前几级在 `pick`。头像和背景是 `python tools/fatfish.py` 从图库抠好的图和窗外夜景里裁出来另存的。改了字跑一次 `python tools/font.py`，它自己有一份小字体，不占首屏。
+- “泡面三分钟”（`src/games/ramen.js`）有几档、各多少秒，写在开头的 `CUPS`；泡到几成算还硬着、几成算坨了，在 `src/games/ramen/bowl.js` 的 `feel`。盖子、面和溢出来的汤都是现画的，没有图片。
 
 ## 放歌
 
