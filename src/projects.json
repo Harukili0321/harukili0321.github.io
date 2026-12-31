@@ -75,6 +75,13 @@
         "play": "rain",
         "clip": "clips/rain",
         "holo": "clips/rain-holo"
+      },
+      {
+        "id": "keys",
+        "title": "敲键盘",
+        "play": "keys",
+        "clip": "clips/keys",
+        "holo": "spectrum"
       }
     ]
   },

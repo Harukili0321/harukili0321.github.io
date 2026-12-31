@@ -64,6 +64,7 @@
 - “泡面三分钟”（`src/games/ramen.js`）有几档、各多少秒，写在开头的 `CUPS`；泡到几成算还硬着、几成算坨了，在 `src/games/ramen/bowl.js` 的 `feel`。盖子、面和溢出来的汤都是现画的，没有图片。
 - “叠橘子”（`src/games/orange.js`）的手感都在文件开头：橘子多大、每五个缩多少在 `SIZE`、`SHRINK`，摆多宽、多快在 `SWING`、`pace`，偏多少会滑下去在 `HOLD`，歪多少全倒在 `LEAN`、`FALL`；耳朵多久抖一次、预兆多长在 `twitch`。橘子是现场画的，没有图片。
 - “雨滴赛跑”（`src/games/rain.js`）里雨滴滑多快、吃多少水、怎么并成一滴，都在 `src/games/rain/sim.js`。改完跑一次 `node tools/rain-odds.mjs`：它跑一千场，不擦玻璃的时候五滴的赢面都该在 15% 到 25%。
+- “敲键盘”（`src/games/keys.js`）只读排好的谱面：和歌同名，`public/music/<歌>.json`。现在只有 Sakura Tears 的轻松一档，重新排运行 `node tools/chart.mjs sakura-tears`，要用到 ffmpeg；后面加 `--click 试听.wav`，会另外合一份落点带“嗒”声的歌，用耳朵核对。中途忽快忽慢的歌排不了，会说明原因，不写文件。多密写在 `tools/chart.mjs` 的 `LEVELS`，差多少算“准”、几秒落到底写在 `keys.js` 开头。成绩和“对拍”量出来的延迟都只记在浏览器里。
 
 ## 放歌
 
