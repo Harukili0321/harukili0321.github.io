@@ -6,8 +6,8 @@
 #cats .row .go { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; }
 #cats .row canvas { width: 38px; height: 38px; }
 #cats:not(.on) :is(.row, .book, .wish, .view .go) { pointer-events: none; }
-#cats .this { animation: this 1.1s ease-in-out infinite; }
-@keyframes this { 50% { background: var(--pink); color: var(--ink); translate: 0 -6px; } }
+#cats .row .this { background: var(--pink); color: var(--ink); animation: this 1.1s ease-in-out infinite; }   /* 和“拍照”一个颜色：粉的就是现在该点的 */
+@keyframes this { 50% { background: var(--pale); translate: 0 -7px; } }
 
 /* 猫头上冒出来的：它想要什么 */
 #cats .wish { position: fixed; left: 0; top: 0; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 50%; background: var(--pale); cursor: pointer; opacity: 0; visibility: hidden; transform: translate(-50%, -100%); transition: opacity .16s, scale .26s cubic-bezier(.3, 1.6, .5, 1), visibility 0s .2s; scale: .5; transform-origin: 50% 100%; margin-top: -22px; }
@@ -48,6 +48,8 @@
   #cats .row canvas { width: 40px; height: 40px; }
   #cats-album { grid-template-columns: repeat(2, minmax(0, 260px)); }
 }
+@media (max-aspect-ratio: 1/1) and (min-width: 561px) { #cats h2 { left: calc(var(--edge) + 160px + env(safe-area-inset-left)); } }   /* 平板竖过来，返回按钮带着字，要宽一截 */
+@media (max-width: 340px) { #cats .book { padding: 0 14px; gap: 7px; } #cats h2 { font-size: 28px; } }
 @media (max-height: 520px) and (min-aspect-ratio: 1/1) {
   #cats h2 { font-size: 26px; }
   #cats .row { width: 460px; }
@@ -60,5 +62,5 @@
   #cats-album { padding: 64px var(--edge) 16px; grid-template-columns: repeat(4, minmax(0, 190px)); }
   #cats figcaption { font-size: 21px; line-height: 40px; }
 }
-@media (prefers-reduced-motion: reduce) { #cats .this { animation: none; background: var(--pink); color: var(--ink); } }
+@media (prefers-reduced-motion: reduce) { #cats .row .this { animation: none; } }
 @media (hover: none) { #cats .row .go:not(.quiet, .this):hover { background: var(--lilac); } #cats .row .go.quiet:not(.this):hover { background: var(--panel); } }   /* 触屏点完，悬停的粉色会留着，和正在晃的那个分不清 */

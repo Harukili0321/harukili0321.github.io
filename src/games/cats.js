@@ -253,13 +253,36 @@ export default class Cats {
     requestAnimationFrame(() => this.ui.classList.add("on"));
   }
 
-  /** 镜头凑到窗边。横着看留住半边窗，竖着看搁板正好占满屏宽 */
+  /** 镜头凑到窗边。横着看留住半边窗；竖着看搁板占满屏宽，正好落在按钮上面，留出快门的位置 */
   near() {
-    const { stage } = this, a = innerWidth / innerHeight, far = 1.4 - AT[2];
+    const { stage } = this, a = innerWidth / innerHeight, row = this.ui.querySelector(".row").getBoundingClientRect().top;
     stage.wantFocus = 0;
     stage.most = 5;
-    const h = a >= 1 ? Math.min(.97, 2.1 / a) : stage.base.h, tall = Math.max(.80, .56 / a);   // 画面里要装下多高的一块，米
-    stage.lean([AT[0] - .02, AT[1] + (a >= 1 ? .21 : .17), AT[2]], h * far / tall);
+    this.aim([AT[0] - .02, AT[1], AT[2]], a >= 1 ? -.525 : 1 - (row - 60) / innerHeight * 2, Math.max(.80, .56 / a));
+  }
+  /** 转过去，让屋里的一点落在画面正中这一列、上下 v 处（-1 到 1），画面里装下 tall 米高。
+   *  抬头以后画幅和镜头的位置都会跟着变，所以先悄悄摆过去量几遍，再还原、慢慢转；不然同一块屏幕，每次对出来的高低都不一样 */
+  aim([x, y, z], v, tall) {
+    const { stage } = this, { look, onzone } = stage, pose = {}, me = {}, d = new THREE.Vector3();
+    for (const k of ["yaw", "pitch", "fx", "fy", "peek"]) pose[k] = look[k];
+    for (const k of ["focus", "sx", "sy", "panX", "panY", "zone"]) me[k] = stage[k];
+    Object.assign(look, { fx: 0, fy: 0, peek: 0 });
+    Object.assign(stage, { focus: 0, sx: 0, sy: 0, panX: 0, panY: 0, onzone: null });
+    let zoom = 1;
+    for (let i = 0; i < 16; i++) {
+      stage.frame();
+      d.set(x, y, z).sub(stage.camera.position);
+      zoom = stage.base.h * d.length() / tall;
+      look.yaw = Math.atan2(d.x, -d.z);
+      look.pitch += (Math.atan2(d.y, Math.hypot(d.x, d.z)) - Math.atan(stage.base.cy + stage.base.h / zoom / 2 * v) - look.pitch) * .6;
+    }
+    const { yaw, pitch } = look;
+    Object.assign(look, pose);
+    Object.assign(stage, me, { onzone });
+    stage.frame();
+    look.face(yaw, pitch);
+    stage.pin = [0, 0];
+    stage.wantZoom = zoom;
   }
 
   /** 屋里的一点在屏幕上的哪儿 */
