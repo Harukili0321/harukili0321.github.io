@@ -61,6 +61,13 @@
         "play": "ramen",
         "clip": "clips/ramen",
         "holo": "clips/ramen-holo"
+      },
+      {
+        "id": "orange",
+        "title": "叠橘子",
+        "play": "orange",
+        "clip": "clips/orange",
+        "holo": "clips/orange-holo"
       }
     ]
   },

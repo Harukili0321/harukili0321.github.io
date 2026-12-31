@@ -1,0 +1,12 @@
+/* 叠橘子（orange.js）：右上角几个了，倒了以后下面冒出“再来” */
+#orange { position: fixed; inset: 0; z-index: 3; pointer-events: none; font-family: var(--display); user-select: none; -webkit-user-select: none; }
+#orange .n { position: absolute; top: calc(var(--edge) + env(safe-area-inset-top)); right: calc(var(--edge) + env(safe-area-inset-right)); display: flex; align-items: center; gap: 12px; font-size: 64px; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 2px 16px rgb(5 5 14 / .8); }
+#orange img { width: 52px; height: 52px; }
+#orange b { font-weight: 400; min-width: 1ch; text-align: right; transform-origin: 60% 60%; }
+#orange .end { position: absolute; left: 50%; bottom: calc(var(--edge) + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 16px; opacity: 0; visibility: hidden; transform: translateY(12px); transition: opacity .25s, transform .25s, visibility .25s; }
+#orange.over .end { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
+#orange .best { font-size: 34px; line-height: 1; text-shadow: 0 0 5px rgb(5 5 14 / .95), 0 2px 16px rgb(5 5 14 / .95); font-variant-numeric: tabular-nums; }
+#orange.new .best { color: #ffe07a; }
+#orange .go { flex: none; min-width: 190px; }
+@media (max-width: 700px) { #orange .n { font-size: 52px; gap: 9px; } #orange img { width: 44px; height: 44px; } }
+@media (max-height: 520px) { #orange .n { font-size: 40px; } #orange img { width: 34px; height: 34px; } #orange .end { flex-direction: row; gap: 22px; } #orange .best { font-size: 26px; } }
