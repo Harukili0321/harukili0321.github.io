@@ -128,6 +128,8 @@ export default class Orange {
     stage.city.nextFlash = Infinity;                 // 什么时候打雷也归这里管
     neko.mute = true;
     neko.mind.update = neko.mind.tell = () => {};    // 睡着还是醒了由这里定：鼠标动一下、打一声雷，平时都会把她吵醒
+    neko.hands.away(); neko.hands.update = () => ({});      // 手凑过来躲一躲、没事自己抖一只、扑鼠标，这些也先停下：耳朵一动就会被当成预兆
+    for (const e of neko.hands.ears) e.x = e.v = 0;
     neko.seen = () => true;                          // 镜头抬上去看不见她了，也接着画：小窗里要用
     this.build();
     this.again();
@@ -176,7 +178,7 @@ export default class Orange {
     if (!b) return;                                  // 还没开始就走了
     stage.scene.remove(this.mesh, this.pane);
     for (const o of [this.geo, this.tex, this.mesh.material, this.pane.geometry, this.pane.material]) o.dispose();
-    delete neko.seen; delete neko.mind.update; delete neko.mind.tell;
+    delete neko.seen; delete neko.mind.update; delete neko.mind.tell; delete neko.hands.update;
     stage.rule = b.rule ?? null; stage.wantFocus = b.focus;
     stage.city.nextFlash = max(b.flash, stage.time + 8);
     delete stage.look.lean;
