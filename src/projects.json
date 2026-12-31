@@ -47,6 +47,13 @@
         "play": "cats",
         "clip": "clips/cats",
         "holo": "clips/cats-holo"
+      },
+      {
+        "id": "spot",
+        "title": "哪里变了",
+        "play": "spot",
+        "clip": "clips/spot",
+        "holo": "clips/spot-holo"
       }
     ]
   },
