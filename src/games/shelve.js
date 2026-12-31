@@ -61,7 +61,7 @@ export default class Shelve {
     this.shelf = [];                 // 架上的书，从左往右
     this.left = [...POOL];           // 还没出过的
     this.lives = LIVES; this.count = 0;
-    this.hand = null; this.gap = -1; this.aimed = false; this.over = false;
+    this.hand = this.want = null; this.gap = -1; this.aimed = false; this.over = false;
     this.box.classList.remove("done", "record");
     this.score();
   }
@@ -355,7 +355,12 @@ export default class Shelve {
   }
 
   /** 结束以后点了架上的一本：退出去，从书架上把它抽出来 */
-  take(b) { this.quit(() => this.read(b.slot.i)); }
+  take(b) {
+    this.want?.at.classList.remove("taken");
+    this.want = b;
+    b.at.classList.add("taken");             // 屋里的书架还没摆好的话，先抬着等一会儿
+    this.stage.books.then(() => { if (this.want === b && !this.off.signal.aborted) this.quit(() => this.read(b.slot.i)); });
+  }
 
   key(e) {
     if (this.box.classList.contains("done")) {
