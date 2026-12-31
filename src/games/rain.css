@@ -1,0 +1,6 @@
+#rain { position: fixed; inset: 0; z-index: 3; pointer-events: none; font: 25px/1 var(--display); color: var(--pale); }
+#rain p { position: absolute; top: max(24px, env(safe-area-inset-top)); right: calc(var(--edge) + env(safe-area-inset-right)); display: flex; gap: 26px; opacity: 0; transition: opacity .3s; text-shadow: 0 1px 12px rgb(5 5 14 / .9); }
+#rain p.on { opacity: 1; }
+#rain b { display: inline-block; font-weight: 400; color: var(--lilac); margin-left: .35em; }
+#rain b.up { animation: rain-up .5s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes rain-up { from { transform: scale(1.9); color: var(--pink); } }

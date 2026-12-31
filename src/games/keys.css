@@ -1,0 +1,22 @@
+/* 敲键盘（keys.js）。整层盖在屋子上，玩的时候手指划到哪儿都不会转身 */
+#keys { position: fixed; inset: 0; z-index: 2; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; font-family: var(--display); }
+/* 四块：电脑上贴着桌上的键盘，位置由 keys.js 每帧给；手机上是屏幕下方一排 */
+#keys .pads { position: absolute; left: 0; top: 0; transition: opacity .25s, visibility .25s; }
+#keys.big:not(.play) .pads { visibility: hidden; opacity: 0; }
+#keys .pads button { position: absolute; left: 0; top: 0; width: var(--w); height: var(--h); transform: translate(var(--x), var(--y)); touch-action: none; }
+#keys .pads button::before { /* 看得见的只有这一块，按得到的范围更大 */
+  content: ""; position: absolute; inset: var(--pad, 0) 3px 0; clip-path: polygon(var(--lean) 0, 100% 0, calc(100% - var(--lean)) 100%, 0 100%);
+  background: var(--tone); opacity: .16; transition: opacity .22s;
+}
+#keys .pads button.on::before { opacity: .62; transition: none; }
+#keys .pads b { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 400 34px/1 var(--display); color: var(--pale); text-shadow: 0 0 10px rgb(5 5 14 / .9); }
+#keys.big .pads button::before { bottom: calc(var(--edge) * .6 + env(safe-area-inset-bottom)); opacity: .3; }
+#keys.big .pads button.on::before { opacity: .8; }
+#keys.big .pads b { bottom: calc(var(--edge) * .6 + env(safe-area-inset-bottom) + 14px); }
+#keys .row { position: absolute; right: calc(var(--edge) + env(safe-area-inset-right)); bottom: calc(var(--edge) + env(safe-area-inset-bottom)); transition: opacity .2s, visibility .2s; }
+@media (max-aspect-ratio: 1/1) { #keys .row { left: calc(var(--edge) + env(safe-area-inset-left)); } }
+#keys:not(.rest) .anew { display: none; }
+/* 在敲的时候右上角只留一个：停一停，或者不对拍了 */
+#keys.play .row { width: auto; margin: 0; left: auto; bottom: auto; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); }
+#keys.play .row .go { height: 42px; padding: 0 22px; font-size: 21px; }
+#keys.play .row .quiet { display: none; }

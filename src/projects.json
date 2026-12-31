@@ -46,7 +46,42 @@
         "title": "雨夜来客",
         "play": "cats",
         "clip": "clips/cats",
-        "holo": "clips/cats"
+        "holo": "clips/cats-holo"
+      },
+      {
+        "id": "spot",
+        "title": "哪里变了",
+        "play": "spot",
+        "clip": "clips/spot",
+        "holo": "clips/spot-holo"
+      },
+      {
+        "id": "ramen",
+        "title": "泡面三分钟",
+        "play": "ramen",
+        "clip": "clips/ramen",
+        "holo": "clips/ramen-holo"
+      },
+      {
+        "id": "orange",
+        "title": "叠橘子",
+        "play": "orange",
+        "clip": "clips/orange",
+        "holo": "clips/orange-holo"
+      },
+      {
+        "id": "rain",
+        "title": "雨滴赛跑",
+        "play": "rain",
+        "clip": "clips/rain",
+        "holo": "clips/rain-holo"
+      },
+      {
+        "id": "keys",
+        "title": "敲键盘",
+        "play": "keys",
+        "clip": "clips/keys",
+        "holo": "spectrum"
       }
     ]
   },

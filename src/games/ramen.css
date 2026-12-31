@@ -1,0 +1,20 @@
+/* 泡面三分钟（ramen.js）：标题在左、两档在右，和屋里原来那一条同一个位置，它露面的时候原来的收起来 */
+#ramen {
+  position: fixed; left: calc(var(--edge) + env(safe-area-inset-left)); right: calc(var(--edge) + env(safe-area-inset-right)); bottom: calc(var(--edge) + env(safe-area-inset-bottom)); max-width: none;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .28s, transform .28s, visibility .28s;
+}
+.ramen:not(.showing, .reading, .diving) #ramen { opacity: 1; visibility: visible; transform: none; }
+.ramen:not(.showing, .reading) main > :is(#front, #aside) { opacity: 0; visibility: hidden; }
+#ramen h2 { font: 400 42px/1.1 var(--display); text-shadow: 0 1px 14px rgb(5 5 14 / .8); }
+#ramen div { display: flex; gap: 4px; flex: none; pointer-events: auto; }
+#ramen .go { flex: none; min-width: 172px; grid-auto-flow: column; justify-content: center; gap: 14px; font-family: var(--display); }
+#ramen i { font-style: normal; color: #5a3fb8; }
+#ramen .go:hover i { color: #8f2465; }
+
+@media (max-aspect-ratio: 1/1) {
+  #ramen { display: block; max-width: 600px; margin: 0 auto; }
+  #ramen div { margin-top: 16px; }
+  #ramen .go { flex: 1; min-width: 0; padding: 0 14px; }
+}
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) { #ramen h2 { font-size: 26px; } #ramen .go { min-width: 128px; } }
+@media (min-width: 1700px) and (min-height: 940px) { #ramen h2 { font-size: 54px; } #ramen .go { min-width: 215px; } }

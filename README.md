@@ -59,7 +59,12 @@
 - “面包夹”是一个网页，`public/works/bread/index.html`：谁能夹、谁不能夹写在脚本开头的 `WHO`，越来越快的节奏在 `HARD`。图是 `python tools/bread.py` 从图库抠好的图里裁出来另存的，图库删了原图也不影响；加人先改那个脚本里的 `WHO`。改了字跑一次 `python tools/font.py`。
 - “接霓虹”是一个网页，`public/works/neon/index.html`：牌子几乘几在 `X`、`Y`，怎么长出来在 `grow`，颜色在 `HUES`，到头亮起来的小图案在 `ICONS`。每天那张由东京的日期算出来，改了 `X`、`Y` 或 `grow`，把 `SAVE` 加一，旧进度作废。改了字跑一次 `python tools/font.py`。
 - “插书”（`src/games/shelve.js`）的题目就是 `src/books.json` 里的书：`year` 写成数字的才考，加了引号的不考；年份说法不一的列在文件开头的 `SKIP` 里，也不考。
+- “哪里变了”（`src/games/spot.js`）能变的东西都在 `all` 里，一样一条：第几档才出来、点到什么算对、怎么变过去和变回来。第几轮换档、几颗心在文件开头。平时会自己变的东西（灯的颜色、主页的轮播、猫娘站的位置），玩的时候要先定住，不然会冤枉人。
 - “合成大肥鱼”是一个网页，`public/works/fatfish/index.html`：十级各多大写在脚本开头的 `R`，每级的样子在 `ICON`、`BASE`、`RIM`，手里会来前几级在 `pick`。头像和背景是 `python tools/fatfish.py` 从图库抠好的图和窗外夜景里裁出来另存的。改了字跑一次 `python tools/font.py`，它自己有一份小字体，不占首屏。
+- “泡面三分钟”（`src/games/ramen.js`）有几档、各多少秒，写在开头的 `CUPS`；泡到几成算还硬着、几成算坨了，在 `src/games/ramen/bowl.js` 的 `feel`。盖子、面和溢出来的汤都是现画的，没有图片。
+- “叠橘子”（`src/games/orange.js`）的手感都在文件开头：橘子多大、每五个缩多少在 `SIZE`、`SHRINK`，摆多宽、多快在 `SWING`、`pace`，偏多少会滑下去在 `HOLD`，歪多少全倒在 `LEAN`、`FALL`；耳朵多久抖一次、预兆多长在 `twitch`。橘子是现场画的，没有图片。
+- “雨滴赛跑”（`src/games/rain.js`）里雨滴滑多快、吃多少水、怎么并成一滴，都在 `src/games/rain/sim.js`。改完跑一次 `node tools/rain-odds.mjs`：它跑一千场，不擦玻璃的时候五滴的赢面都该在 15% 到 25%。
+- “敲键盘”（`src/games/keys.js`）只读排好的谱面：和歌同名，`public/music/<歌>.json`。现在只有 Sakura Tears 的轻松一档，重新排运行 `node tools/chart.mjs sakura-tears`，要用到 ffmpeg；后面加 `--click 试听.wav`，会另外合一份落点带“嗒”声的歌，用耳朵核对。中途忽快忽慢的歌排不了，会说明原因，不写文件。多密写在 `tools/chart.mjs` 的 `LEVELS`，差多少算“准”、几秒落到底写在 `keys.js` 开头。成绩和“对拍”量出来的延迟都只记在浏览器里。
 
 ## 放歌
 

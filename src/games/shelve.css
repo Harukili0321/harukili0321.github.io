@@ -77,6 +77,7 @@
 #shelve .end .go { flex: none; min-width: 190px; margin-top: 8px; }
 #shelve.done .bk { cursor: pointer; }
 #shelve.done .bk:focus-visible .vol { transform: translateY(calc(var(--s) * -14)); outline: 3px solid var(--pink); outline-offset: 3px; }
+#shelve .taken .vol { transform: translateY(calc(var(--s) * -14)); }
 @media (hover: hover) { #shelve.done .bk:hover .vol { transform: translateY(calc(var(--s) * -14)); } }
 
 @media (min-width: 1700px) and (min-height: 940px) {
