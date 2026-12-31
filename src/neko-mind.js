@@ -6,15 +6,32 @@ import { now as clock } from "./sun.js";
 const any = a => (Array.isArray(a) ? a[Math.floor(Math.random() * a.length)] : a), between = (a, b) => a + Math.random() * (b - a), span = v => (Array.isArray(v) ? between(...v) : v);
 
 /** 有事的时候。face 表情（写几个就挑一个），secs 留几秒，now 马上变脸不等眨眼；then 接着换成哪个；move 动作；fx 旁边冒出来的小符号；
-    pose 换哪个姿势（那一处有才换），stay 换几秒；say 开口的可能有几成，line 说哪一组（不写就和这件事同名）；gap 隔几秒才再有反应；rank 多要紧，大的打断小的；look 看一眼那边；wait 人回来了、看得见她了再反应 */
+    puff 尾巴炸毛，炸几成；pose 换哪个姿势（那一处有才换），stay 换几秒；say 开口的可能有几成，line 说哪一组（不写就和这件事同名）；gap 隔几秒才再有反应；rank 多要紧，大的打断小的；look 看一眼那边；wait 人回来了、看得见她了再反应 */
 const REACT = {
   // 见面
   back: { face: "star", then: "happy", move: "bounce", fx: "spark", say: 1, gap: 90, rank: 3, wait: 9 },
   pageback: { face: ["happy", "wonder"], move: "tilt", say: 1, gap: 20, rank: 2, wait: 9 },
   leave: { face: "teary", secs: 3.4, move: "tilt", fx: "sweat", say: 1, gap: 900, rank: 3 },
   // 碰她
-  tail: { face: "wow", secs: .9, now: true, then: ["pout", "shy"], move: "startle", fx: "bang", pose: "cover", stay: 3.2, say: 1, gap: 0, rank: 4 },
+  tail: { face: "wow", secs: .9, now: true, then: ["pout", "shy"], move: "startle", puff: 1, fx: "bang", pose: "cover", stay: 3.2, say: 1, gap: 0, rank: 4 },
   ear: { face: ["blush", "shy"], move: "shiver", say: 1, gap: 0, rank: 4 },
+  nose: { face: "peep", secs: .75, now: true, then: ["shy", "happy", "pout"], say: .9, gap: 0, rank: 4 },
+  // 脸颊：键是看的人的左右，她自己说的左右正好反过来
+  cheekl: { face: "pokel", secs: 1.3, now: true, then: ["pout", "happy", "shy"], move: "leanr", say: .85, line: "cheekr", gap: 0, rank: 4 },
+  cheekr: { face: "poker", secs: 1.3, now: true, then: ["pout", "happy", "shy"], move: "leanl", say: .85, line: "cheekl", gap: 0, rank: 4 },
+  ahoge: { face: "lookup", secs: 1.7, now: true, then: ["pout", "happy"], say: .9, gap: 0, rank: 4 },
+  pin: { face: "proud", secs: 2.4, now: true, fx: "spark", say: .85, gap: 0, rank: 4 },
+  hand: { face: "laugh", secs: 2.2, now: true, then: "smile", move: "bounce", fx: "paw", say: .9, gap: 0, rank: 4 },
+  sneeze: { face: "yawn", secs: .62, now: true, then: "wow", move: "sneeze", say: 1, gap: 40, rank: 4 },
+  // 手划来划去，没点
+  "felt.tail": { face: ["wonder", "pout"], secs: 2.2, move: "tilt", fx: "what", say: .8, gap: 18, rank: 2 },
+  "felt.ahoge": { face: "lookup", secs: 1.8, say: .7, gap: 18, rank: 2 },
+  // 逗猫
+  caught: { face: "laugh", secs: 2.4, now: true, then: "smile", fx: "paw", say: .85, gap: 0, rank: 4 },
+  missed: { face: "huh", secs: 1.6, now: true, fx: "swipe", say: .55, gap: 0, rank: 4 },
+  weary: { face: "pout", secs: 3, then: "happy", move: "sigh", fx: "sweat", say: 1, gap: 0, rank: 4 },
+  // 听歌：戴上耳机
+  phones: { face: "sing", secs: 4.6, move: "swing", fx: "note", say: .5, gap: 90, rank: 1 },
   annoy1: { face: "pout", secs: 3.6, now: true, move: "shake", fx: "puff", pose: "hips", stay: 3.8, say: 1, gap: 0, rank: 5 },
   annoy2: { face: "hmph", secs: 4.6, move: "hmph", fx: "anger", pose: "hips", stay: 4.8, say: 1, gap: 0, rank: 5 },
   annoy3: { face: "teary", secs: 5, move: "sigh", fx: "sweat", pose: "cover", stay: 5, say: 1, gap: 0, rank: 5 },
@@ -23,12 +40,12 @@ const REACT = {
   zoom: { face: "shy", secs: 3.2, now: true, move: "back", pose: "cover", stay: 3.2, say: 1, gap: 40, rank: 3 },
   dizzy: { face: "dizzy", secs: 3.4, now: true, move: "dizzy", say: 1, gap: 22, rank: 3, wait: 5 },
   // 窗外和灯
-  thunder: { face: "wow", secs: 1.5, now: true, then: "shy", move: "startle", fx: "bang", pose: "cover", stay: 3, say: .7, gap: 34, rank: 4 },
+  thunder: { face: "wow", secs: 1.5, now: true, then: "shy", move: "startle", puff: 1, fx: "bang", pose: "cover", stay: 3, say: .7, gap: 34, rank: 4 },
   rainoff: { face: "wonder", move: "tilt", say: .9, gap: 16, rank: 2 },
   rainon: { face: "calm", say: .7, gap: 16, rank: 1 },
   rainsound: { face: "happy", fx: "note", say: .8, gap: 60, rank: 1 },
   sunset: { face: "happy", secs: 4, fx: "flower", say: 1, gap: 7200, rank: 1 },
-  lightoff: { face: "wow", secs: 1.1, now: true, then: "huh", move: "startle", say: 1, gap: 14, rank: 3 },
+  lightoff: { face: "wow", secs: 1.1, now: true, then: "huh", move: "startle", puff: .7, say: 1, gap: 14, rank: 3 },
   lighton: { face: "happy", say: .8, gap: 14, rank: 2 },
   neon: { face: "huh", fx: "what", say: .9, gap: 24, rank: 2, look: true },
   recolor: { face: "star", move: "bounce", fx: "spark", say: .55, gap: 9, rank: 2 },
@@ -67,7 +84,7 @@ const REACT = {
   play: { face: "happy", fx: "note", move: "nod", say: .6, gap: 20, rank: 1 },
   pause: { face: "huh", fx: "what", say: .6, gap: 20, rank: 1 },
   next: { face: ["happy", "star"], fx: "note", say: .45, gap: 16, rank: 1 },
-  loud: { face: "pout", secs: 2.6, now: true, move: "back", fx: "sweat", say: 1, gap: 26, rank: 3 },
+  loud: { face: "pout", secs: 2.6, now: true, move: "back", puff: .7, fx: "sweat", say: 1, gap: 26, rank: 3 },
   mute: { face: "huh", say: .8, gap: 20, rank: 1 },
   // 运势和留言板
   "luck.good": { face: "star", secs: 3.6, move: "bounce", fx: "spark", pose: ["cheer", "peace"], stay: 4, say: 1, gap: 4, rank: 3, wait: 9 },
@@ -164,11 +181,12 @@ export class Mind {
   }
 
   /** 换上表情、做动作、冒小符号 */
-  wear({ face, secs = 2.4, then, move, fx }, now) {
+  wear({ face, secs = 2.4, then, move, fx, puff }, now) {
     const { neko } = this, s = span(secs);
     if (face) neko.face.show(any(face), s, now);
     this.after = then ? [this.t + s, any(then)] : null;
     if (move) neko.play(move);
+    if (puff) neko.hands.startle(puff);
     if (fx) neko.pop(fx);
   }
 
@@ -208,7 +226,15 @@ export class Mind {
     const level = this.pokes >= 8 ? 3 : this.pokes >= 5.4 ? 2 : this.pokes >= 3.4 ? 1 : 0;      // 停一停会慢慢往下掉，所以连着快点四下才算烦
     if (level > this.cross) { this.cross = level; this.rank = 0; this.react("annoy" + level); this.calmed = 5.5 + level; return; }
     if (this.cross) { this.calmed = Math.max(this.calmed, 4); neko.ears = 1; if (this.cross === 2) neko.play("hmph"); return; }          // 正生着气，不搭理
-    if (part === "tail" || part === "ear") { this.rank = 0; this.react(part); return; }
+    const own = part?.toLowerCase();
+    if (own !== "head" && own !== "body" && REACT[own]) {                                       // 点在鼻子、脸颊、耳朵、尾巴、呆毛、发夹、举着的手上，各有各的反应
+      this.rank = 0;
+      if (own === "nose" && Math.random() < .22 && this.react("sneeze")) return;
+      this.react(own);
+      if (own === "hand") neko.onsfx?.("clap");
+      if (own === "pin") neko.onsfx?.("tinkle", 1.2);
+      return;
+    }
     if (neko.temper.words && !neko.calm) neko.float("heart", { size: .062, life: 1.5, colors: ["#ff9fd0"] });
     const [face, move, fx] = any(HELLO.filter(h => h[0] !== this.hi));
     this.hi = face; this.rank = 2; this.until = t + 2.4; this.after = null;
@@ -220,6 +246,30 @@ export class Mind {
     neko.say(neko.temper.chat());
     this.mute = t + 8;
   }
+
+  /** 尾巴、呆毛被划来划去，没点 */
+  felt(who) { this.react("felt." + who); }
+
+  // ---- 逗猫（neko-touch.js 说走到哪一步，这里管表情和话）
+  /** 盯上了 */
+  stalk() { const { neko } = this; this.rank = 2; this.after = null; neko.act(null); neko.waving = 0; neko.move = null; neko.face.show("stalk", 6, true); }
+  /** 正忙着扑，别的闲事先放一放 */
+  busy(secs) { this.still = 0; this.rank = Math.max(this.rank, 2); this.until = Math.max(this.until, this.t + secs); this.next = Math.max(this.next, 3); }
+  /** 扑上去。way：reach 伸手，paw 举着猫爪，lunge 够不着的那边，只有身子扑过去 */
+  strike(way) { const { neko } = this; neko.face.show("pounce", 1.1, true); if (way !== "lunge") neko.act(way === "reach" ? "reach" : "cheer", way === "reach" ? 1.5 : 1.7); neko.hop = 1; }
+  /** 抓着没有。n 是第几下 */
+  pounce(got, n) {
+    const { neko } = this;
+    if (neko.spot.alt?.grab && neko.doing === "reach") neko.act("grab", 1.1);
+    this.rank = 0; this.mute = 0;
+    this.react(got ? "caught" : "missed");
+    neko.onsfx?.(got ? "catch" : "swish");
+    if (!got && n < 3) this.after = [this.t + 1.1, "stalk"];
+  }
+  /** 玩累了 */
+  weary() { this.rank = 0; this.mute = 0; this.neko.act(null); this.react("weary"); }
+  /** 没得玩了，回到平常 */
+  calmdown() { const { neko } = this; if (neko.face.name === "stalk" || neko.face.want === "stalk") neko.face.show(neko.face.rest, 0); this.rank = 0; }
 
   /** 睡着时被点：先嘟囔，再睁一只眼，还点就醒了，过一会儿又睡着 */
   stir() {
@@ -254,7 +304,7 @@ export class Mind {
     const deep = this.nap > 1;
     this.nap = 0; this.nod = 0; neko.sink = 0; neko.face.rest = neko.baseFace();
     neko.face.show(deep ? "huh" : "wow", .9, true); this.after = [this.t + .9, deep ? any(["shy", "yawn", "calm"]) : "calm"];
-    if (deep) neko.play(loud ? "startle" : "stretch");
+    if (deep) { neko.play(loud ? "startle" : "stretch"); if (loud) neko.hands.startle(.8); }
     if (deep || Math.random() < .5) this.speak(deep ? "wake" : "doze", {}, 2);
     this.rank = 2; this.until = this.t + 2; this.next = 9;
   }
@@ -293,7 +343,7 @@ export class Mind {
     this.spin = Math.max(0, this.spin + turn - dt * 1.5);
     this.still = turn > .002 || now.zoom !== w.zoom || neko.idle < .2 ? 0 : this.still + dt;
     if (!this.free) { this.spin = 0; return; }
-    this.steady = turn > .006 ? 0 : (this.steady ?? 0) + dt;
+    this.steady = turn > .36 * dt ? 0 : (this.steady ?? 0) + dt;      // 一秒转过二十来度才算在转身；按帧算的话，慢的电脑上晃晃鼠标就算
     if (this.spin > 9.5) { this.spin = 0; this.later.push({ k: "dizzy", d: {}, end: performance.now() + 6000 }); }
     if (env.flash > .55 && !this.flash) { this.flash = true; this.tell("thunder"); } else if (env.flash < .1) this.flash = false;
     if (now.rain !== w.rain) this.tell(now.rain ? "rainon" : "rainoff");

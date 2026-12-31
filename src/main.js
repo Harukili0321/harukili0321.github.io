@@ -655,7 +655,8 @@ function wire(canvas) {
   const scene = () => (reading ? "book" : shown ? "show" : "room"); // 拖到一半打开了图库或书，这一下拖动就作废
   const spread = () => { const [[a, b], [c, d]] = [...fingers.values()]; return { d: Math.max(20, Math.hypot(a - c, b - d)), x: (a + c) / 2, y: (b + d) / 2 }; };
   addEventListener("pointermove", e => {
-    if (e.pointerType !== "touch" && !game?.still) stage.look.mouse(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+    if (e.pointerType === "touch") { if (stage.neko.hands.finger && e.pointerId === hold?.id) stage.neko.hands.finger = [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]; }      // 手指按在她身上，跟着手指动
+    else { stage.neko.hands.mouse = true; if (!game?.still) stage.look.mouse(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); }
     if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
     if (pinch) {
       const p = spread();
@@ -725,7 +726,7 @@ function wire(canvas) {
       if (fingers.size === 2) { // 第二根手指放下来：改成双指缩放
         if (reading) stage.shelf.release(); else if (!shown) stage.look.hold();
         if (hold?.songs) stage.monitor.drop();
-        hold = null;
+        hold = stage.neko.hands.finger = null;
         pinch = spread();
         canvas.setPointerCapture(e.pointerId);
         return;
@@ -734,6 +735,7 @@ function wire(canvas) {
     }
     if (e.button || hold) return;
     const hit = pick(e.clientX, e.clientY), touch = e.pointerType === "touch";
+    if (touch && hit?.name === "neko") stage.neko.hands.finger = [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
     hold = { id: e.pointerId, x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, n: 0, moved: false, speed: 0, at: performance.now(), scene: scene(), mode: reading ? "book" : shown ? "show" : game?.still ? "still" : game ? "look" : hit?.name === "dial" ? "dial" : hit?.part === "head" ? "pet" : touch && hit?.name === "screen" ? "swipe" : "look" };
     canvas.setPointerCapture(e.pointerId);
     hold.bar = bar(hit);
@@ -743,6 +745,7 @@ function wire(canvas) {
   });
   const end = (e, click) => {
     fingers.delete(e.pointerId);
+    stage.neko.hands.finger = null;
     if (pinch) { if (fingers.size < 2) { pinch = null; if (stage.look.held) stage.look.release(performance.now()); } return; }
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold, dx = e.clientX - h.x, dy = e.clientY - h.y;
@@ -933,6 +936,7 @@ addEventListener("hashchange", route);
       quiet = performance.now() + sec * 1000;
     };
     neko.onpurr = on => sound.rumble(on);
+    neko.onsfx = (k, v) => ({ tinkle: () => sound.tinkle(v), swish: () => sound.swish(), catch: () => sound.grab(), clap: () => sound.clap() })[k]?.();      // 碰到挂坠、挥爪、击掌
     me.then(async who => {
       if (!who.owner) import("./neko-lines.js").then(m => { neko.temper.book = m.LINES; }, e => console.warn(e)); // 对来客说的话。主人的在他自己的盒子里
       neko.temper.know(who, { pics: pictures.length, songs: player.songs.length }, () => player.playing);

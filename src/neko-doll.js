@@ -16,24 +16,27 @@ const undo = ([c, s, x, y], X, Y) => [c * (X - x) + s * (Y - y), c * (Y - y) - s
 const angle = m => Math.atan2(m[1], m[0]);
 
 /** 零件接在哪儿，转身、低头的时候挪多少（图高为 1）：离脸近的挪得多，在后面的往反方向挪，看着就像转过去了。名字开头对上哪条算哪条。
-    写了四个数的，后两个是根上挪多少：刘海、鬓发的根长在头顶上，跟着头顶走，越往梢上挪得越多 */
+    写了四个数的，后两个是根上挪多少，越往梢上挪得越多。前发（HAIR）不看这里的数，见 field */
 const KIND = [
-  [/^face$/, "head", .0078, .0062], [/^bang/, "head", .0088, .0060, .0028, .0024], [/^(pin|pend)/, "head", .0064, .0042], [/^side/, "head", .0050, .0038, .0026, .0022], [/^lock/, "head", .0040, .0028, .0020, .0018], [/^top/, "head", .0026, .0022],
-  [/^(skin|head)/, "head", .0018, .0028], [/^ahoge/, "head", .0012, .0016], [/^ear/, "head", -.0012, .0012], [/^bun/, "head", -.0030, -.0004], [/^hair/, "head", -.0036, -.0014],
-  [/^quilt/, "ground", 0, 0], [/^(leg|shoe)/, "leg", 0, 0], [/^tail/, "hip", -.0040, 0], [/^(bow|sash)/, "hip", .0030, 0], [/^rib/, "hip", .0024, 0], [/^(skirt|frill|over)/, "hip", .0008, 0],
+  [/^face$/, "head", .0078, .0062], [/^(bang|side|top|phones|pin|pend|ahoge)/, "head", 0, 0], [/^lock/, "head", .0040, .0028, .0020, .0018],
+  [/^(skin|head)/, "head", .0018, .0028], [/^ear/, "head", -.0012, .0012], [/^bun/, "head", -.0030, -.0004], [/^hair/, "head", -.0036, -.0014],
+  [/^quilt/, "ground", 0, 0], [/^(leg|shoe)/, "leg", 0, 0], [/^(tail|puff)/, "hip", -.0040, 0], [/^(bow|sash)/, "hip", .0030, 0], [/^rib/, "hip", .0024, 0], [/^(skirt|frill|over)/, "hip", .0008, 0],
   [/^jabot/, "cape", .0036, 0], [/^cape/, "cape", .0018, 0], [/^bodice/, "chest", .0012, 0], [/^(hand|book|hold|wave)/, "arm", .0036, 0], [/^arm/, "arm", .0006, 0], [/^neck/, "neck", .0012, .0006],
 ];
 
 /** 每种零件怎么晃，数的意思见 Strand。长的软、慢，短的硬、快；挂坠最活；衣服只跟着人走 */
 const SWING = [
-  [/^tail/, { amp: .018, w: 1.05, hang: 0, grow: 1.34, k: 5, drag: .35 }],
-  [/^hair._in/, { amp: .004, w: .87, k: 4.7, soft: .34 }], [/^hair._[c-z]/, { amp: .009, w: 1.23, hang: .3, k: 6.2, soft: .34 }], [/^hair/, { amp: .006, w: 1.05, k: 5.6, soft: .35 }],
-  [/^lock/, { amp: .006, w: 1.13, hang: .7, k: 6.8, soft: .36 }], [/^side/, { amp: .0035, w: 1.16, hang: .34, drag: .34, k: 8.4, soft: .38 }], [/^bang/, { amp: .003, w: 1.18, hang: .20, drag: .26, k: 10, soft: .40 }],
-  [/^ahoge/, { amp: .012, w: 1.7, hang: 0, drag: .9, k: 9.5, soft: .22 }], [/^ear/, { stiff: true }], [/^wave/, {}], [/^bun/, { stiff: true, amp: .002, w: 1.35, hang: .10, drag: .22, k: 10, soft: .30 }],
-  [/^pend/, { stiff: true, amp: .010, w: 1.52, hang: .95, drag: 1.35, k: 7.8, soft: .14 }], [/^jabot/, { stiff: true, amp: .003, w: 1.1, hang: .5, drag: .4, k: 7.5, soft: .32 }],
+  [/^(tail|puff)/, { amp: .018, w: 1.05, hang: 0, grow: 1.34, k: 5, drag: .35, max: .22, give: .9 }],
+  [/^hair._in/, { amp: .004, w: .87, k: 4.7, soft: .34, give: .25 }], [/^hair._[c-z]/, { amp: .009, w: 1.23, hang: .3, k: 6.2, soft: .30, max: .20 }], [/^hair/, { amp: .006, w: 1.05, k: 5.6, soft: .32, give: .7 }],
+  [/^lock/, { amp: .006, w: 1.13, hang: .7, k: 6.8, soft: .30, max: .20 }], [/^side/, { amp: .0035, w: 1.16, hang: .34, drag: .34, k: 8.4, soft: .38 }], [/^bang/, { amp: .003, w: 1.18, hang: .20, drag: .26, k: 10, soft: .40 }],
+  [/^ahoge/, { amp: .012, w: 1.7, hang: 0, drag: .9, k: 9.5, soft: .16, max: .42, give: 2.4 }], [/^ear/, { stiff: true }], [/^wave/, {}], [/^bun/, { stiff: true, amp: .002, w: 1.35, hang: .10, drag: .22, k: 10, soft: .30 }],
+  [/^pend/, { stiff: true, amp: .010, w: 1.52, hang: .95, drag: 1.35, k: 7.8, soft: .11, max: .55, give: 3 }], [/^jabot/, { stiff: true, amp: .003, w: 1.1, hang: .5, drag: .4, k: 7.5, soft: .32 }],
   [/^skirt/, { stiff: true, amp: .0016, w: .8, hang: .4, drag: .26, k: 5.6, soft: .32 }], [/^frill/, { on: "skirt", stiff: true, amp: .0014, w: 1.05, hang: 0, drag: .12, k: 5.4, soft: .28 }], [/^over/, { on: "skirt", stiff: true, amp: .0010, w: .95, hang: 0, drag: .09, k: 6.4, soft: .32 }],
-  [/^rib/, { amp: .004, w: 1.03, hang: .4, drag: .45, k: 5.8, soft: .32 }],
+  [/^rib/, { amp: .004, w: 1.03, hang: .4, drag: .45, k: 5.8, soft: .30, give: .7 }],
 ];
+
+/** 前发：刘海、鬓发、头顶，还有架在上面的耳机，整片一起转。发夹、挂坠、呆毛钉在上面，跟着扎根的那一点走 */
+const HAIR = /^(bang|side|top|phones)/, STUCK = /^(pin|pend|ahoge)/;
 
 const JOINTS = ["ground", "leg", "hip", "chest", "cape", "arm", "neck", "head"];
 
@@ -82,10 +85,10 @@ export class Poise {
 
 /** 会晃的零件。三节弹簧一节带一节，梢总是慢半拍。
     pts 从根到梢；amp 没风的时候自己晃几弧度，w 晃多快，ph 错开多少；k 弹簧多硬，soft 停得多快；hang 头歪了它往下垂几成（1 是一直垂直）；
-    drag 根动得快的时候拖在后面多少；grow 梢比根多晃几成；stiff 不弯，整块绕着根转 */
+    drag 根动得快的时候拖在后面多少；grow 梢比根多晃几成；stiff 不弯，整块绕着根转；max 最多歪几弧度；tie 最多比扎根的地方多歪几弧度；give 用手一拨动得多厉害，1 是一般的头发 */
 class Strand {
-  constructor({ pts, amp = .012, w = 1.1, ph = 0, k = 7, soft = .42, hang = .75, drag = .55, grow = 1.22, stiff = false }) {
-    Object.assign(this, { amp, w, ph, k, soft, hang, drag, grow, stiff });
+  constructor({ pts, amp = .012, w = 1.1, ph = 0, k = 7, soft = .42, hang = .75, drag = .55, grow = 1.22, stiff = false, max = .16, give = 1, tie = 9 }) {
+    Object.assign(this, { amp, w, ph, k, soft, hang, drag, grow, stiff, max, give, tie });
     const long = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])), all = long.reduce((a, b) => a + b, 0) || 1, N = this.N = stiff ? 1 : 12;
     this.c = Array.from({ length: N + 1 }, (_, n) => { let d = n / N * all, i = 0; while (i < long.length - 1 && d > long[i]) d -= long[i++]; const f = long[i] ? d / long[i] : 0; return [lerp(pts[i][0], pts[i + 1]?.[0] ?? pts[i][0], f), lerp(pts[i][1], pts[i + 1]?.[1] ?? pts[i][1], f)]; });
     this.q = this.c.map(p => [...p]); this.f = new Float32Array(N + 1);
@@ -109,8 +112,22 @@ class Strand {
     const pull = A * (1 - this.hang) + clamp(vx * this.drag, -.09, .09) + this.amp * (Math.sin(t * this.w + this.ph) + .35 * Math.sin(t * this.w * 2.3 + this.ph * 1.7));
     for (let left = Math.min(dt, .1); left > 1e-6; left -= STEP) {
       const h = Math.min(left, STEP);
-      for (let i = 0; i < 3; i++) { const w = k * (1 - i * .13), to = i ? a[i - 1] * this.grow : pull; v[i] += (w * w * (to - a[i]) - 2 * soft * w * v[i]) * h; a[i] = clamp(a[i] + v[i] * h, -.16, .16); }
+      for (let i = 0; i < 3; i++) { const w = k * (1 - i * .13), to = i ? a[i - 1] * this.grow : pull; v[i] += (w * w * (to - a[i]) - 2 * soft * w * v[i]) * h; const n = a[i] + v[i] * h; a[i] = clamp(n, Math.max(-this.max, A - this.tie), Math.min(this.max, A + this.tie)); if (a[i] !== n) v[i] *= -.3; }
     }
+  }
+
+  /** 手从旁边划过去，带它一把。x、y 是手在哪儿，vx、vy 划得多快（图高每秒），r 手有多宽。返回带动了几成 */
+  brush(x, y, vx, vy, r, dt) {
+    const { q, v, N, stiff, give } = this, [ex, ey] = stiff ? [this.c[1][0] - this.c[0][0], this.c[1][1] - this.c[0][1]] : [0, 0];
+    let best = r, at = -1, dx = 0, dy = 0;
+    for (let i = 0; i < N; i++) {
+      const [ax, ay] = q[i], bx = stiff ? ex : q[i + 1][0] - ax, by = stiff ? ey : q[i + 1][1] - ay, l = bx * bx + by * by || 1e-9, t = clamp(((x - ax) * bx + (y - ay) * by) / l, 0, 1), d = Math.hypot(x - ax - bx * t, y - ay - by * t);
+      if (d < best) { best = d; at = (i + t) / N; const m = Math.sqrt(l); dx = bx / m; dy = by / m; }
+    }
+    if (at < .06) return 0;                      // 没碰着，或者碰在根上，拨不动
+    const near = 1 - best / r, k = near * near * give, push = clamp((dx * vy - dy * vx) * 30, -9, 9) * k;
+    for (let i = 0; i < 3; i++) v[i] += push * smoothstep(at * 3 + .6, i, i + 1) * (.6 + .4 * i) * dt * 9.6;
+    return k;
   }
 
   /** 骨头现在弯成什么样 */
@@ -149,11 +166,12 @@ void main() {
 const PAD = [.07, .05, .07, .012];
 
 export class Doll {
-  /** data：neko-art.json 里的那一条；sheet：零件拼成的小图；rig：neko-spots.js 里的 doll；face：表情盖在哪儿 */
-  constructor(data, sheet, rig, face) {
+  /** data：neko-art.json 里的那一条；sheet：零件拼成的小图；rig：neko-spots.js 里的 doll；face：表情盖在哪儿；head：头在哪儿、多大 */
+  constructor(data, sheet, rig, face, head) {
     const [W, H] = data.sheet, tall = data.size[1], wide = data.size[0] / tall, pos = [], uv = [], alpha = [], index = [];
-    this.rig = rig; this.data = data;
-    this.view = [-PAD[0], -PAD[1], wide + PAD[0] + PAD[2], 1 + PAD[1] + PAD[3]];
+    this.rig = rig; this.data = data; this.head = head;
+    const pad = PAD.map((v, i) => Math.max(v, rig.pad?.[i] ?? 0));      // 手伸得远的，那一边多留
+    this.view = [-pad[0], -pad[1], wide + pad[0] + pad[2], 1 + pad[1] + pad[3]];
     const add = (nx, ny, f) => {      // 铺一块网格，f(横, 竖) 给出 [x, y, 小图里的 u, v, 蒙版的 u, v, 透明度]
       const from = pos.length / 2, dots = [];
       for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
@@ -168,10 +186,13 @@ export class Doll {
       const [, on, dx, dy, rx = dx, ry = dy] = KIND.find(([k]) => k.test(name)), own = rig.parts?.[full], swing = SWING.find(([k]) => k.test(name))?.[1], r = { on, ...swing, ph: n * 1.7, ...(Array.isArray(own) ? { pts: own } : own) };
       if (swing?.w && !own?.w) r.w = swing.w * (1 + .10 * Math.sin(n * 2.4));       // 快慢错开一点，才不会一起晃
       const joint = rig.joints[name], arm = set ? own?.raise?.a : joint && Object.values(rig.sets ?? {}).some(q => q.hide?.includes(name));      // 换着用的手臂；平时的手臂，写了肩膀在哪儿的
-      const soft = r.pts ? new Strand(r) : null, [nx, ny] = soft && !soft.stiff ? [clamp(Math.ceil(w / 26), 2, 12), clamp(Math.ceil(h / 20), 4, 30)] : arm ? [12, 20] : [1, 1];
+      if (/^(side|bang)/.test(name) && r.pts) { r.tie = .0105 / r.pts.slice(1).reduce((l, p, i) => l + Math.hypot(p[0] - r.pts[i][0], p[1] - r.pts[i][1]), .02); r.give = .55; }      // 贴着脸的头发：底下只垫了一点点皮肤，梢上最多甩开这么远，再多就露馅了
+      const soft = r.pts ? new Strand(r) : null, [nx, ny] = soft && !soft.stiff ? [clamp(Math.ceil(w / 26), 2, 12), clamp(Math.ceil(h / 20), 4, 30)] : arm ? [12, 20] : HAIR.test(name) ? [10, 10] : [1, 1];
+      const inner = /^ear/.test(name) && r.pts ? r.corner ?? this.inner(name, r.pts[0], r.pts.at(-1)) : null;
       const { from, dots } = add(nx, ny, (i, j) => [(x + w * i) / tall, (y + h * j) / tall, (sx + w * i) / W, (sy + h * j) / H, -1, -1, set ? 0 : 1]);
+      const flow = HAIR.test(name) ? dots.map(([X, Y]) => this.field(X, Y)) : null, hold = STUCK.test(name) ? this.field(...(name === "pin" ? [(x + w / 2) / tall, (y + h / 2) / tall] : r.pts?.[0] ?? [x / tall, y / tall])) : null;      // 每一点挪多少；钉在头发上的跟着那一点
       const far = arm && !set ? dots.map(([, Y]) => (Y - joint[1]) / ((y + h) / tall - joint[1])) : null;      // 平时那条袖子：每一点从肩到袖口走了几成
-      return { name, full, set, far, linked: !!joint, front: !!rig.front?.includes(name), raise: r.raise, on: r.on, depth: r.on === on ? [rx, ry] : [0, 0], more: r.on === on && soft && !soft.stiff ? [dx - rx, dy - ry] : null, soft, from, dots: soft ? soft.bind(dots, nx + 1) : dots, box: [x / tall, y / tall, w / tall, h / tall], src: [sx, sy, w, h] };
+      return { name, full, set, far, inner, linked: !!joint, front: !!rig.front?.includes(name), raise: r.raise, on: r.on, flow, gear: name === "phones" || name === "puff" ? name : null, depth: hold ?? (r.on === on ? [rx, ry] : [0, 0]), more: r.on === on && soft && !soft.stiff ? [dx - rx, dy - ry] : null, soft, from, dots: soft ? soft.bind(dots, nx + 1) : dots, box: [x / tall, y / tall, w / tall, h / tall], src: [sx, sy, w, h] };
     };
     this.parts = [];
     const last = data.parts.map(p => p[0]).filter(k => /^(skin|head|top|side|bang)/.test(k)).at(-1), host = data.parts.find(p => /^(skin|head)/.test(p[0]));      // 五官画在刘海上面，只在脸和头发上看得见
@@ -180,7 +201,9 @@ export class Doll {
       if (face && p[0] === last) { const [, sx, sy, w, h, x, y] = host, [fx, fy, fw, fh] = face.box; this.parts.push({ name: "face", on: "head", depth: KIND[0].slice(2), ...add(1, 1, (i, j) => [fx + fw * i, fy + fh * j, i, j, (sx + (fx + fw * i) * tall - x) / W, (sy + (fy + fh * j) * tall - y) / H, 2]) }); }
     }
     this.by = Object.fromEntries(this.parts.map(p => [p.full ?? p.name, p]));
-    for (const p of this.parts) { p.host = JOINTS.includes(p.on) ? null : this.by[p.set ? `${p.set}:${p.on}` : p.on] ?? this.by[p.on]; p.a = p.set ? 0 : 1; }      // 接在关节上，还是接在别的零件上
+    if (this.by.puff && this.by.tail) { this.by.puff.soft = this.by.tail.soft; this.by.puff.twin = true; }      // 炸毛的尾巴和平时那条共用一根骨头，甩得一模一样
+    for (const p of this.parts) { p.host = JOINTS.includes(p.on) ? null : this.by[p.set ? `${p.set}:${p.on}` : p.on] ?? this.by[p.on]; p.a = p.set || p.gear ? 0 : 1; }      // 接在关节上，还是接在别的零件上
+    this.gear = {};                              // 戴着的东西戴到几成了：phones 耳机，puff 尾巴炸毛（受惊那一下会冲过 1）
     this.set = null; this.was = null; this.q = 1;            // 现在用哪一套手臂，刚才是哪一套，换到几成了
     const lead = this.parts.findIndex(p => p.front);
     this.lead = lead < 0 ? null : index.findIndex(n => n >= this.parts[lead].from);      // 从这儿往后画的，都要搭在家具前面
@@ -199,6 +222,35 @@ export class Doll {
     this.shape = this.outline(sheet.image, W, H);
     for (const [i, p] of this.parts.entries()) if (p.set && p.dots.length > 4) p.stub = this.stub(p, i);
     this.J = null;
+  }
+
+  /** 整片前发共用的位移：头顶挪得少，越往发梢、越靠脸中间挪得越多。按在头上的位置算，不按是哪一缕算：相邻两缕在交界处挪得一样多，一条发丝分在两块里也不会断开 */
+  field(x, y) {
+    const { c, r, neck } = this.head, l = Math.hypot(neck[0] - c[0], neck[1] - c[1]), ax = (neck[0] - c[0]) / l, ay = (neck[1] - c[1]) / l, X = x - c[0], Y = y - c[1];
+    const down = smoothstep((X * ax + Y * ay) / r[1], -.75, .55), out = smoothstep(Math.abs(X * ay - Y * ax) / r[0], .25, .95);
+    return [lerp(.0026, lerp(.0084, .0048, out), down), lerp(.0022, lerp(.0058, .0036, out), down)];
+  }
+
+  /** 耳朵绕哪一点转：根上靠头顶的那个角（拆图的工具量好写在 corner 里，没写就按根估一个）。绕根的中间转，那个角会从头发里翘出来，露出一道缺口 */
+  inner(name, [x, y], [X, Y]) { const o = this.rig.parts[name === "earL" ? "earR" : "earL"], [ox, oy] = (o?.pts ?? o)?.[0] ?? this.head.c, dx = X - x, dy = Y - y, k = Math.sign(dx * (oy - y) - dy * (ox - x)) * .56; return [x - dy * k, y + dx * k]; }
+
+  /** 手划过去，碰着的头发、尾巴、挂坠都带一把。只认看得见的。返回带动得最厉害的是谁 */
+  brush(x, y, vx, vy, dt, r = .034) {
+    let who = null, most = .12;
+    for (const p of this.parts) if (p.soft && p.a > .5 && !p.twin && !/^(ear|wave)/.test(p.name)) { const k = p.soft.brush(x, y, vx, vy, r, dt); if (k > most) { most = k; who = p.name; } }
+    return who;
+  }
+
+  /** 弹一下：呆毛、挂坠、尾巴。a 往哪边、多用力 */
+  flick(name, a) { for (const p of this.parts) if (p.name === name && p.soft) for (let i = 0; i < 3; i++) p.soft.v[i] += a * (.5 + .5 * i); }
+
+  /** 戴上、摘下，尾巴炸毛：k 是 0 到 1 */
+  wear(name, k) {
+    if (this.gear[name] === k) return;
+    this.gear[name] = k;
+    const A = this.geo.attributes.a, a = smoothstep(k, 0, name === "puff" ? .18 : .35);
+    for (const p of this.parts) if (p.gear === name) { p.a = a; for (let i = 0; i < p.dots.length; i++) A.setX(p.from + i, a); }
+    A.needsUpdate = true;
   }
 
   /** 换上来的手臂，哪些地方一转就不该看见（0 到 1）：绕手肘转的，是上臂，在肩到肘这条线背着小臂的一侧，由平时那条袖子的上半截顶上；绕肩膀转的整条都是自己的。
@@ -229,8 +281,11 @@ export class Doll {
     return null;
   }
 
+  /** 画面上看到的一点，摆正以后在哪儿：头歪着、转着，点鼻子也认得准。name 是跟着哪个零件算 */
+  level(name, x, y) { const m = this.by[name]?.m; return m ? undo(m, x, y) : [x, y]; }
+
   /** 换一套手臂：null 是平时那套。同一个身子，只有手臂换，头发、裙子接着晃 */
-  dress(set, now) { if (set === this.set) return; this.was = this.set; this.set = set; this.q = now ? 1 : 0; this.calm = false; }
+  dress(set, now) { if (set === this.set) return; this.was = this.set; this.set = set; this.q = now || this.rig.sets?.[set]?.palm && this.rig.sets[this.was]?.palm ? 1 : 0; this.calm = false; }      // 伸出去的手抓一把，只换手型，手臂不用重新抬
 
   /** 换手臂，不到半秒。上臂一直是平时那条袖子的上半截，连着肩膀不动；换的只是小臂，绕着手肘起落，靠肩的那一头一转就淡掉，不露断茬。
       举手：小臂从身侧抬上来，稍微过头一点再停稳，平时的下半截这时候收走；放下：小臂先垂下去，快到底了平时的下半截再露出来，盖实了小臂才淡掉。两边不会同时是半透明的 */
@@ -241,7 +296,7 @@ export class Doll {
     const { q } = this, { sets = {} } = this.rig, e = (a, b, v = q) => smoothstep(v, a, b), A = this.geo.attributes.a, wait = this.was ? .24 : 0;
     const rise = k => { const x = clamp(k, 0, 1) - 1; return 1 + 1.9 * x ** 3 + .9 * x ** 2; };
     for (const p of this.parts) {
-      if (p.name === "face") continue;
+      if (p.name === "face" || p.gear) continue;
       const on = p.set ? p.set === this.set : !sets[this.set]?.hide?.includes(p.name), had = p.set ? p.set === this.was : !sets[this.was]?.hide?.includes(p.name), stay = on && had;
       p.lift = !p.set || stay ? 0 : on ? 1 - rise((q - wait) / (1 - wait)) : had ? e(0, .52) : 0;         // 离抬到位还差几成
       let a = stay ? 1 : on ? (p.set ? e(wait, wait + .10) : e(.25, .33)) : had ? (p.set ? 1 - (p.linked ? e(.32, .43) : e(.29, .37)) : 1 - e(.05, .14)) : 0, at = null;      // 没写肩膀的，新旧两双手离得远，交接三四帧就完，不然像多出一双手
@@ -258,7 +313,7 @@ export class Doll {
   }
 
   /** 摆成这一刻的样子。m 里的角度是弧度，长度以图高为 1：tilt 头歪多少，yaw、pitch 脸朝旁边、朝下转几成；lean 上身歪多少，twist 上身转几成，shift 重心往旁边挪多少；
-      chest、late、head 胸口、手臂、头被呼吸抬高多少；x、y 整个人挪多少（y 往上），dip 膝盖弯下去多少；ears 耳朵转多少；live 是 0 就不自己晃；wag 尾巴甩几倍；fast 尾巴的钟 */
+      chest、late、head 胸口、手臂、头被呼吸抬高多少；x、y 整个人挪多少（y 往上），dip 膝盖弯下去多少；ears 耳朵转多少，earL、earR 左右各自再转多少；live 是 0 就不自己晃；wag 尾巴甩几倍；fast 尾巴的钟；aim 伸出去的手绕着手肘再转多少 */
   pose(t, dt, m) {
     const { foot, waist, nape, chin } = this.rig.joints, P = this.geo.attributes.position, J = this.J = {}, tall = foot[1] - waist[1], go = (y, x = 0) => [1, 0, x, y];
     // 一节接一节：脚踩着不动，腿带着胯往旁边让，腰上面往回找平；头接在脖子上，只绕下巴转，从不单独平移
@@ -276,24 +331,29 @@ export class Doll {
       if (!p.a) continue;
       const { host } = p, up = p.on === "head", [dx, dy] = p.depth; let base = host ? host.soft ? host.soft.frame(p.hook) : host.m : join(J[p.on], [1, 0, (up ? m.yaw : m.twist) * dx, up ? m.pitch * dy : 0]);
       const s = p.soft;
-      if (p.lift && p.raise) base = join(base, turn(p.raise.p, p.raise.a * p.lift));
+      const out = p.set && (p.set === this.set || p.set === this.was) ? (m.aim ?? 0) * (1 - Math.abs(p.lift)) : 0;      // 正往下放的那只手也还歪着，边放边正过来
+      if (p.raise && (p.lift || out)) base = join(base, turn(p.raise.p, p.raise.a * p.lift + out));
       let j = p.from;
       if (s) {
-        const tail = p.name === "tail";
-        if (/^ear/.test(p.name)) { const k = /L$/.test(p.name) ? -1 : 1; s.last = null; s.root = angle(base); s.a.fill(angle(base) + m.ears * k); }      // 耳朵听话，不归弹簧管
+        const tail = p.name === "tail", fat = p.twin ? .84 + .40 * this.gear.puff : 1;      // 炸毛：顺着骨头往两边鼓，刚冒出来时和平时一样粗
+        if (p.twin) p.m = s.frame(0);
+        else if (/^ear/.test(p.name)) { const k = /L$/.test(p.name) ? -1 : 1; base = join(base, turn(p.inner, (m.ears + ((k < 0 ? m.earL : m.earR) ?? 0)) * k)); s.last = null; s.root = angle(base); s.a.fill(s.root); }      // 耳朵听话，不归弹簧管
         else if (/^wave/.test(p.name)) { s.last = null; s.root = angle(base); s.a.fill(angle(base) + m.wave); }      // 举起来招手：弯在袖口里头那一截，手和手腕是一整块
         else if (tail) { s.amp0 ??= s.amp; s.amp = s.amp0 * m.wag; s.step(m.fast, dt, base, m.live); }
         else s.step(t, dt, base, m.live);
-        s.bend(base); p.m = s.frame(0);
+        if (!p.twin) { s.bend(base); p.m = s.frame(0); }
         const { c, q, f, N } = s, [mx, my] = p.more ? [m.yaw * p.more[0], m.pitch * p.more[1]] : [0, 0];
+        let n = 0;
         for (const [x, y, u] of p.dots) {
-          const i = Math.min(N - 1, Math.floor(u)), e = u - i, w = u / N, k = w * w * (3 - 2 * w), F = lerp(f[i], f[i + 1], e), C = Math.cos(F), S = Math.sin(F), dx = x - lerp(c[i][0], c[i + 1][0], s.stiff ? 0 : e), dy = y - lerp(c[i][1], c[i + 1][1], s.stiff ? 0 : e);
-          P.setXY(j++, lerp(q[i][0], q[i + 1][0], e) + C * dx - S * dy + mx * k, lerp(q[i][1], q[i + 1][1], e) + S * dx + C * dy + my * k);
+          const i = Math.min(N - 1, Math.floor(u)), e = u - i, w = u / N, k = w * w * (3 - 2 * w), F = lerp(f[i], f[i + 1], e), C = Math.cos(F), S = Math.sin(F), dx = (x - lerp(c[i][0], c[i + 1][0], s.stiff ? 0 : e)) * fat, dy = (y - lerp(c[i][1], c[i + 1][1], s.stiff ? 0 : e)) * fat;
+          const o = p.flow?.[n++], ox = o ? m.yaw * o[0] : mx * k, oy = o ? m.pitch * o[1] : my * k;
+          P.setXY(j++, lerp(q[i][0], q[i + 1][0], e) + C * dx - S * dy + ox, lerp(q[i][1], q[i + 1][1], e) + S * dx + C * dy + oy);
         }
       } else {
         p.m = base;
         const swell = p.on === "ground" ? m.chest / tall : 0;           // 被子：下沿贴着床，越往上跟着呼吸起伏得越多
-        for (const [x, y] of p.dots) { const [X, Y] = at(base, x, y); P.setXY(j++, X, Y - Math.max(0, foot[1] - y) * swell); }
+        const drop = p.gear === "phones" ? (1 - this.gear[p.gear]) ** 2 * -.07 : 0;      // 耳机从上面戴下来
+        p.dots.forEach(([x, y], i) => { const [X, Y] = at(base, x, y), o = p.flow?.[i]; P.setXY(j++, X + (o ? m.yaw * o[0] : 0), Y - Math.max(0, foot[1] - y) * swell + (o ? m.pitch * o[1] : 0) + drop); });
       }
     }
     P.needsUpdate = true;

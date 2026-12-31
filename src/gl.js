@@ -259,8 +259,8 @@ export async function stream(renderer, bmp, format, mip, pace, loop, aniso = 1) 
 }
 
 /** 普通图片（图库的图、立绘）→ 贴图。颜色已经乘过透明度，这样缩放时边缘不会发黑发白 */
-export async function picture(url, priority = "low") {
-  const r = await fetchMedia(url, { priority }); // 图库的图和抠图走 CDN，CDN 不通就从本站取
+export async function picture(url, priority = "low", cache = "default") {
+  const r = await fetchMedia(url, { priority, cache }); // 图库的图和抠图走 CDN，CDN 不通就从本站取
   const t = bitmapTexture(await bitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "premultiply" }), true);
   t.anisotropy = 8;
   return t;

@@ -590,7 +590,7 @@ export class Stage {
     s.uBeam.value.setRGB(...day.beam);
     for (const key of SKINS) { const u = this.skin(key); if (u) lit(u); }
     this.neko.update(t, dt, {
-      on: on && !this.neko.out, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
+      on: on && !this.neko.out, cam: this.camera, eye: this.eye, half: Math.max(this.base.h, this.h) / 2, px, heading: look.heading, slim: innerWidth < innerHeight * 1.5, hide: Math.max(this.gallery.e, this.dive, this.shelf?.e ?? 0), mx: look.mx, my: look.my, held: look.held, beat: this.player.playing ? this.player.beat : 0, flash: this.city.flash,
       tv: monitor.light, neon: sign.MID.map(v => v * this.neon), pc: rgb, gal: this.gallery.light, dim: s.uDim.value, room: s.uRoom.value, nook: this.toys?.lamps.nook.v ?? 1, day: s.uDay.value, beam: s.uBeam.value,
       renderer, sky: this.sky, zoom: this.zoom, rain: !!this.city.wantRain, dark: !!this.toys?.wantDark, neonOn: this.neonOn, scheme: this.scheme, channel: monitor.channel.id, playing: this.player.playing, song: this.player.song?.file, volume: this.player.volume,   // 屋里变了什么，她自己会看（neko-mind.js）
       ...this.glim,   // glim：停电时照着她的几盏灯

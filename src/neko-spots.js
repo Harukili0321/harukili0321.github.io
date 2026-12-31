@@ -11,7 +11,7 @@
 //   tail、hands 单独一层的尾巴和手（<图>-tail、<图>-hands），box 是这层盖在图上哪儿，照 tools/neko.py 打印的填。挨着头发、衣服又要动的东西要这样拆开，不然它一动，旁边的会被一起扯歪
 //         tail 有自己那层的，写法和 bones 里的尾巴一样，bones 里就不写尾巴了；hands 的 each 是每只手的框、手臂伸出袖口的地方 root，手整块跟着那儿走，手腕不转
 //   拆成一层层的画（<图>-doll，见 neko-doll.js）：关节、骨头在 neko-rigs.json。joints 四处关节：foot 脚底、waist 腰、nape 脖子根、chin 歪头的支点；parts 会晃的零件从根到梢的点；
-//         sets 换着用的手臂，名字就是立绘名，hide 是这时候收起来的零件；front 搭在家具前面的零件
+//         sets 换着用的手臂，名字就是立绘名，hide 是这时候收起来的零件，palm 手掌在哪儿（要跟着鼠标转的才写）；front 搭在家具前面的零件；pad 画布四边至少多留多少（手伸得远）
 //   breath 呼吸的幅度和快慢，不写用默认的；rock 身子左右晃多开
 // SPOTS 是她待的地方
 //   art   刚见面时的姿势；idle 打完招呼以后待着的姿势，不写就一直是 art；alt 偶尔换的姿势，名字在 neko-mind.js 里用：look 一起看画，chin 托腮，hug 合上书……
@@ -94,8 +94,8 @@ export const ARTS = {
       ...EARS([[.150, .085], [.133, .022]], [[.268, .110], [.297, .062]], .040),
     ],
   },
-  read: { // 低头看书。眼睛不跟鼠标，只眨眼
-    foot: .992,
+  read: { // 低头看书。book 是眼睛平时看着书上的哪儿（和鼠标的方向一样算，往下是负的）
+    foot: .992, look: .0021, book: [.42, -1.7],
     head: { c: [.310, .155], r: [.145, .125], neck: [.315, .255] },
     bones: [...BOOK, { thin: 1, pts: [[.325, .075], [.300, .050], [.325, .016], [.365, .035]], r: .024, dir: [1, 0], amp: .005, w: 1.9, lag: 1.2 }, ...EARS([[.245, .100], [.212, .035]], [[.395, .100], [.425, .062]], .040)],
   },
@@ -136,6 +136,7 @@ Object.assign(ARTS, {
   cover: like("behind", { mute: true, nod: .35, rock: .003 }),             // 两只袖子捂着嘴，手和脸一起动
   hichin: like("hi", { nod: .40, bones: ARTS.hi.bones.filter(b => !b.wave) }),      // 点着下巴，帮你挑画
   leanchin: like("lean", {}),                                              // 托着腮看你
+  leanreach: like("lean", {}), leangrab: like("lean", { swift: true }),    // 鼠标在旁边晃，伸手去够；抓一把
   readturn: like("read", { swift: true }),                                              // 翻一页
 });
 // 打包工具写下的：差分换掉哪一块，表情零件在小图里的哪儿、盖在脸上哪儿
@@ -149,7 +150,7 @@ for (const [k, a] of Object.entries(ARTS)) {
 export const SPOTS = {
   pc: { // 主画面：站在书桌后面，趴在机箱上看你
     turn: [-.50, .62], narrow: false,
-    art: "lean", alt: { watch: "watch", chin: "leanchin" }, at: [.945, 1.1735, -.130], h: .76, behind: 1.20, amb: [.37, .42, .42],
+    art: "lean", alt: { watch: "watch", chin: "leanchin", reach: "leanreach", grab: "leangrab" }, at: [.945, 1.1735, -.130], h: .76, behind: 1.20, amb: [.37, .42, .42],
     shade: { y: 1.1748, w: .52, d: .24, k: .8, dz: .03 },
     lights: [
       { p: [.93, 1.05, .12], c: "pc", k: 1.1, r: .30, rim: .8 },
@@ -162,7 +163,7 @@ export const SPOTS = {
   },
   top: { // 竖屏和偏方的窗口里，机箱在画面边上或者看不到，就趴在显示器上沿，灯条的右边
     turn: [-.50, .62], narrow: true,
-    art: "lean", alt: { watch: "watch", chin: "leanchin" }, at: [.412, 1.356, .080], h: .44, behind: 1.14, amb: [.37, .42, .42],
+    art: "lean", alt: { watch: "watch", chin: "leanchin", reach: "leanreach", grab: "leangrab" }, at: [.412, 1.356, .080], h: .44, behind: 1.14, amb: [.37, .42, .42],
     lights: [
       { p: [.1, 1.25, .45], c: "tv", k: 1.5, r: .6, rim: .5 },
       { p: [.5, 1.9, -1.0], c: [.12, .40, .52], k: 1.5, r: 1.1, rim: 1.4 },

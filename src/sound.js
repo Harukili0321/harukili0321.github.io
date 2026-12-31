@@ -188,6 +188,12 @@ export class Sound {
   buzz() { this.glide(220, 180, 90, .4, .06, "square"); }
   meow() { const k = .9 + Math.random() * .25; this.glide(520 * k, 880 * k, 460 * k, .46, .16, "sawtooth", 0, 1500); }
   purr() { this.glide(560, 760, 430, .5, .10, "sawtooth", 0, 1300); for (let i = 0; i < 9; i++) if (this.on) setTimeout(() => { if (this.on) this.blip(62, .07, .20, "sine"); }, 420 + i * 95); }
+  /** 发夹的挂坠叮铃一声，k 是碰得多重 */
+  tinkle(k = 1) { if (this.on) { const f = 1900 + Math.random() * 700; this.note(f, 0, .5, .008 + .010 * k); this.note(f * 1.5, .035, .34, .006 * k); } }
+  /** 猫爪挥过去；拍着了；击掌 */
+  swish() { this.sweep(800, 3600, .15, .11, .7); }
+  grab() { if (this.on) { this.blip(260, .07, .18, "sine"); this.sweep(1800, 700, .07, .16); this.note(1046.5, .05, .22, .035); this.note(1568, .11, .30, .030); } }
+  clap() { if (this.on) { this.sweep(3000, 1100, .05, .30); this.blip(420, .04, .10, "triangle"); this.note(1318.5, .06, .24, .030); } }
   poof() { this.sweep(900, 220, .28, .22, .5, "lowpass"); }
   rustle() { for (let i = 0; i < 3; i++) setTimeout(() => this.sweep(3200 + Math.random() * 2500, 5200, .13, .06, .7), i * 85); }
   rattle() { for (let i = 0; i < 6; i++) setTimeout(() => { if (this.on) { this.blip(180 + Math.random() * 160, .05, .10, "triangle"); this.sweep(1600, 800, .05, .06); } }, i * 90); }

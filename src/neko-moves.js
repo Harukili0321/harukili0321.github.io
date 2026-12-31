@@ -18,6 +18,9 @@ export const MOVES = {
   nuzzle: [2.2, q => { const a = hold(q, .15, .8), b = sin(q * PI * 6); return { tilt: .026 * b * a, turn: .0045 * b * a, nod: .003 * a }; }],      // 蹭一蹭
   dizzy: [2.3, q => { const a = 1 - q * .7; return { tilt: .055 * sin(q * PI * 5) * a, x: .0055 * sin(q * PI * 5 + 1) * a, nod: .004 * a }; }],     // 站不稳
   doze: [4.2, q => { const a = q < .86 ? ease(0, .86, q) ** 1.6 : (1 - ease(.86, .90, q)); return { nod: .0185 * a - .005 * sin(Math.max(0, q - .88) / .12 * PI) * (q > .88), tilt: .035 * a }; }],      // 打瞌睡：头慢慢沉下去，猛地抬起来
+  leanl: [1.5, q => { const a = hold(q, .12, .6); return { tilt: -.050 * a, turn: -.0055 * a }; }],                // 脸被戳了，往看的人左边歪
+  leanr: [1.5, q => { const a = hold(q, .12, .6); return { tilt: .050 * a, turn: .0055 * a }; }],                  // 往右边歪
+  sneeze: [1.35, q => { const a = ease(0, .40, q) * (1 - ease(.40, .46, q)), b = ease(.42, .50, q) * (1 - ease(.56, 1, q)); return { nod: -.0085 * a + .0125 * b, tilt: -.012 * a, ear: .010 * b, y: -.003 * b }; }],      // 打喷嚏：先仰，再一点头
   lean: [2.2, q => { const a = hold(q, .22, .72); return { big: .035 * a, nod: .003 * a }; }],                   // 凑过来看你
   back: [1.6, q => { const a = hold(q, .1, .6); return { big: -.028 * a, nod: -.004 * a, ear: .008 * a }; }],    // 往后缩
   swing: [3.6, q => { const a = hold(q, .12, .85), b = sin(q * PI * 6); return { tilt: .032 * b * a, x: .0022 * b * a }; }],      // 跟着歌左右晃

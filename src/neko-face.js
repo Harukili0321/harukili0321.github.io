@@ -5,7 +5,7 @@ import { MIX } from "./gl.js";
 
 /** 每种表情由什么拼成。不写的照 calm。标准是两种：平时圆眼睛加小 w 嘴（calm），打招呼、开心圆眼睛加张嘴露虎牙（smile）
     eye 眼珠：norm 平时，wide 瞳孔又圆又大，tear 泪汪汪，tiny 吓得缩小，dizzy 转圈圈，love 爱心
-    lid 眼皮：open 睁着，shut 闭着，happy 笑弯了，wink 只眨看的人左边那只，one 只睁一只
+    lid 眼皮：open 睁着，shut 闭着，happy 笑弯了，wink 只眨看的人左边那只，one 只闭左边那只，oner 只闭右边那只
     lip 嘴：omega 小 w 嘴，hm 抿成一小条，tsk 歪着抿，fang 小 w 嘴露一点牙尖，nya 从小 w 底下张开，big 张嘴露虎牙，还有 smile wavy tremble flat smirk tongue grin half slit o oh wow yawn（不用往下撇的 pout）
     up 眉毛抬多高，sad 眉毛里头那端抬起几度（负的是压下去）；red 脸红多少；tear 有眼泪；whisk 有胡须
     look 眼睛往哪儿看，写了就不跟鼠标，1 是平时看得到的最边上，瞟得远的写到 2；head 头跟着偏几成（不写就是 1）；ear 耳朵往后压多少（负的是竖起来）；wag、beat 尾巴甩多开、多快
@@ -41,6 +41,13 @@ export const FACES = {
   sleep: { lid: "shut", lip: "omega", ear: .35, wag: .45, beat: .45, talk: ["o", "omega", "o", "slit"] },
   dream: { lid: "shut", lip: "omega", up: -1, ear: .3, wag: .6, beat: .5, talk: ["o", "omega", "o", "slit"] },
   oneeye: { lid: "one", lip: "flat", up: -1, ear: .2, wag: .6, beat: .6, talk: ["o", "slit", "o", "flat"] },
+  // 被碰到的时候：戳左脸、戳右脸（闭上那边的眼睛），看头顶的呆毛
+  pokel: { lid: "one", lip: "wavy", up: -1, sad: 6, red: .55, ear: .25, wag: 1.2, beat: 1.3, talk: ["o", "wavy", "slit", "o"] },
+  poker: { lid: "oner", lip: "wavy", up: -1, sad: 6, red: .55, ear: .25, wag: 1.2, beat: 1.3, talk: ["o", "wavy", "slit", "o"] },
+  lookup: { eye: "wide", lip: "o", up: -6, sad: 2, look: [.2, 1.6], head: .4, ear: -.4 },
+  // 逗猫：盯住了（尾巴尖一抽一抽，耳朵朝前），扑上去那一下
+  stalk: { lip: "omega", up: -2, ear: -.7, wag: .55, beat: 3.4 },
+  pounce: { eye: "wide", lip: "big", up: -5, ear: -.5, wag: 1.8, beat: 2.2, talk: ["half", "big", "oh", "big"] },
   // 看书看得入神：眼睛一直在书上（neko-spots.js 的 eyes）
   amused: { lip: "fang", up: -3, wag: 1.4 },
   gasp: { lip: "oh", up: -8, ear: -.5, wag: .3, beat: .5 },
@@ -49,7 +56,7 @@ export const FACES = {
 };
 for (const k in FACES) FACES[k] = { ...FACES.calm, ...FACES[k] };
 
-const MAX = 20, PACE = .098;                       // 说话时嘴多久换一个样子
+const MAX = 28, PACE = .098;                       // 说话时嘴多久换一个样子
 // 颜文字（括号内不含汉字且至少带一个非普通字母数字的符号，带常见前后缀）与纯装饰符：不念出来，也不计入说话时长
 const KAOMOJI = /(?:[Σヾヽﾉ✧✦☆♪♥♡ฅ°*+=~～]|\bo)*[(（](?=[^)）]*[^A-Za-z0-9.,!?:;'"\s-])[^()（）\u4e00-\u9fff]{1,18}[)）](?:zzZ|ZZZ|zzz|[ノﾉゞっつゎ☆★♪♫♥♡✧✦~～°*+]|\bo(?![A-Za-z]))*/g;
 const SILENT = /[～♪☆♥]/g;
@@ -68,6 +75,7 @@ export class Face {
     this.name = "calm"; this.want = null;          // 现在的，和等眨眼闭上那一下再换的
     this.left = 0;                                 // 这个表情还留多久
     this.blinkAt = 2; this.shut = -9; this.t = 0;  // 下次什么时候眨；上次什么时候闭上的
+    this.dark = 0;                                 // 瞳孔放大几成：屋里暗、盯上猎物的时候
     this.up = this.sad = this.red = this.tear = this.whisk = this.ear = 0; this.wag = this.beat = 1;
     this.said = 0; this.speech = 0; this.shape = 0;     // 说到哪儿了；还要说多久
     const g = this.geo = new THREE.BufferGeometry(), arr = (n, k) => g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(MAX * 4 * n), n).setUsage(THREE.DynamicDrawUsage));
@@ -156,16 +164,17 @@ export class Face {
   lids() {
     const ok = k => (this.has(`${k}.l`) ? k : k === "happy" ? "shut" : "open"), { lid } = this.f;
     const one = k => (k === "shut" || k === "happy" ? ok(k) : this.closed ? "shut" : ok(k));
-    return lid === "wink" ? [one("happy"), one("open")] : lid === "one" ? [one("shut"), one("open")] : [one(lid), one(lid)];
+    return lid === "wink" ? [one("happy"), one("open")] : lid === "one" ? [one("shut"), one("open")] : lid === "oner" ? [one("open"), one("shut")] : [one(lid), one(lid)];
   }
 
-  /** 拼出这一刻的脸。gx、gy 是眼珠往哪儿挪（零件图的像素）。和上次一样就不重画 */
-  paint(renderer, gx, gy) {
+  /** 拼出这一刻的脸。gx、gy 是眼珠往哪儿挪（零件图的像素），cross 是两只眼珠各往中间凑多少。和上次一样就不重画 */
+  paint(renderer, gx, gy, cross = 0) {
     const d = this.data;
     if (!d) return;
     const { f } = this, [ll, lr] = this.lids(), { lip } = this, q = v => Math.round(v * 20) / 20, up = q(this.up * d.k), sad = q(this.sad), red = q(this.red), tear = q(this.tear), whisk = q(this.whisk);
-    gx = q(gx); gy = q(gy);
-    const open = [ll, lr].some(k => k !== "shut" && k !== "happy"), eye = this.has(`iris.${f.eye}.l`) ? f.eye : "norm", key = [eye, ll, lr, lip, open ? gx : 0, open ? gy : 0, up, sad, red, tear, whisk].join();
+    gx = q(gx); gy = q(gy); cross = q(cross);
+    const wide = this.f.eye === "norm" && this.has("iris.wide.l") ? Math.round(Math.min(1, this.dark) * 12) / 12 : 0;
+    const open = [ll, lr].some(k => k !== "shut" && k !== "happy"), eye = this.has(`iris.${f.eye}.l`) ? f.eye : "norm", key = [eye, ll, lr, lip, open ? gx : 0, open ? gy : 0, up, sad, red, tear, whisk, open ? cross : 0, open ? wide : 0].join();
     if (key === this.key) return;
     this.key = key;
     this.n = 0;
@@ -173,7 +182,7 @@ export class Face {
     if (d.whole) this.add("nose");                                                                   // 底上什么也没有的脸：五官每次都全画
     else if (moved) { this.add("bare.l"); this.add("bare.r"); }
     for (const [s, lid] of [["l", ll], ["r", lr]]) {
-      const iris = hole => this.add(`iris.${eye}.${s}`, { dx: gx, dy: gy, hole });
+      const k = s === "l" ? cross : -cross, in_ = { dx: gx + k * vy, dy: gy - k * vx + Math.abs(k) * .35 }, iris = hole => { this.add(`iris.${eye}.${s}`, { ...in_, hole }); if (wide) this.add(`iris.wide.${s}`, { ...in_, hole, a: wide }); };      // 瞳孔放大：大瞳孔那张慢慢盖上来
       if (this.has(`white.${lid}.${s}`)) { this.add(`white.${lid}.${s}`); iris(`hole.${lid}.${s}`); this.add(`${lid}.${s}`); continue; }      // 眼白、眼珠、睫毛三层：睫毛压在眼珠上面
       if (lid !== d.eye) this.add(`${lid}.${s}`);                                                  // 原画里就是这样的不用盖
       if (lid === "open") iris(`hole.${s}`);
