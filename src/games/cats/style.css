@@ -9,9 +9,9 @@
 #cats .row .this { background: var(--pink); color: var(--ink); animation: this 1.1s ease-in-out infinite; }   /* 和“拍照”一个颜色：粉的就是现在该点的 */
 @keyframes this { 50% { background: var(--pale); translate: 0 -7px; } }
 
-/* 猫头上冒出来的：它想要什么 */
-#cats .wish { position: fixed; left: 0; top: 0; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 50%; background: var(--pale); cursor: pointer; opacity: 0; visibility: hidden; transform: translate(-50%, -100%); transition: opacity .16s, scale .26s cubic-bezier(.3, 1.6, .5, 1), visibility 0s .2s; scale: .5; transform-origin: 50% 100%; margin-top: -22px; }
-#cats .wish.on { opacity: 1; visibility: visible; scale: 1; pointer-events: auto; transition-delay: 0s; }
+/* 猫头上冒出来的：它想要什么。大小写在 transform 里，别另写 scale：打包时会把两个并成一个，.on 就盖不住了 */
+#cats .wish { position: fixed; left: 0; top: 0; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 50%; background: var(--pale); cursor: pointer; opacity: 0; visibility: hidden; transform: translate(-50%, -100%) scale(.5); transition: opacity .16s, transform .26s cubic-bezier(.3, 1.6, .5, 1), visibility 0s .2s; transform-origin: 50% 100%; margin-top: -22px; }
+#cats .wish.on { opacity: 1; visibility: visible; transform: translate(-50%, -100%); pointer-events: auto; transition-delay: 0s; }
 #cats .wish::before, #cats .wish::after { content: ""; position: absolute; border-radius: 50%; background: var(--pale); }
 #cats .wish::before { width: 17px; height: 17px; left: 34px; bottom: -14px; }
 #cats .wish::after { width: 9px; height: 9px; left: 43px; bottom: -26px; }

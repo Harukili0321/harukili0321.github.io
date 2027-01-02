@@ -3,8 +3,8 @@
 #orange .n { position: absolute; top: calc(var(--edge) + env(safe-area-inset-top)); right: calc(var(--edge) + env(safe-area-inset-right)); display: flex; align-items: center; gap: 12px; font-size: 64px; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 2px 16px rgb(5 5 14 / .8); }
 #orange img { width: 52px; height: 52px; }
 #orange b { font-weight: 400; min-width: 1ch; text-align: right; transform-origin: 60% 60%; }
-#orange .end { position: absolute; left: 50%; bottom: calc(var(--edge) + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 16px; opacity: 0; visibility: hidden; transform: translateY(12px); transition: opacity .25s, transform .25s, visibility .25s; }
-#orange.over .end { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
+#orange .end { position: absolute; left: 50%; bottom: calc(var(--edge) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 16px; opacity: 0; visibility: hidden; transform: translate(-50%, 12px); transition: opacity .25s, transform .25s, visibility .25s; }
+#orange.over .end { opacity: 1; visibility: visible; transform: translate(-50%, 0); pointer-events: auto; }
 #orange .best { font-size: 34px; line-height: 1; text-shadow: 0 0 5px rgb(5 5 14 / .95), 0 2px 16px rgb(5 5 14 / .95); font-variant-numeric: tabular-nums; }
 #orange.new .best { color: #ffe07a; }
 #orange .go { flex: none; min-width: 190px; }
