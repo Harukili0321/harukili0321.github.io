@@ -3,7 +3,7 @@ const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease 
 /** 纸箱的半宽、高 */
 export const BOX = { w: 78, h: 86 };
 /** 东西和猫各在搁板的哪儿：罐头、纸箱、蹲在罐头旁边的、蹲在纸箱旁边的。靠右一点的地方，手机上会被趴在显示器上的猫娘挡住 */
-export const PLACE = { can: -104, box: -88, cat: 24, beside: 50 };
+export const PLACE = { can: -104, box: -88, cat: 24, beside: 50, peek: 42 };
 export const BOARD = { w: 480, h: 540, x: 260, y: 455 };   // 画布多大，搁板正中在画布的哪儿
 
 /** 四只猫。换几个数就是另一只：w 身子多宽，h 肩多高，head 头多宽，round 脸多圆，ear 耳朵多高，gap 两耳隔多开，eye 眼睛颜色，lid 眼睛多大，slit 瞳孔多宽 */
@@ -188,6 +188,10 @@ export function ledge(c, { drip = 0, wet = 1, lamp = 1 }) {
   c.save(); c.fillStyle = lamp > .3 ? "#fff0c4" : "#9d8f78"; c.shadowColor = "#ffc06a"; c.shadowBlur = 26 * lamp; oval(c, -6, -327, 10, 8); c.fill(); c.restore();
 }
 
+/** 从搁板后面探出头，两只爪子扒着边。k 探出来几成。先画这个，再画搁板，再画 grip */
+export function peek(c, id, k, o) { c.save(); c.beginPath(); c.rect(-240, -300, 480, 302); c.clip(); c.translate(PLACE.peek, (1 - ease(k)) * 118); cat(c, id, { ...o, box: .01, sunk: 0 }); c.restore(); }
+export function grip(c, k) { if (k < .5) return; c.save(); c.translate(PLACE.peek, (1 - ease(k)) * 60); paws(c, 0); c.restore(); }
+
 /** 猫和东西怎么摆。o.jump 跳上来到第几成（0 还在下面，1 站稳了） */
 export function scene(c, { thing, id, jump = 1, ...o }) {
   const inBox = thing === "box" && id === "cube", H = BOX.h, at = PLACE[thing];
@@ -199,26 +203,31 @@ export function scene(c, { thing, id, jump = 1, ...o }) {
   }
 }
 
-const HINTS = { // 相册里还没拍到的，画它喜欢什么
+const HINTS = { // 四样东西的小图：按钮上、猫头上冒出来的、相册里还没拍到的，都是同一个，好对得上
   can(c) { c.translate(0, 13); THINGS.can(c); }, box(c) { c.translate(0, 18); c.scale(.40, .40); THINGS.back(c); THINGS.box(c); },
-  rain(c) { c.fillStyle = "#7fd2f2"; for (const [x, y, k] of [[-15, 4, 1], [4, -9, 1.25], [19, 10, .9]]) { c.beginPath(); c.moveTo(x, y - 15 * k); c.quadraticCurveTo(x + 10 * k, y, x + 7 * k, y + 6 * k); c.arc(x, y + 5 * k, 7.6 * k, 0, Math.PI); c.quadraticCurveTo(x - 10 * k, y, x, y - 15 * k); c.fill(); } },
-  dusk(c) { const g = c.createLinearGradient(0, -22, 0, 12); g.addColorStop(0, "#ffd08a"); g.addColorStop(1, "#ff6f61"); c.fillStyle = g; c.beginPath(); c.arc(0, 8, 21, Math.PI, 0); c.fill(); c.fillStyle = "#b9a8ff"; for (const [w, y] of [[34, 11], [24, 17], [13, 23]]) c.fillRect(-w, y, w * 2, 3); },
+  dim(c) { // 吊灯，灭着的，划了一道
+    c.fillStyle = "#8f86c4"; c.fillRect(-1.6, -27, 3.2, 14); c.beginPath(); c.moveTo(-9, -14); c.lineTo(9, -14); c.lineTo(24, 7); c.lineTo(-24, 7); c.fill(); c.fillStyle = "#ffd98a"; c.beginPath(); c.arc(0, 8, 9, 0, Math.PI); c.fill();
+    c.lineCap = "round"; c.lineWidth = 9; c.strokeStyle = "#1c1440"; c.beginPath(); c.moveTo(-22, 20); c.lineTo(22, -24); c.stroke(); c.lineWidth = 4.6; c.strokeStyle = "#ff7fb8"; c.stroke();
+  },
   song(c) { c.fillStyle = "#ff9fd0"; for (const x of [-13, 13]) { oval(c, x - 5, 14, 8, 6, -.35); c.fill(); c.fillRect(x, -16, 3.6, 30); } c.beginPath(); c.moveTo(-13, -20); c.lineTo(16.6, -26); c.lineTo(16.6, -16); c.lineTo(-13, -10); c.fill(); },
 };
+
+/** 画一个小图，占满整张画布 */
+export function icon(canvas, name) { const c = canvas.getContext("2d"), k = canvas.width / 64; c.clearRect(0, 0, canvas.width, canvas.height); c.save(); c.translate(canvas.width / 2, canvas.height / 2); c.scale(k, k); HINTS[name](c); c.restore(); return canvas; }
 
 /** 天色：夜里、傍晚、白天，从上到下三种颜色 */
 const AIR = { night: ["#0a2030", "#12404c", "#1b5a60"], dusk: ["#5a4a94", "#d9728a", "#ffb072"], day: ["#6fb0ea", "#a8d0f0", "#e2eef6"] };
 const rand = n => { let s = n * 9301 + 49297; return () => (s = (s * 9301 + 49297) % 233280) / 233280; };
 /** 一张照片，宽 w 高 h。rec 是拍的时候记下的：air 天色，rain 下没下雨，thing 放着什么；没有 rec 就画它喜欢什么 */
-export function photo(canvas, { id, hint }, rec) {
+export function photo(canvas, { id, want }, rec) {
   const { width: w, height: h } = canvas, c = canvas.getContext("2d"), k = w / 400, r = rand(id.charCodeAt(0) + id.charCodeAt(2));
   c.save();
   if (!rec) {
     c.fillStyle = "#171033"; c.fillRect(0, 0, w, h); c.fillStyle = "#231a4c"; print(c, w / 2, h * .47, h * .40, -.12);
-    hint.forEach((n, i) => { c.save(); c.translate(w / 2 + (i - (hint.length - 1) / 2) * 104 * k, h * .52); c.scale(k * 1.25, k * 1.25); HINTS[n](c); c.restore(); });
+    c.translate(w / 2, h * .52); c.scale(k * 1.5, k * 1.5); HINTS[want](c);
     c.restore(); return canvas;
   }
-  const g = c.createLinearGradient(0, 0, 0, h), night = rec.air === "night", lamp = night ? 1 : rec.air === "dusk" ? .7 : 0;
+  const g = c.createLinearGradient(0, 0, 0, h), night = rec.air === "night", lamp = rec.dim ? 0 : night ? 1 : rec.air === "dusk" ? .7 : 0;
   AIR[rec.air].forEach((v, i) => g.addColorStop(i / 2, v)); c.fillStyle = g; c.fillRect(0, 0, w, h);
   c.save(); c.globalCompositeOperation = day(rec) ? "soft-light" : "lighter"; // 远处的灯，虚成一个个圆
   for (let i = 0; i < 26; i++) { const a = [ "#2ff0ff", "#ff4fa8", "#ffc25a", "#8a6bff" ][i % 4]; c.globalAlpha = .07 + r() * .16; c.fillStyle = a; oval(c, r() * w, r() * h, (8 + r() * 24) * k, (8 + r() * 24) * k); c.fill(); }
